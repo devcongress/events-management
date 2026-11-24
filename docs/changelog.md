@@ -40,6 +40,7 @@
 
 ## 2026-11-24
 
+- Recorded a repository-wide technical debt audit in `docs/technical-debt-audit-2026-11-24.md` and linked it from `docs/reference/technical-debt.md` and `docs/INDEX.md`.
 - Added DevCon26 website speaker lineup controls (`website_featured`, `website_role`, `website_organization`) in EMS Participation plus cached public `/api/public/annual-conference/2026/speakers` and featured speaker photo endpoints.
 
 ## 2026-11-23

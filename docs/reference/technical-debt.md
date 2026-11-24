@@ -11,7 +11,11 @@ This register is intentionally direct. It helps contributors understand what is 
 | P2 | Important maintainability or quality improvement |
 | P3 | Nice-to-have cleanup |
 
-## Current Status — 2026-08-08
+## Current Status — 2026-11-24
+
+A refreshed repository-wide audit is recorded in [../technical-debt-audit-2026-11-24.md](../technical-debt-audit-2026-11-24.md). Key active debt includes `vitest.config.ts` not excluding `.codex/**` or `output/**`, `server/app.ts` regrowing to 13,309 lines (190 inline routes), remaining `app_json_documents` persistence for 6 compatibility domains, oversized Vue SFCs and `src/styles.css` (9,888 lines / 198 `!important` rules), a 670.53 kB `BoneyardPageSkeleton` bundle chunk, inconsistent `useQuery` vs raw `fetch` adoption, and unreferenced legacy Next.js (`app/`, `components/`, `hooks/`) and Vue files.
+
+### Baseline Posture — 2026-08-08
 
 All identified implementation debt from the current audit has been addressed, and the corresponding forward-only migrations are applied. There are no open repository release blockers in this register.
 
