@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-05
+
+- Restricted DevCon26 website speaker lineup controls (`Show on /devcon26 website`, role, and organization) to Owner accounts only on both the API and Participation drawer, automatically resized speaker headshots between 5 MB and 15 MB before upload, added browser image-link verification and previews, and excluded non-image cloud drive viewer links from both speaker link saves and the public `/api/public/annual-conference/2026/speakers` feed.
+
 ## 2026-12-04
 
 - Meetup and annual conference outline editors now recover unfinished work in the same browser after a connection loss or sign-in. Organizers can review a newer saved outline before applying their draft.

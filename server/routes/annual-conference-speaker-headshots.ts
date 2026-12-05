@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Context, Hono } from 'hono';
 import { getAnnualConferenceSession, getAnnualConferenceSpeakerIntakeLink, getAnnualConferenceSpeakerSubmission, updateAnnualConferenceSessionHeadshot, type AnnualConferenceSession } from '@/lib/annual-conference-speakers';
 import { DEVCON26_SOCIAL_CARD_BUCKET, validateDevcon26SocialCardImage } from '@/lib/annual-conference-social-cards';
-import { safePublicResourceUrl } from '@/lib/safe-url';
+import { safeHeadshotImageUrl, safePublicResourceUrl } from '@/lib/safe-url';
 import { ensureSpeakerSocialCard, type AnnualConferenceSocialCard } from '@/lib/supabase/annual-conference-social-cards';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { getAnnualConferenceEditionByYear, requireAnnualConferenceCapability } from '@/server/annual-conference-request';
@@ -153,9 +153,14 @@ export function registerAnnualConferenceSpeakerHeadshotRoutes(app: Hono<AppBindi
           const body = await c.req.json().catch(() => null) as Record<string, unknown> | null;
 
           if (body?.source === 'link' && Object.keys(body).every(key => ['source', 'url'].includes(key))) {
-            const url = typeof body.url === 'string' ? safePublicResourceUrl(body.url) : null;
+            const publicUrl = typeof body.url === 'string' ? safePublicResourceUrl(body.url) : null;
 
-            if (!url) return c.json({ error: 'Enter a valid HTTPS link.' }, 400);
+            if (!publicUrl) return c.json({ error: 'Enter a valid HTTPS link.' }, 400);
+            const url = safeHeadshotImageUrl(publicUrl);
+
+            if (!url) {
+              return c.json({ error: 'Paste a direct image link instead of a cloud drive viewer page, or upload the photo file.' }, 400);
+            }
             selection = { headshot_url: url, headshot_photo_path: null };
           } else if (body?.source === 'badge' && Object.keys(body).every(key => ['source', 'badge_version'].includes(key))) {
             const badgePath = card && !card.revoked_at ? card.photo_path : null;

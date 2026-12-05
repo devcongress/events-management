@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import SpeakerUploadStatus from './SpeakerUploadStatus.vue';
+import { safeHeadshotImageUrl, safePublicResourceUrl } from '@/lib/safe-url';
+import {
+  compressMeetupImageForUpload,
+  formatFileSize,
+  SOURCE_IMAGE_MAX_BYTES,
+  validateMeetupImageFile,
+} from '../lib/meetup-media-client';
 import { uploadMultipart } from '../lib/upload-multipart';
 
 type HeadshotResponse = {
@@ -16,14 +23,24 @@ const savedLink = ref('');
 const busy = ref(false);
 const loading = ref(false);
 const uploading = ref(false);
+const compressing = ref(false);
 const progress = ref<number | null>(null);
 const error = ref('');
 const status = ref('');
 const input = ref<HTMLInputElement | null>(null);
 const photoUrl = ref('');
 const photoError = ref('');
+const linkPreviewFailed = ref(false);
 let photoRequest = 0;
+const DIRECT_UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
 const hasUnsavedChanges = computed(() => busy.value || link.value !== savedLink.value);
+const linkPreviewUrl = computed(() => (
+  data.value?.headshot.source === 'link' ? safeHeadshotImageUrl(data.value.headshot.url) : null
+));
+
+watch(() => [data.value?.headshot.source, data.value?.headshot.url], () => {
+  linkPreviewFailed.value = false;
+});
 
 defineExpose({ hasUnsavedChanges, refresh });
 
@@ -90,15 +107,60 @@ async function mutate(method: 'PATCH' | 'DELETE', body?: object) {
   }
 }
 
-async function saveLink() {
-  try {
-    const url = new URL(link.value.trim());
+function probeImageUrl(url: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    const timer = globalThis.setTimeout(() => {
+      cleanup();
+      resolve(false);
+    }, 8000);
+    const cleanup = () => {
+      globalThis.clearTimeout(timer);
+      img.onload = null;
+      img.onerror = null;
+    };
 
-    if (url.protocol !== 'https:') throw new Error();
-    await mutate('PATCH', { source: 'link', url: url.toString() });
-  } catch {
+    img.onload = () => {
+      cleanup();
+      resolve(img.naturalWidth > 0 && img.naturalHeight > 0);
+    };
+    img.onerror = () => {
+      cleanup();
+      resolve(false);
+    };
+    img.src = url;
+  });
+}
+
+async function saveLink() {
+  if (busy.value) return;
+  const publicUrl = safePublicResourceUrl(link.value);
+
+  if (!publicUrl) {
     error.value = 'Enter a valid HTTPS link.';
+
+    return;
   }
+  const directUrl = safeHeadshotImageUrl(publicUrl);
+
+  if (!directUrl) {
+    error.value = 'Paste a direct image link instead of a cloud drive viewer page, or upload the photo file above.';
+
+    return;
+  }
+  busy.value = true;
+  error.value = '';
+  status.value = 'Checking image link…';
+  const loadable = await probeImageUrl(directUrl);
+
+  busy.value = false;
+  if (!loadable) {
+    status.value = '';
+    error.value = 'That link did not load as an image. Upload the photo file above or paste a direct image URL.';
+
+    return;
+  }
+  await mutate('PATCH', { source: 'link', url: directUrl });
 }
 
 async function reuseBadge() {
@@ -113,11 +175,17 @@ async function reuseBadge() {
 
 async function upload(event: Event) {
   const target = event.target as HTMLInputElement;
-  const file = target.files?.[0];
+  const selectedFile = target.files?.[0];
 
-  if (!file || !data.value || busy.value) return;
-  if (!['image/jpeg', 'image/png', 'image/webp', 'image/avif'].includes(file.type) || !file.size || file.size > 5 * 1024 * 1024) {
-    error.value = 'Choose a JPEG, PNG, WebP or AVIF photo up to 5 MB.';
+  if (!selectedFile || !data.value || busy.value) return;
+  const validationError = selectedFile.size === 0
+    ? 'Choose a JPEG, PNG, WebP, or AVIF photo.'
+    : validateMeetupImageFile(selectedFile);
+
+  if (validationError) {
+    error.value = selectedFile.size > SOURCE_IMAGE_MAX_BYTES
+      ? 'Choose a JPEG, PNG, WebP, or AVIF photo up to 15 MB (photos over 5 MB are resized automatically).'
+      : validationError;
     target.value = '';
 
     return;
@@ -128,20 +196,30 @@ async function upload(event: Event) {
   error.value = '';
   status.value = '';
   try {
+    let uploadFile = selectedFile;
+    let resizedLabel = '';
+
+    if (selectedFile.size > DIRECT_UPLOAD_MAX_BYTES) {
+      compressing.value = true;
+      uploadFile = await compressMeetupImageForUpload(selectedFile);
+      compressing.value = false;
+      resizedLabel = ` (resized from ${formatFileSize(selectedFile.size)} to ${formatFileSize(uploadFile.size)})`;
+    }
     const body = new FormData();
 
-    body.set('file', file);
+    body.set('file', uploadFile);
     data.value = await uploadMultipart<HeadshotResponse>(`${path.value}/photo`, body, {
       headers: { 'X-Headshot-Revision': String(data.value.headshot.revision) },
       onProgress: value => { progress.value = value; },
     });
     if (link.value === savedLink.value) link.value = '';
     savedLink.value = '';
-    status.value = 'Headshot saved.';
+    status.value = `Headshot saved${resizedLabel}.`;
   } catch (reason) {
     if (reason instanceof Error && 'status' in reason && reason.status === 409) await conflict();
     else error.value = reason instanceof Error ? reason.message : 'Unable to upload your headshot.';
   } finally {
+    compressing.value = false;
     busy.value = false;
     uploading.value = false;
     progress.value = null;
@@ -189,7 +267,19 @@ onMounted(() => refresh(false));
       <p class="text-sm font-semibold">{{ data.headshot.source === 'none' ? 'No headshot added' : 'Current headshot' }}</p>
       <img v-if="photoUrl" :src="photoUrl" alt="Your saved headshot" class="mt-2 max-h-40 max-w-full rounded-md object-contain" />
       <p v-if="photoError" class="mt-2 text-sm text-red-700">{{ photoError }} <button type="button" class="underline" @click="loadPhoto">Retry preview</button></p>
-      <a v-else-if="data.headshot.source === 'link' && data.headshot.url" :href="data.headshot.url" target="_blank" rel="noopener noreferrer nofollow" class="mt-2 block break-all text-sm font-semibold text-dc-pink underline">Open saved headshot link ↗</a>
+      <template v-else-if="data.headshot.source === 'link' && data.headshot.url">
+        <img
+          v-if="linkPreviewUrl && !linkPreviewFailed"
+          :src="linkPreviewUrl"
+          alt="Your saved headshot link preview"
+          class="mt-2 max-h-40 max-w-full rounded-md object-contain"
+          @error="linkPreviewFailed = true"
+        />
+        <p v-if="!linkPreviewUrl || linkPreviewFailed" class="mt-2 text-sm text-red-700">
+          This link cannot load as an image on the conference website. Upload the photo file below or save a direct image URL.
+        </p>
+        <a :href="data.headshot.url" target="_blank" rel="noopener noreferrer nofollow" class="mt-2 block break-all text-sm font-semibold text-dc-pink underline">Open saved headshot link ↗</a>
+      </template>
       <button v-if="data.headshot.source !== 'none'" type="button" :disabled="busy" class="mt-2 text-sm font-semibold text-dc-pink underline disabled:opacity-50" @click="mutate('DELETE')">Remove headshot</button>
     </div>
     <div class="flex flex-wrap gap-2">
@@ -197,13 +287,13 @@ onMounted(() => refresh(false));
       <button type="button" :disabled="busy || !data?.badge_photo.available" class="headshot-action" @click="reuseBadge">Use saved badge photo</button>
       <input ref="input" type="file" hidden accept="image/jpeg,image/png,image/webp,image/avif" :disabled="busy" @change="upload">
     </div>
-    <p class="text-sm text-dc-gray">JPEG, PNG, WebP or AVIF, up to 5 MB. Reusing a badge photo makes a separate copy.</p>
+    <p class="text-sm text-dc-gray">JPEG, PNG, WebP or AVIF, up to 15 MB (photos over 5 MB are resized automatically). Reusing a badge photo makes a separate copy.</p>
     <label class="block">
-      <span class="editorial-label">Or use an HTTPS headshot link</span>
+      <span class="editorial-label">Or use a direct HTTPS image link</span>
       <input v-model="link" type="text" maxlength="2048" inputmode="url" placeholder="https://…" class="editorial-input" :disabled="busy" />
     </label>
     <button type="button" :disabled="busy || !data || !link.trim()" class="headshot-action" @click="saveLink">Save headshot link</button>
-    <SpeakerUploadStatus :busy="uploading" :progress="progress" :status="uploading ? (progress === 100 ? 'Saving photo…' : 'Uploading photo…') : status" :error="error" label="Headshot upload progress" />
+    <SpeakerUploadStatus :busy="uploading" :progress="progress" :status="uploading ? (compressing ? 'Resizing photo for upload…' : progress === 100 ? 'Saving photo…' : 'Uploading photo…') : status" :error="error" label="Headshot upload progress" />
   </div>
 </template>
 

@@ -253,6 +253,7 @@ export function registerAnnualConferenceSpeakerRoutes(app: Hono<AppBindings>): v
         permissions: {
           can_manage: hasAnnualConferenceCapability(capabilities, section === 'participation' ? 'speakers.participation.manage' : section === 'delivery' ? 'speakers.delivery.manage' : section === 'outcomes' ? 'speakers.outcomes.manage' : 'speakers.proposals.manage'),
           can_send_email: hasAnnualConferenceCapability(capabilities, 'speakers.outcomes.send'),
+          can_manage_website_lineup: session.role === 'owner',
         },
         email_delivery: {
           configured: annualConferenceEmailConfigured(c),

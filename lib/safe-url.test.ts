@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { safePublicResourceUrl } from './safe-url';
+import { isHeadshotSharePageUrl, safeHeadshotImageUrl, safePublicResourceUrl } from './safe-url';
 
 describe('safePublicResourceUrl', () => {
   it.each([
@@ -20,5 +20,29 @@ describe('safePublicResourceUrl', () => {
     'https://10.0.0.4/slides',
   ])('rejects an unsafe presenter resource: %s', (value) => {
     expect(safePublicResourceUrl(value)).toBeNull();
+  });
+});
+
+describe('safeHeadshotImageUrl', () => {
+  it.each([
+    ['https://cdn.example.com/headshots/speaker.jpg', 'https://cdn.example.com/headshots/speaker.jpg'],
+    ['https://www.dropbox.com/s/abc/photo.jpg?raw=1', 'https://www.dropbox.com/s/abc/photo.jpg?raw=1'],
+  ])('accepts direct HTTPS headshot links: %s', (value, expected) => {
+    expect(safeHeadshotImageUrl(value)).toBe(expected);
+    expect(isHeadshotSharePageUrl(value)).toBe(false);
+  });
+
+  it.each([
+    'https://drive.google.com/file/d/1h-uSqTGGbbgo5PMWMnSRP0f8UQZ4Zs4Y/view?usp=sharing',
+    'https://drive.google.com/uc?export=view&id=1h-uSqTGGbbgo5PMWMnSRP0f8UQZ4Zs4Y',
+    'https://docs.google.com/presentation/d/123/edit',
+    'https://www.dropbox.com/s/abc/photo.jpg?dl=0',
+    'https://1drv.ms/i/s!abc',
+    'https://onedrive.live.com/?id=123',
+    'https://share.icloud.com/photos/123',
+    'https://photos.app.goo.gl/abc',
+  ])('rejects cloud viewer or non-embeddable share pages: %s', (value) => {
+    expect(safeHeadshotImageUrl(value)).toBeNull();
+    expect(isHeadshotSharePageUrl(value)).toBe(true);
   });
 });
