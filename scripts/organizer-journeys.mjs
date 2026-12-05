@@ -5418,6 +5418,11 @@ try {
       await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1440, height: 1000 });
       const base = "/api/conferences/2026/speaker-intake/fixture-token";
       const photo = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAIAAABt+uBvAAABzklEQVR4nO3bO07EQBCE4T0GJARIJAgS7oHIiYk5GgciJ+AWIFlaIaP1+tFVNeP9pQrt6a5PThzM4fPrm0zkEN+g8QAEEEAAAdRwAAIIIIAuEujp7nZpLgJohUtWygRU4hKRkgOJaGxMWiCDjtpIBWSjUTNJgCI6IqN6oKCOwgggL1Bcp9yoEijuojACCCCAAAIIIIAAAmhPRoWN+BfzAn28P8eBfndoGihrNCzQOlDK6Di9AyAz02huN0Aeo/9DewKSMp0a1x9QrdTZKR0DDbm5vhoyU+T4/Mzz9wMkeh6gvQOpAxBAAAEEEEAA1QO1YFRbByCAWgPKGpV3AagHoNeH+1PZJ1DqI1IUASgE5DcStQAoB+Q00lWQ3/bpWscBpDZSL2+6UNepDkDNAJUz2XZ2X+rtSycAtN3IvK0P6PHl7W9W0IxO2A/QqNhSqenXOwaaLlaenoDMNFKmYqAgjYipEijuojCqAYpz6JgKgOIKUqOtQPH+aqNNQPHmBqP1QPHOHqOVQPG2NqM1QPGeTqPFQPGGZqNlQPFufiOA6oDirSJGc4HifVJGAFUAxZsEjQDaDBTvkDUCaBtQfPu4EUAAARQDiu/dghFAZ4B+AA9oBiqkuabWAAAAAElFTkSuQmCC", "base64");
+
+      for (const url of ["https://example.test/ada.png", "https://example.test/draft.png"]) {
+        await page.route(url, route => route.fulfill({ status: 200, contentType: "image/png", body: photo }));
+      }
+
       let headshot = { source: "none", url: null, revision: 0, photo_available: false };
       const badgePhoto = { available: true, version: "badge-v1" };
       const dto = () => ({ headshot: { ...headshot }, badge_photo: badgePhoto });
@@ -5485,7 +5490,7 @@ try {
       assert.equal(await page.getByLabel("Slides or supporting-resource link").inputValue(), "https://example.test/slides");
       await page.getByRole("list", { name: "Uploaded files" }).getByText("slides.pdf").waitFor();
       await page.getByText("Session materials", { exact: false }).click();
-      const link = page.getByLabel("Or use an HTTPS headshot link");
+      const link = page.getByLabel("Or use a direct HTTPS image link");
 
       await link.fill("https://example.test/ada.png");
       await page.getByRole("button", { name: "Save headshot link" }).click();
@@ -5493,6 +5498,14 @@ try {
       await page.reload();
       await page.getByRole("link", { name: /Open saved headshot link/ }).waitFor();
       assert.equal(await link.inputValue(), "https://example.test/ada.png");
+      const linkPreview = page.getByRole("img", { name: "Your saved headshot link preview" });
+
+      await linkPreview.waitFor();
+      assert.equal(await linkPreview.evaluate(async image => {
+        await image.decode();
+
+        return image.naturalWidth > 0 && image.naturalHeight > 0;
+      }), true);
       const input = page.locator('input[type="file"][accept="image/jpeg,image/png,image/webp,image/avif"]').first();
 
       await input.setInputFiles({ name: "synthetic.png", mimeType: "image/png", buffer: photo });
