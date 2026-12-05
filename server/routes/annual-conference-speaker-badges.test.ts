@@ -4,12 +4,12 @@ import { createHash } from 'crypto';
 import type { AppBindings } from '@/server/http/app-bindings';
 
 const mocks = vi.hoisted(() => ({
-  link: vi.fn(), session: vi.fn(), submission: vi.fn(), ensure: vi.fn(), update: vi.fn(), remove: vi.fn(), capability: vi.fn(), rpc: vi.fn(),
+  link: vi.fn(), session: vi.fn(), submission: vi.fn(), ensure: vi.fn(), update: vi.fn(), remove: vi.fn(), capability: vi.fn(), rpc: vi.fn(), download: vi.fn(),
 }));
 
 vi.mock('@/lib/annual-conference-speakers', () => ({ getAnnualConferenceSpeakerIntakeLink: mocks.link, getAnnualConferenceSession: mocks.session, getAnnualConferenceSpeakerSubmission: mocks.submission }));
 vi.mock('@/lib/supabase/annual-conference-social-cards', () => ({ ensureSpeakerSocialCard: mocks.ensure, removeSpeakerSocialCardPhoto: mocks.remove, updateSupabaseAnnualConferenceSocialCard: mocks.update, uploadSupabaseAnnualConferenceSocialCardPhoto: vi.fn() }));
-vi.mock('@/lib/supabase/server', () => ({ getSupabaseAdminClient: () => ({ rpc: mocks.rpc }) }));
+vi.mock('@/lib/supabase/server', () => ({ getSupabaseAdminClient: () => ({ rpc: mocks.rpc, storage: { from: () => ({ download: mocks.download }) } }) }));
 vi.mock('@/server/annual-conference-request', () => ({ getAnnualConferenceEditionByYear: vi.fn().mockResolvedValue({ id: 'edition', speaker_logistics_deadline: null }), requireAnnualConferenceCapability: mocks.capability }));
 vi.mock('@/server/http/public-intake-protection', () => ({ enforcePublicRateLimit: vi.fn().mockResolvedValue(null), publicClientKey: vi.fn().mockReturnValue('client') }));
 
@@ -77,6 +77,49 @@ describe('speaker badge access', () => {
     mocks.capability.mockResolvedValueOnce(new Response('Forbidden', { status: 403 }));
     expect((await app().request('/api/annual-conference/2026/speaker-badges/session')).status).toBe(403);
     expect(mocks.ensure).not.toHaveBeenCalled();
+  });
+
+  it('uses the current uploaded headshot for workspace and organizer badges', async () => {
+    const path = 'headshots/session/current';
+
+    mocks.session.mockResolvedValue({ id: 'session', edition_id: 'edition', speaker_submission_id: 'submission', status: 'confirmed', headshot_photo_path: path });
+    mocks.download.mockResolvedValue({ data: new Blob(['headshot'], { type: 'image/png' }), error: null });
+    for (const base of ['/api/conferences/2026/speaker-intake/token/badge', '/api/annual-conference/2026/speaker-badges/session']) {
+      const result = await app().request(base);
+
+      expect(await result.json()).toMatchObject({ card: { photo_source: 'headshot', headshot_available: true, photo_available: true, photo_version: createHash('sha256').update(path).digest('base64url') } });
+      const photo = await app().request(`${base}/photo`);
+
+      expect(photo.status).toBe(200);
+      expect(photo.headers.get('content-type')).toBe('image/png');
+      expect(await photo.text()).toBe('headshot');
+    }
+    expect(mocks.download).toHaveBeenCalledWith(path);
+  });
+
+  it('prioritizes a custom photo and restores the headshot on versioned removal', async () => {
+    mocks.session.mockResolvedValue({ id: 'session', edition_id: 'edition', speaker_submission_id: 'submission', status: 'confirmed', headshot_photo_path: 'headshots/session/current' });
+    mocks.ensure.mockResolvedValue({ id: 'card', display_name: 'Speaker', crop_x: 0.5, crop_y: 0.5, crop_scale: 1, photo_path: 'cards/card/original.jpg', revoked_at: null });
+    mocks.download.mockResolvedValue({ data: new Blob(['custom'], { type: 'image/jpeg' }), error: null });
+    mocks.remove.mockResolvedValue({ display_name: 'Speaker', crop_x: 0.5, crop_y: 0.5, crop_scale: 1, photo_path: null });
+    const base = '/api/conferences/2026/speaker-intake/token/badge';
+    const current = await app().request(base);
+
+    expect(await current.json()).toMatchObject({ card: { photo_source: 'custom', headshot_available: true, photo_version: photoVersion } });
+    expect(await (await app().request(`${base}/photo`)).text()).toBe('custom');
+    expect(mocks.download).toHaveBeenCalledWith('cards/card/original.jpg');
+    const reset = await app().request(`${base}/photo`, { method: 'DELETE', headers: { 'X-Badge-Photo-Version': photoVersion } });
+
+    expect(await reset.json()).toMatchObject({ card: { photo_source: 'headshot', headshot_available: true, photo_available: true } });
+  });
+
+  it('does not use external links or another session’s headshot as a badge photo', async () => {
+    mocks.session.mockResolvedValue({ id: 'session', edition_id: 'edition', speaker_submission_id: 'submission', status: 'confirmed', headshot_photo_path: 'headshots/other/photo', headshot_url: 'https://example.com/photo.png' });
+    const result = await app().request('/api/conferences/2026/speaker-intake/token/badge');
+
+    expect(await result.json()).toMatchObject({ card: { photo_source: 'none', headshot_available: false, photo_available: false } });
+    expect((await app().request('/api/conferences/2026/speaker-intake/token/badge/photo')).status).toBe(404);
+    expect(mocks.download).not.toHaveBeenCalled();
   });
 
   it('rejects invalid crop and does not update a card', async () => {

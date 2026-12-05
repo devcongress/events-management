@@ -16,6 +16,7 @@ type HeadshotResponse = {
 };
 
 const props = defineProps<{ year: number; token: string }>();
+const emit = defineEmits<{ changed: [] }>();
 const path = computed(() => `/api/conferences/${props.year}/speaker-intake/${encodeURIComponent(props.token)}/headshot`);
 const data = ref<HeadshotResponse | null>(null);
 const link = ref('');
@@ -100,6 +101,7 @@ async function mutate(method: 'PATCH' | 'DELETE', body?: object) {
       savedLink.value = link.value;
     }
     status.value = method === 'DELETE' ? 'Headshot removed.' : 'Headshot saved.';
+    emit('changed');
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : 'Unable to save your headshot.';
   } finally {
@@ -215,6 +217,7 @@ async function upload(event: Event) {
     if (link.value === savedLink.value) link.value = '';
     savedLink.value = '';
     status.value = `Headshot saved${resizedLabel}.`;
+    emit('changed');
   } catch (reason) {
     if (reason instanceof Error && 'status' in reason && reason.status === 409) await conflict();
     else error.value = reason instanceof Error ? reason.message : 'Unable to upload your headshot.';

@@ -49,7 +49,7 @@ const savedMessage = ref<string | null>(null);
 const slidesUpdateMode = ref(false);
 const badgeExpanded = ref(false);
 const headshotEditor = ref<{ hasUnsavedChanges: boolean; refresh: () => Promise<boolean> } | null>(null);
-const badgeEditor = ref<{ hasUnsavedChanges: boolean } | null>(null);
+const badgeEditor = ref<{ hasUnsavedChanges: boolean; refresh: () => Promise<void> } | null>(null);
 const materialsUpload = ref<{ hasUnsavedChanges: boolean } | null>(null);
 const savedForm = ref<string | null>(null);
 const hasUnsavedChanges = computed(() => (
@@ -396,7 +396,7 @@ function formatEventDay(): string {
               <p class="mt-2 text-sm text-dc-gray">Share a headshot and your social handles for speaker publicity.</p>
             </div>
             <div class="grid min-w-0 gap-6 lg:grid-cols-2">
-              <SpeakerHeadshotEditor ref="headshotEditor" :year="Number(route.params.year)" :token="String(route.params.token)" />
+              <SpeakerHeadshotEditor ref="headshotEditor" :year="Number(route.params.year)" :token="String(route.params.token)" @changed="badgeEditor?.refresh()" />
               <label class="block min-w-0">
                 <span class="editorial-label">Social handles</span>
                 <textarea v-model="form.social_handle" maxlength="200" rows="3" class="editorial-input resize-y" placeholder="e.g. LinkedIn: yourname, X: @yourname" />
