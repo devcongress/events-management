@@ -2,7 +2,7 @@
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import type { SpeakerSubmission, SpeakerSubmissionStatus } from '@/types';
 import type { AnnualConferenceSpeakerSubmission } from '@/lib/annual-conference-speakers';
-import { safePublicResourceUrl } from '@/lib/safe-url';
+import { isHeadshotSharePageUrl, safePublicResourceUrl } from '@/lib/safe-url';
 import SpeakerMaterialsOrganizer from '@/src/components/SpeakerMaterialsOrganizer.vue';
 import SpeakerBadgePreview from '@/src/components/SpeakerBadgePreview.vue';
 
@@ -44,6 +44,7 @@ const props = defineProps<{
   year?: string | number;
   submission: SpeakerSubmission | AnnualConferenceSpeakerSubmissionWithLogistics | null;
   canManage: boolean;
+  canManageWebsiteLineup?: boolean;
   canSendEmail?: boolean;
   canManageDelivery?: boolean;
   submitting?: boolean;
@@ -75,6 +76,10 @@ const websiteFeaturedDraft = ref(false);
 const websiteRoleDraft = ref('');
 const websiteOrgDraft = ref('');
 
+const annualSubmission = computed(() => props.submission && 'proposal_schema_version' in props.submission
+  ? props.submission as AnnualConferenceSpeakerSubmissionWithLogistics
+  : null);
+
 watch(() => props.submission?.id, () => { emailConfirmation.value = null; headshotError.value = ''; });
 
 watch(
@@ -105,7 +110,7 @@ const websiteLineupDirty = computed(() => {
 function toggleWebsiteFeatured() {
   const submission = annualSubmission.value;
 
-  if (!submission || !props.canManage || props.submitting) return;
+  if (!submission || !props.canManageWebsiteLineup || props.submitting) return;
   websiteFeaturedDraft.value = !websiteFeaturedDraft.value;
   emit('updateWebsiteLineup', submission, {
     featured: websiteFeaturedDraft.value,
@@ -117,7 +122,7 @@ function toggleWebsiteFeatured() {
 function saveWebsiteLineup() {
   const submission = annualSubmission.value;
 
-  if (!submission || !props.canManage || props.submitting || !websiteLineupDirty.value) return;
+  if (!submission || !props.canManageWebsiteLineup || props.submitting || !websiteLineupDirty.value) return;
   emit('updateWebsiteLineup', submission, {
     featured: websiteFeaturedDraft.value,
     role: websiteRoleDraft.value.trim() || null,
@@ -197,9 +202,6 @@ const resourceUrl = computed(() => props.submission && 'resource_url' in props.s
   ? safePublicResourceUrl(props.submission.resource_url)
   : null);
 const learningOutcomes = computed(() => props.submission && 'learning_outcomes' in props.submission ? props.submission.learning_outcomes : []);
-const annualSubmission = computed(() => props.submission && 'proposal_schema_version' in props.submission
-  ? props.submission as AnnualConferenceSpeakerSubmissionWithLogistics
-  : null);
 
 watch([() => props.submission?.id, () => props.mode, () => props.open], () => {
   emailConfirmation.value = null;
@@ -391,7 +393,7 @@ onUnmounted(() => {
                     type="button"
                     role="switch"
                     :aria-checked="websiteFeaturedDraft ? 'true' : 'false'"
-                    :disabled="!canManage || submitting"
+                    :disabled="!canManageWebsiteLineup || submitting"
                     class="flex min-h-11 w-full items-center justify-between gap-4 rounded-md border border-dc-border bg-dc-paper px-4 py-2.5 text-left text-sm font-semibold text-dc-ink transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dc-pink disabled:opacity-50"
                     @click="toggleWebsiteFeatured"
                   >
@@ -400,6 +402,7 @@ onUnmounted(() => {
                       <span class="inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform" :class="websiteFeaturedDraft ? 'translate-x-6' : 'translate-x-1'" />
                     </span>
                   </button>
+                  <p v-if="!canManageWebsiteLineup" class="text-xs text-dc-gray">Only an Owner can publish speakers or edit their public /devcon26 lineup details.</p>
                   <form class="space-y-3" @submit.prevent="saveWebsiteLineup">
                     <div class="grid gap-3 sm:grid-cols-2">
                       <label class="block text-xs font-semibold text-dc-gray">
@@ -409,7 +412,7 @@ onUnmounted(() => {
                           type="text"
                           maxlength="120"
                           placeholder="e.g. Software Architect"
-                          :disabled="!canManage || submitting"
+                          :disabled="!canManageWebsiteLineup || submitting"
                           class="app-form-control mt-1 min-h-11 w-full px-3 text-base sm:text-sm"
                         >
                       </label>
@@ -420,12 +423,12 @@ onUnmounted(() => {
                           type="text"
                           maxlength="120"
                           placeholder="e.g. Microsoft"
-                          :disabled="!canManage || submitting"
+                          :disabled="!canManageWebsiteLineup || submitting"
                           class="app-form-control mt-1 min-h-11 w-full px-3 text-base sm:text-sm"
                         >
                       </label>
                     </div>
-                    <div v-if="canManage" class="flex items-center justify-between gap-3">
+                    <div v-if="canManageWebsiteLineup" class="flex items-center justify-between gap-3">
                       <span class="text-xs text-dc-gray">{{ websiteFeaturedDraft ? 'Currently listed on /devcon26' : 'Hidden from /devcon26' }}</span>
                       <button
                         type="submit"
@@ -460,7 +463,12 @@ onUnmounted(() => {
                     <dt class="text-dc-gray">Headshot</dt>
                     <dd class="font-semibold">{{ annualSubmission?.logistics?.headshot_photo_available ? 'Photo uploaded' : annualSubmission?.logistics?.headshot_url?.trim() ? 'Link provided' : 'Missing' }}</dd>
                     <dd v-if="annualSubmission?.logistics?.headshot_photo_available && annualSubmission.selected_session_id && year"><button type="button" :disabled="downloadingHeadshot" class="text-action font-semibold text-dc-pink underline" @click="downloadHeadshot">{{ downloadingHeadshot ? 'Downloading…' : 'Download original photo' }}</button><p v-if="headshotError" role="alert" class="text-red-700">{{ headshotError }}</p></dd>
-                    <dd v-if="annualSubmission?.logistics?.headshot_url?.trim()"><a :href="annualSubmission.logistics.headshot_url" target="_blank" rel="noopener noreferrer nofollow" class="font-semibold text-dc-pink underline">Open submitted link ↗</a></dd>
+                    <dd v-if="annualSubmission?.logistics?.headshot_url?.trim()">
+                      <a :href="annualSubmission.logistics.headshot_url" target="_blank" rel="noopener noreferrer nofollow" class="font-semibold text-dc-pink underline">Open submitted link ↗</a>
+                      <p v-if="!annualSubmission.logistics.headshot_photo_available && isHeadshotSharePageUrl(annualSubmission.logistics.headshot_url)" class="mt-1 text-xs text-red-700">
+                        Cloud drive viewer links cannot render on /devcon26. Open the speaker workspace to upload a photo file.
+                      </p>
+                    </dd>
                   </dl>
                   <SpeakerMaterialsOrganizer :year="year" :submission-id="annualSubmission.id" class="border-t border-dc-border pt-4" />
                 </div>

@@ -62,7 +62,7 @@ type BadgeStorageUsage = {
 type ConferenceSpeakersResponse = {
   edition: { year: number; label: string; name: string };
   call: { open: boolean; public_path: string; logistics_deadline: string | null };
-  permissions: { can_manage: boolean; can_send_email: boolean };
+  permissions: { can_manage: boolean; can_send_email: boolean; can_manage_website_lineup?: boolean };
   email_delivery: { configured: boolean; workspace_links_configured: boolean };
   counts: Record<SpeakerSubmissionStatus, number>;
   submissions: ConferenceSubmission[];
@@ -127,6 +127,7 @@ const pageStart = computed(() => visibleSubmissions.value.length ? (page.value -
 const pageEnd = computed(() => Math.min(visibleSubmissions.value.length, page.value * PAGE_SIZE));
 const paginatedSubmissions = computed(() => visibleSubmissions.value.slice((page.value - 1) * PAGE_SIZE, page.value * PAGE_SIZE));
 const canManage = computed(() => speakersQuery.data.value?.permissions.can_manage === true);
+const canManageWebsiteLineup = computed(() => speakersQuery.data.value?.permissions.can_manage_website_lineup === true);
 const canSendEmail = computed(() => speakersQuery.data.value?.permissions.can_send_email === true);
 const messageView = computed(() => route.query.messageView === 'updates' ? 'updates' : 'outcomes');
 const updatesVisited = ref(messageView.value === 'updates');
@@ -767,6 +768,7 @@ function toLocalDateTimeInput(value: string): string {
           :open="Boolean(selectedSubmission)"
           :submission="selectedSubmission"
           :can-manage="canManage"
+          :can-manage-website-lineup="canManageWebsiteLineup"
           :can-send-email="hasAnnualConferenceCapability(capabilities, 'speakers.delivery.retry')"
           :can-manage-delivery="hasAnnualConferenceCapability(capabilities, 'speakers.delivery.manage')"
           :submitting="decisionMutation.isPending.value || resendWorkspaceEmailMutation.isPending.value || retryDecisionEmailMutation.isPending.value || correctDecisionEmailMutation.isPending.value || replaceWorkspaceEmailMutation.isPending.value || websiteLineupMutation.isPending.value"

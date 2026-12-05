@@ -8,10 +8,10 @@ import {
   type AnnualConferenceSession,
 } from '@/lib/annual-conference-speakers';
 import { DEVCON26_SOCIAL_CARD_BUCKET } from '@/lib/annual-conference-social-cards';
-import { safePublicResourceUrl } from '@/lib/safe-url';
+import { safeHeadshotImageUrl } from '@/lib/safe-url';
 import { requireAdmin } from '@/lib/supabase/admin-auth';
 import { getSupabaseAdminClient, isSupabaseRuntimeEnabled } from '@/lib/supabase/server';
-import { getAnnualConferenceEditionByYear, requireAnnualConferenceCapability } from '@/server/annual-conference-request';
+import { getAnnualConferenceEditionByYear } from '@/server/annual-conference-request';
 import { envValue } from '@/server/env';
 import type { AppBindings } from '@/server/http/app-bindings';
 import { internalErrorResponse } from '@/server/http/internal-error-response';
@@ -67,7 +67,7 @@ function photoVersionFor(session: Pick<AnnualConferenceSession, 'headshot_photo_
 function projectPublicSpeaker(session: AnnualConferenceSession, origin: string) {
   const version = photoVersionFor(session);
   const safeExternalUrl = !session.headshot_photo_path && session.headshot_url
-    ? safePublicResourceUrl(session.headshot_url)
+    ? safeHeadshotImageUrl(session.headshot_url)
     : null;
   const photoUrl = version
     ? `${origin}${PUBLIC_SPEAKERS_PATH}/${session.id}/photo?v=${encodeURIComponent(version)}`
@@ -161,7 +161,7 @@ export function registerAnnualConferenceWebsiteSpeakerRoutes(app: Hono<AppBindin
   });
 
   app.patch(ORGANIZER_LINEUP_PATH, async (c) => {
-    const adminError = await requireAdmin(c, ['owner', 'organizer', 'member']);
+    const adminError = await requireAdmin(c, ['owner']);
 
     if (adminError) return adminError;
     const yearParam = c.req.param('year') ?? '';
@@ -170,9 +170,6 @@ export function registerAnnualConferenceWebsiteSpeakerRoutes(app: Hono<AppBindin
     if (!/^\d{4}$/.test(yearParam)) return c.json({ error: 'Conference year must use four digits.' }, 400);
     if (!UUID_PATTERN.test(sessionId)) return c.json({ error: 'Speaker session not found.' }, 404);
     const year = Number(yearParam);
-    const capabilityError = await requireAnnualConferenceCapability(c, year, 'speakers.participation.manage');
-
-    if (capabilityError) return capabilityError;
     const parsed = websiteLineupUpdateSchema.safeParse(await c.req.json().catch(() => null));
 
     if (!parsed.success) {

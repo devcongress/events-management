@@ -74,3 +74,38 @@ export function safeWebsiteUrl(value: string | null | undefined): string | null 
 
   return safeHttpUrl(candidate);
 }
+
+function isCloudShareViewerUrl(parsed: URL): boolean {
+  const host = parsed.hostname.toLowerCase();
+  const path = parsed.pathname.toLowerCase();
+
+  if (host === 'drive.google.com' || host === 'docs.google.com') return true;
+  if (host === 'photos.google.com' || host === 'photos.app.goo.gl') return true;
+  if (host === '1drv.ms' || host === 'onedrive.live.com') return true;
+  if (host === 'share.icloud.com' || (host === 'icloud.com' && (path.startsWith('/photos') || path.startsWith('/iclouddrive')))) return true;
+  if ((host === 'dropbox.com' || host.endsWith('.dropbox.com')) && parsed.searchParams.get('raw') !== '1') return true;
+
+  return false;
+}
+
+/**
+ * Validates an external HTTPS headshot URL while excluding cloud-drive viewer
+ * pages that return HTML documents instead of loadable image binaries.
+ */
+export function safeHeadshotImageUrl(value: string | null | undefined): string | null {
+  const url = safePublicResourceUrl(value);
+
+  if (!url) return null;
+
+  try {
+    const parsed = new URL(url);
+
+    return isCloudShareViewerUrl(parsed) ? null : url;
+  } catch {
+    return null;
+  }
+}
+
+export function isHeadshotSharePageUrl(value: string | null | undefined): boolean {
+  return Boolean(safePublicResourceUrl(value) && !safeHeadshotImageUrl(value));
+}

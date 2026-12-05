@@ -4,21 +4,24 @@ import type { AnnualConferenceSession } from '@/lib/annual-conference-speakers';
 import type { AppBindings } from '@/server/http/app-bindings';
 
 const state = vi.hoisted(() => ({
-  adminAllowed: false,
-  capabilityAllowed: true,
+  adminRole: null as 'owner' | 'organizer' | 'member' | 'volunteer' | null,
   sessions: [] as AnnualConferenceSession[],
 }));
 
 vi.mock('@/lib/supabase/admin-auth', () => ({
-  requireAdmin: async (c: { json: (body: object, status: number) => Response }) =>
-    state.adminAllowed ? null : c.json({ error: 'Unauthorized' }, 401),
+  requireAdmin: async (
+    c: { json: (body: object, status: number) => Response },
+    allowedRoles: Array<'owner' | 'organizer' | 'member' | 'volunteer'> = ['owner'],
+  ) => {
+    if (!state.adminRole) return c.json({ error: 'Unauthorized' }, 401);
+
+    return allowedRoles.includes(state.adminRole) ? null : c.json({ error: 'Forbidden' }, 403);
+  },
 }));
 
 vi.mock('@/server/annual-conference-request', () => ({
   getAnnualConferenceEditionByYear: async (year: number) =>
     year === 2026 ? { id: '20260000-0000-4000-8000-000000000001', year: 2026, label: 'December 2026', name: 'DevCon26' } : null,
-  requireAnnualConferenceCapability: async (c: { json: (body: object, status: number) => Response }) =>
-    state.capabilityAllowed ? null : c.json({ error: 'Forbidden' }, 403),
 }));
 
 vi.mock('@/server/protected-mutation', () => ({
@@ -101,8 +104,7 @@ registerAnnualConferenceWebsiteSpeakerRoutes(app);
 
 describe('annual conference website speakers routes', () => {
   beforeEach(() => {
-    state.adminAllowed = false;
-    state.capabilityAllowed = true;
+    state.adminRole = null;
     state.sessions = [
       makeSession({}),
       makeSession({
@@ -118,7 +120,14 @@ describe('annual conference website speakers routes', () => {
     ];
   });
 
-  it('serves only featured confirmed speakers, hides private fields, and supports ETag 304', async () => {
+  it('serves only featured confirmed speakers, hides private fields, omits non-image share links, and supports ETag 304', async () => {
+    state.sessions.push(makeSession({
+      id: '3fa40773-0097-457c-bfa3-cce04e374c8c',
+      speaker_name: 'Jesse Murah',
+      headshot_photo_path: null,
+      headshot_revision: 0,
+      headshot_url: 'https://drive.google.com/file/d/1h-uSqTGGbbgo5PMWMnSRP0f8UQZ4Zs4Y/view?usp=sharing',
+    }));
     const first = await app.request('http://localhost/api/public/annual-conference/2026/speakers');
 
     expect(first.status).toBe(200);
@@ -130,7 +139,7 @@ describe('annual conference website speakers routes', () => {
     const body = await first.json();
 
     expect(body.year).toBe(2026);
-    expect(body.speakers).toHaveLength(1);
+    expect(body.speakers).toHaveLength(2);
     expect(body.speakers[0]).toMatchObject({
       id: '65a61474-2a6c-4313-81be-f667c4e2a623',
       name: 'Edem Kumodzi',
@@ -139,8 +148,15 @@ describe('annual conference website speakers routes', () => {
       bio: 'Edem Kumodzi is a software architect.',
     });
     expect(body.speakers[0].photoUrl).toContain('/api/public/annual-conference/2026/speakers/65a61474-2a6c-4313-81be-f667c4e2a623/photo?v=');
+    expect(body.speakers[1]).toMatchObject({
+      id: '3fa40773-0097-457c-bfa3-cce04e374c8c',
+      name: 'Jesse Murah',
+      photoUrl: null,
+      photoVersion: null,
+    });
     expect(JSON.stringify(body)).not.toContain('private-edem@example.com');
     expect(JSON.stringify(body)).not.toContain('Silas');
+    expect(JSON.stringify(body)).not.toContain('drive.google.com');
 
     const cached = await app.request('http://localhost/api/public/annual-conference/2026/speakers', {
       headers: { 'If-None-Match': etag! },
@@ -149,7 +165,7 @@ describe('annual conference website speakers routes', () => {
     expect(cached.status).toBe(304);
   });
 
-  it('requires organizer auth and reflects add/remove changes immediately', async () => {
+  it('requires owner auth (rejecting organizers and members) and reflects add/remove changes immediately', async () => {
     const unauthorized = await app.request(
       'http://localhost/api/annual-conference/2026/speaker-sessions/bf8fc371-e3ec-4e0a-9973-5f99ceecde66/website-lineup',
       {
@@ -161,7 +177,21 @@ describe('annual conference website speakers routes', () => {
 
     expect(unauthorized.status).toBe(401);
 
-    state.adminAllowed = true;
+    for (const nonOwnerRole of ['organizer', 'member', 'volunteer'] as const) {
+      state.adminRole = nonOwnerRole;
+      const forbidden = await app.request(
+        'http://localhost/api/annual-conference/2026/speaker-sessions/bf8fc371-e3ec-4e0a-9973-5f99ceecde66/website-lineup',
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ featured: true, role: 'AI/ML Engineer', organization: null }),
+        },
+      );
+
+      expect(forbidden.status).toBe(403);
+    }
+
+    state.adminRole = 'owner';
     const add = await app.request(
       'http://localhost/api/annual-conference/2026/speaker-sessions/bf8fc371-e3ec-4e0a-9973-5f99ceecde66/website-lineup',
       {

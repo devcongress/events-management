@@ -61,6 +61,7 @@ describe('private speaker headshot workspace', () => {
     expect((await request('https://localhost/photo')).status).toBe(400);
     expect((await request('https://127.0.0.1/photo')).status).toBe(400);
     expect((await request('https://192.168.1.1/photo')).status).toBe(400);
+    expect((await request('https://drive.google.com/file/d/1h-uSqTGGbbgo5PMWMnSRP0f8UQZ4Zs4Y/view?usp=sharing')).status).toBe(400);
     expect((await request('https://example.com', '1')).status).toBe(409);
     expect((await request('https://example.com')).status).toBe(200);
     expect(fetchSpy).not.toHaveBeenCalled();
