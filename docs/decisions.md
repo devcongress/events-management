@@ -1671,3 +1671,11 @@ Supersede the readiness-message gate while preserving the immutable first-enable
 Slack interactivity uses a signed callback scoped to the configured app, workspace, and private review channel. A one-time account link ties a Slack user ID to an existing EMS membership. Members without an EMS account can enroll through `/allow-me` for Slack-only moderation. Before accepting a Slack-only decision, EMS checks current channel membership and fetches the reviewer's confirmed Slack email. It stores Slack provenance with the decision and uses the same moderation lifecycle as EMS. A pending-only database operation protects against stale Slack actions and competing decisions.
 
 A service-role-only card record holds the Slack message reference and sync state. The bot can update its own message after a decision on either surface. The database remains the source of truth, and scheduled reconciliation retries card edits independently of the moderation transaction. Slack app configuration and the forward migrations are required for rollout.
+
+## ADR-132 — Keep unfinished outline edits on the organizer's device
+
+**Date** 2026-12-04
+
+Organizers can lose a connection or reach the end of a session while entering a schedule. The browser keeps incomplete rows and unparsed meetup text under the authenticated user ID and the event or conference edition. EMS restores the draft after it verifies the same account and its access. A local write never changes the public outline.
+
+Explicit saves use the conference programme revision or the meetup event's update timestamp to detect intervening changes. When a save acknowledgement is lost, the editor can check the stored outline against a fresh server response before clearing the draft. This preserves local edits through a network failure and avoids automatically submitting them on reconnect.

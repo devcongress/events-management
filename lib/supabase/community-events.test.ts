@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('./server', () => mocks);
 
-import { getSupabasePublicEvents, getSupabasePublicMeetups } from './community-events';
+import { getSupabasePublicEvents, getSupabasePublicMeetups, updateSupabaseCommunityEvent } from './community-events';
 
 type CommunityEventRow = Database['public']['Tables']['community_events']['Row'];
 
@@ -160,5 +160,60 @@ describe('getSupabasePublicMeetups', () => {
         url: 'slack://user?team=T0A0T7A5Q&id=U3LB1TNLS',
       },
     });
+  });
+});
+
+describe('conditional community event updates', () => {
+  function mockUpdate(results: Array<{ data: CommunityEventRow | null; error: { message: string } | null }>) {
+    const queries = results.map((result) => {
+      const query = {
+        update: vi.fn(),
+        eq: vi.fn(),
+        is: vi.fn(),
+        select: vi.fn(),
+        maybeSingle: vi.fn().mockResolvedValue(result),
+      };
+
+      query.update.mockReturnValue(query);
+      query.eq.mockReturnValue(query);
+      query.is.mockReturnValue(query);
+      query.select.mockReturnValue(query);
+
+      return query;
+    });
+    let index = 0;
+
+    mocks.getSupabaseAdminClient.mockReturnValue({ from: vi.fn(() => queries[index++]) });
+
+    return queries;
+  }
+
+  it('uses the timestamp in the update itself and returns the matching event', async () => {
+    const timestamp = '2025-06-21T00:00:00.000Z';
+    const [query] = mockUpdate([{ data: communityEventRow(), error: null }]);
+
+    await expect(updateSupabaseCommunityEvent('event-1', { schedule: [] }, undefined, timestamp))
+      .resolves.toEqual(expect.objectContaining({ id: 'event-1' }));
+    expect(query.eq).toHaveBeenCalledWith('updated_at', timestamp);
+    expect(query.update).toHaveBeenCalledWith({ schedule: [] });
+  });
+
+  it('returns no event on mismatch and applies the same guard to the schema fallback', async () => {
+    const timestamp = '2025-06-21T00:00:00.000Z';
+    const queries = mockUpdate([
+      { data: null, error: { message: 'series_type column does not exist' } },
+      { data: null, error: null },
+    ]);
+
+    await expect(updateSupabaseCommunityEvent('event-1', { series_type: 'monthly', schedule: [] }, undefined, timestamp))
+      .resolves.toBeUndefined();
+    for (const query of queries) expect(query.eq).toHaveBeenCalledWith('updated_at', timestamp);
+  });
+
+  it('keeps legacy updates unconditional', async () => {
+    const [query] = mockUpdate([{ data: communityEventRow(), error: null }]);
+
+    await updateSupabaseCommunityEvent('event-1', { schedule: [] });
+    expect(query.eq).not.toHaveBeenCalledWith('updated_at', expect.anything());
   });
 });

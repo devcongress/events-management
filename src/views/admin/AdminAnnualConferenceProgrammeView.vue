@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { protectedFetch } from '@/src/lib/admin-session-signal';
+import { useQuery } from '@tanstack/vue-query';
+import { z } from 'zod';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, type ComponentPublicInstance } from 'vue';
 import { useRoute } from 'vue-router';
 import AnnualConferenceNav from '@/src/components/AnnualConferenceNav.vue';
@@ -8,6 +10,8 @@ import AppMultiSelectDropdown from '@/src/components/AppMultiSelectDropdown.vue'
 import ProgrammeEditorActions from '@/src/components/ProgrammeEditorActions.vue';
 import ConfirmDialog from '@/src/components/ui/ConfirmDialog.vue';
 import ProgrammeTimePicker from '@/src/components/ui/ProgrammeTimePicker.vue';
+import { fetchAdminSession, queryKeys } from '@/src/lib/api';
+import { pendingDraftMatches, pendingMatches, pendingServerMatches, readOutlineDraft, removeOutlineDraft, writeOutlineDraft } from '@/src/lib/outline-draft';
 import { notify } from '@/src/lib/notify';
 import { suggestProgrammeSummary } from '@/src/lib/programme-summary';
 import { programmeSaveSchema, type ProgrammeRow, type ProgrammeSnapshot } from '@/lib/annual-conference-programme';
@@ -20,7 +24,45 @@ const options = [
 ];
 
 type SpeakerProposal = { id: string; speakerId: string; name: string; title: string; description: string; photoUrl: string | null };
-type State = { canManagePhotos: boolean; proposals: SpeakerProposal[]; speakersLoading: boolean; speakersError: string; photoBusy: string; photoError: string; snapshot: ProgrammeSnapshot | null; draft: ProgrammeRow[]; editing: boolean; loading: boolean; saving: boolean; error: string; conflict: boolean };
+type State = {
+  canManagePhotos: boolean;
+  proposals: SpeakerProposal[];
+  speakersLoading: boolean;
+  speakersError: string;
+  photoBusy: string;
+  photoError: string;
+  snapshot: ProgrammeSnapshot | null;
+  draft: ProgrammeRow[];
+  editing: boolean;
+  loading: boolean;
+  saving: boolean;
+  error: string;
+  conflict: boolean;
+  latestReady: boolean;
+  baseline: string;
+  pending: string | null;
+  localStatus: string;
+  restoredFor: string;
+  token: string | null;
+};
+const localDraftConflict = 'Another tab has a newer local draft. This tab’s changes are not saved on this device.';
+const session = useQuery({ queryKey: queryKeys.adminSession, queryFn: fetchAdminSession });
+const userId = ref('');
+const principal = ref('');
+let authEpoch = 0;
+
+watch(() => session.data.value, (value) => {
+  if (!value) return;
+  const next = value.authenticated ? `${value.user?.id ?? ''}:${value.session_instance_id ?? ''}:${value.user?.role ?? ''}` : '';
+
+  if (next !== principal.value) authEpoch += 1;
+  principal.value = next;
+  userId.value = value.authenticated ? value.user?.id ?? '' : '';
+}, { immediate: true, flush: 'sync' });
+const rowSchema = z.object({ id: z.string(), time: z.string(), title: z.string(), type: z.enum(['talk', 'product_demo', 'system_design', 'workshop', 'panel', 'open_discussion', 'networking', 'break']), lead: z.string(), description: z.string(), resourceTitle: z.string(), resourceUrl: z.string(), speakerProposalIds: z.array(z.string()) }).strict();
+const draftSchema = z.array(rowSchema).max(100);
+const lastPersisted = new Map<string, string>();
+const visits = new Map<string, number>();
 const states = reactive(new Map<string, State>());
 const expandedRows = reactive(new Map<string, Set<string>>());
 const mobileEditingRows = reactive(new Map<string, string>());
@@ -30,6 +72,7 @@ const annualConferenceNav = ref<ComponentPublicInstance | null>(null);
 const navHeight = ref(0);
 let navObserver: ResizeObserver | undefined;
 let photoVersion = 0;
+let active = true;
 
 function measureNavigation() {
   const element = annualConferenceNav.value?.$el;
@@ -51,6 +94,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  active = false;
   navObserver?.disconnect();
   window.removeEventListener('resize', measureNavigation);
 });
@@ -79,7 +123,10 @@ const suggestionKey = (rowId: string) => `${year.value}:${rowId}`;
 async function loadSpeakers(target: string) {
   const current = states.get(target);
 
-  if (!current) return;
+  if (!current || !principal.value) return;
+  const epoch = authEpoch;
+  const visit = visits.get(target);
+
   current.speakersLoading = true;
   current.speakersError = '';
   try {
@@ -87,8 +134,11 @@ async function loadSpeakers(target: string) {
     const result = await response.json();
 
     if (!response.ok) throw new Error(result.error ?? 'Unable to load accepted proposals.');
+    if (!active || epoch !== authEpoch || visits.get(target) !== visit) return;
     current.proposals = result.proposals;
     current.canManagePhotos = result.canManagePhotos === true;
+    restore(target);
+    if (current.canManagePhotos && current.snapshot && current.editing && current.pending) void reconcilePending(target);
   } catch (error) {
     current.speakersError = error instanceof Error ? error.message : 'Unable to load accepted proposals.';
   } finally {
@@ -172,7 +222,10 @@ async function updatePhoto(proposal: SpeakerProposal, event?: Event) {
 async function load(target: string, replaceDraft = false) {
   const current = states.get(target);
 
-  if (!current) return;
+  if (!current || !principal.value) return;
+  const epoch = authEpoch;
+  const visit = visits.get(target);
+
   clearPendingActions();
   current.loading = true;
   current.error = '';
@@ -181,12 +234,27 @@ async function load(target: string, replaceDraft = false) {
     const result = await response.json();
 
     if (!response.ok) throw new Error(result.error ?? 'Unable to load programme.');
+    if (!active || epoch !== authEpoch || visits.get(target) !== visit) return;
     current.snapshot = result as ProgrammeSnapshot;
+    current.latestReady = true;
+    if (current.canManagePhotos && current.editing && current.pending && pendingMatches(current.pending, current.snapshot.rows, current.draft)) {
+      current.editing = false;
+      if (userId.value) removeOwnedDraft(userId.value, target, current.token);
+      current.pending = null;
+      current.localStatus = 'Saved to server.';
+    } else if (current.canManagePhotos && current.editing && current.pending && pendingServerMatches(current.pending, current.snapshot.rows)) {
+      current.baseline = String(current.snapshot.revision);
+      current.pending = null;
+      current.conflict = false;
+    } else if (current.editing && current.baseline !== String(current.snapshot.revision)) {
+      current.conflict = true;
+    }
     if (replaceDraft || !current.editing) {
       for (const row of current.draft) suggestions.delete(`${target}:${row.id}`);
       current.draft = copy(current.snapshot.rows);
     }
     if (replaceDraft) current.conflict = false;
+    restore(target);
   } catch (error) {
     current.error = error instanceof Error ? error.message : 'Unable to load programme.';
   } finally {
@@ -197,11 +265,126 @@ async function load(target: string, replaceDraft = false) {
 watch(year, (target) => {
   clearPendingActions();
   if (!states.has(target)) {
-    states.set(target, { canManagePhotos: false, proposals: [], speakersLoading: false, speakersError: '', photoBusy: '', photoError: '', snapshot: null, draft: [], editing: false, loading: false, saving: false, error: '', conflict: false });
-    void load(target);
-    void loadSpeakers(target);
+    states.set(target, { canManagePhotos: false, proposals: [], speakersLoading: false, speakersError: '', photoBusy: '', photoError: '', snapshot: null, draft: [], editing: false, loading: false, saving: false, error: '', conflict: false, latestReady: false, baseline: '', pending: null, localStatus: '', restoredFor: '', token: null });
   }
+  const current = states.get(target);
+
+  if (!current) return;
+  visits.set(target, (visits.get(target) ?? 0) + 1);
+  current.snapshot = null;
+  current.canManagePhotos = false;
+  current.proposals = [];
+  current.speakersError = '';
+  void load(target);
+  void loadSpeakers(target);
 }, { immediate: true });
+
+function removeOwnedDraft(identity: string, target: string, token: string | null) {
+  if (!removeOutlineDraft(identity, `conference:${target}`, token)) return;
+  const current = states.get(target);
+
+  if (current?.token === token) current.token = null;
+  lastPersisted.delete(target);
+}
+
+function restore(target: string) {
+  const current = states.get(target);
+  const identity = userId.value;
+
+  if (!current || !identity || !current.snapshot || !current.canManagePhotos || current.restoredFor === identity) return;
+  current.restoredFor = identity;
+  const stored = readOutlineDraft(identity, `conference:${target}`, draftSchema);
+  const token = stored.token;
+
+  current.token = token;
+
+  if (!stored.available) current.localStatus = 'Local saving is unavailable on this device.';
+  if (!stored.draft) return;
+  if (pendingMatches(stored.draft.pending, current.snapshot.rows, stored.draft.draft)) {
+    removeOwnedDraft(identity, target, token);
+    current.localStatus = 'Saved to server.';
+
+    return;
+  }
+  const committed = pendingServerMatches(stored.draft.pending, current.snapshot.rows);
+
+  current.baseline = committed ? String(current.snapshot.revision) : stored.draft.baseline;
+  current.pending = committed ? null : stored.draft.pending;
+  current.draft = copy(stored.draft.draft);
+  current.editing = true;
+  current.conflict = current.baseline !== String(current.snapshot.revision);
+  current.localStatus = 'Draft restored from this device.';
+}
+
+watch(principal, (identity, previous) => {
+  if (identity !== previous) {
+    for (const current of states.values()) {
+      current.editing = false;
+      current.draft = [];
+      current.restoredFor = '';
+      current.localStatus = '';
+      current.snapshot = null;
+      current.proposals = [];
+      current.canManagePhotos = false;
+      current.conflict = false;
+    }
+  }
+  if (identity) queueMicrotask(() => {
+    if (principal.value !== identity) return;
+    for (const target of states.keys()) { void load(target); void loadSpeakers(target); }
+  });
+}, { flush: 'sync' });
+
+watch(() => [...states.entries()].map(([target, current]) => [target, current.editing, current.draft, current.pending, current.baseline]), () => {
+  const identity = userId.value;
+
+  if (!identity) return;
+  for (const [target, current] of states) {
+    if (!current.editing || !current.canManagePhotos || current.restoredFor !== identity) continue;
+    const record = { version: 1 as const, userId: identity, resource: `conference:${target}`, baseline: current.baseline, draft: copy(current.draft), pending: current.pending };
+    const signature = JSON.stringify(record);
+
+    if (lastPersisted.get(target) === signature) continue;
+    lastPersisted.set(target, signature);
+    const result = writeOutlineDraft(record, current.token);
+
+    if (result.status === 'saved') current.token = result.token;
+    current.localStatus = result.status === 'saved' ? 'Draft saved on this device.' : result.status === 'conflict' ? localDraftConflict : 'Local saving is unavailable on this device.';
+  }
+}, { deep: true, flush: 'sync' });
+
+function replaceOtherLocalDraft(target: string) {
+  const current = states.get(target);
+  const identity = userId.value;
+
+  if (!current || !identity || !current.canManagePhotos || target !== year.value) return;
+  const token = readOutlineDraft(identity, `conference:${target}`, draftSchema).token;
+  const result = writeOutlineDraft({ version: 1, userId: identity, resource: `conference:${target}`, baseline: current.baseline, draft: copy(current.draft), pending: current.pending }, token);
+
+  if (result.status === 'saved') current.token = result.token;
+  current.localStatus = result.status === 'saved' ? 'Draft saved on this device.' : 'Could not save this draft on this device.';
+}
+
+function useLatest(target: string) {
+  const current = states.get(target);
+
+  if (!current?.snapshot || !userId.value) return;
+  removeOwnedDraft(userId.value, target, current.token);
+  current.editing = false;
+  lastPersisted.delete(target);
+  current.conflict = false;
+  current.draft = copy(current.snapshot.rows);
+  current.localStatus = 'Latest server outline loaded.';
+}
+
+function keepDraft(target: string) {
+  const current = states.get(target);
+
+  if (!current?.snapshot) return;
+  current.baseline = String(current.snapshot.revision);
+  current.pending = null;
+  current.conflict = false;
+}
 
 async function add(focus = true) {
   const current = state.value;
@@ -247,6 +430,10 @@ function edit() {
   const current = state.value;
 
   if (!current) return;
+  current.baseline = String(current.snapshot?.revision ?? 0);
+  current.pending = null;
+  current.restoredFor = userId.value;
+  if (!userId.value) current.localStatus = 'Local saving is unavailable for this session.';
   current.draft = copy(current.snapshot?.rows ?? []);
   mobileEditingRows.delete(year.value);
   current.editing = true;
@@ -259,6 +446,9 @@ function cancel() {
   if (!current) return;
   clearPendingActions();
   current.editing = false;
+  lastPersisted.delete(year.value);
+  if (userId.value) removeOwnedDraft(userId.value, year.value, current.token);
+  current.localStatus = '';
   for (const row of current.draft) suggestions.delete(`${year.value}:${row.id}`);
   current.conflict = false;
   current.error = '';
@@ -327,11 +517,74 @@ async function confirmRemoval() {
   }
   else heading.value?.querySelector<HTMLButtonElement>('[aria-label="Outline actions"] button')?.focus();
 }
+async function reconcilePending(target: string): Promise<boolean> {
+  const current = states.get(target);
+
+  if (!current?.pending) return true;
+  const identity = userId.value;
+  const epoch = authEpoch;
+
+  try {
+    const response = await protectedFetch(`/api/annual-conference/${target}/programme`, { credentials: 'include' });
+
+    if (!response.ok) throw new Error('Unable to check the last save.');
+    const latest = await response.json() as ProgrammeSnapshot;
+
+    if (!active || epoch !== authEpoch || states.get(target) !== current) return false;
+    current.snapshot = latest;
+    current.latestReady = true;
+    if (pendingServerMatches(current.pending, latest.rows) && !pendingDraftMatches(current.pending, current.draft)) {
+      current.baseline = String(latest.revision);
+      current.pending = null;
+      current.conflict = false;
+
+      return true;
+    }
+    if (pendingMatches(current.pending, latest.rows, current.draft)) {
+      current.editing = false;
+      lastPersisted.delete(target);
+      if (identity) removeOwnedDraft(identity, target, current.token);
+      current.localStatus = 'Saved to server.';
+      current.pending = null;
+
+      return false;
+    }
+    if (current.baseline !== String(latest.revision)) {
+      current.conflict = true;
+
+      return false;
+    }
+
+    return true;
+  } catch {
+    current.error = 'Unable to check the last save. Your draft is still on this device.';
+
+    return false;
+  }
+}
+
+function reconcileOnline() {
+  for (const [target, current] of states) if (current.editing && current.pending && !current.saving) void reconcilePending(target);
+}
+
+onMounted(() => window.addEventListener('online', reconcileOnline));
+onBeforeUnmount(() => window.removeEventListener('online', reconcileOnline));
+
 async function save() {
   const target = year.value;
   const current = states.get(target);
 
-  if (!current) return;
+  if (!current || current.conflict) return;
+  if (current.pending) {
+    current.saving = true;
+    const canSave = await reconcilePending(target);
+
+    current.saving = false;
+    if (!canSave || !active) return;
+  }
+  const identity = userId.value;
+  const epoch = authEpoch;
+  const submitted = JSON.stringify(current.draft);
   const parsed = programmeSaveSchema.safeParse({ revision: current.snapshot?.revision, rows: current.draft });
 
   if (!parsed.success) {
@@ -366,6 +619,9 @@ async function save() {
 
     return;
   }
+  current.pending = JSON.stringify({ server: parsed.data.rows, draft: current.draft });
+  const savedToken = current.token;
+
   current.saving = true;
   current.error = '';
   try {
@@ -374,9 +630,28 @@ async function save() {
     });
     const result = await response.json();
 
-    if (response.status === 409) current.conflict = true;
+    if (response.status === 403) {
+      current.canManagePhotos = false;
+      await loadSpeakers(target);
+    }
+    if (response.status === 409) {
+      current.conflict = true;
+      current.latestReady = false;
+      await load(target);
+    }
     if (!response.ok) throw new Error(result.error ?? 'Unable to save programme.');
+    if (!active || epoch !== authEpoch || userId.value !== identity || states.get(target) !== current) return;
     current.snapshot = result as ProgrammeSnapshot;
+    if (JSON.stringify(current.draft) !== submitted) {
+      current.baseline = String(current.snapshot.revision);
+      current.pending = null;
+
+      return;
+    }
+    current.editing = false;
+    lastPersisted.delete(target);
+    if (identity) removeOwnedDraft(identity, target, savedToken);
+    current.localStatus = 'Saved to server.';
     for (const row of current.draft) suggestions.delete(`${target}:${row.id}`);
     current.draft = copy(current.snapshot.rows);
     current.editing = false;
@@ -402,7 +677,7 @@ async function save() {
             <p>Plan the order and details of conference sessions.</p>
           </div>
           <ProgrammeEditorActions
-            v-if="state.snapshot && state.editing"
+            v-if="state.snapshot && state.editing && state.canManagePhotos"
             :busy="state.saving || state.loading"
             :saving="state.saving"
             :conflict="state.conflict"
@@ -419,13 +694,17 @@ async function save() {
             {{ state.snapshot.rows.length ? 'Edit outline' : 'Add outline' }}
           </button>
         </div>
+        <p v-if="state.localStatus" role="status">
+          {{ state.localStatus }}
+          <button v-if="state.canManagePhotos && state.localStatus === localDraftConflict" type="button" @click="replaceOtherLocalDraft(year)">Replace the other local draft with this one</button>
+        </p>
         <p v-if="state.loading && !state.snapshot">Loading programme…</p>
         <div v-if="state.error" role="alert" class="programme-error">
           {{ state.error }}
           <button v-if="!state.snapshot" @click="load(year)">Try again</button>
         </div>
         <template v-if="state.snapshot">
-          <div v-if="state.editing" ref="editor" class="programme-editor" @focusin="onEditorFocus">
+          <div v-if="state.editing && state.canManagePhotos" ref="editor" class="programme-editor" @focusin="onEditorFocus">
             <div class="programme-rows">
               <fieldset v-for="(row, index) in state.draft" :key="`${year}-${row.id}`" class="programme-row" :data-programme-row="row.id" :class="{ 'programme-row--mobile-collapsed': mobileEditingRows.get(year) !== row.id }" :disabled="state.saving || state.loading">
                 <legend class="sr-only">Session {{ index + 1 }}</legend>
@@ -535,8 +814,16 @@ async function save() {
             </div>
             <p v-if="state.error" class="programme-error">{{ state.error }}</p>
             <div v-if="state.conflict">
-              <p>Your draft is still here. Loading the latest version will replace it.</p>
-              <button class="programme-button" :disabled="state.loading || state.saving" @click="load(year, true)">Discard draft and load latest</button>
+              <p>The server version changed since this draft started. Your draft is above; review the latest version below before choosing.</p>
+              <button v-if="!state.latestReady" class="programme-button" :disabled="state.loading" @click="load(year)">Retry loading server outline</button>
+              <div v-for="row in state.latestReady ? state.snapshot.rows : []" :key="row.id">
+                <strong>{{ row.time }} · {{ row.title }}</strong>
+                <p>{{ row.description }}</p>
+                <p>{{ row.type }} · {{ row.lead }} · {{ row.resourceTitle }} {{ row.resourceUrl }}</p>
+                <p v-if="row.speakerProposalIds?.length">Speakers: {{ row.speakerProposalIds.join(', ') }}</p>
+              </div>
+              <button class="programme-button" :disabled="state.loading || state.saving || !state.latestReady" @click="keepDraft(year)">Keep my draft and overwrite on save</button>
+              <button class="programme-button" :disabled="state.loading || state.saving || !state.latestReady" @click="useLatest(year)">Discard draft and use server outline</button>
             </div>
           </div>
           <div v-else-if="state.snapshot.rows.length" class="programme-list">

@@ -62,12 +62,14 @@ export async function writeData<T>(filename: string, data: T[]): Promise<void> {
 
 export async function updateData<T, R>(
   filename: string,
-  fn: (data: T[]) => Promise<{ data: T[]; result: R }> | { data: T[]; result: R },
+  fn: (data: T[]) => Promise<{ data: T[]; result: R; skipWrite?: boolean }> | { data: T[]; result: R; skipWrite?: boolean },
 ): Promise<R> {
   return enqueueWrite(filename, async () => {
     const remote = await readRemoteData<T>(filename);
     const current = remote?.data ?? await readDataFile<T>(filename);
-    const { data, result } = await fn(current);
+    const { data, result, skipWrite } = await fn(current);
+
+    if (skipWrite) return result;
 
     if (!await writeRemoteData(filename, data, remote?.version)) {
       await writeDataFile(filename, data);

@@ -456,6 +456,7 @@ async function journey(
         authenticated: true,
         auth_configured: true,
         user: {
+          id: role === "owner" ? "10000000-0000-4000-8000-000000000001" : "10000000-0000-4000-8000-000000000002",
           email: "fixture@example.com",
           display_name: "Fixture User",
           role,
@@ -978,6 +979,326 @@ try {
     await page.getByRole('heading', { name: 'Added' }).waitFor();
     assert.deepEqual(snapshot.rows.map(item => item.title), ['First edited', 'Added']);
   }, { role: 'owner' });
+
+  await journey('programme-outline-draft-recovery', async ({ page, responses, requests }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const programmePath = '/api/annual-conference/2026/programme';
+    const nextEdition = { ...edition, id: 'fixture-edition-2027', year: 2027, label: 'December 2027' };
+    const ownerId = '10000000-0000-4000-8000-000000000001';
+    let userId = ownerId;
+    let sessionId = '20000000-0000-4000-8000-000000000001';
+    let failSave = true;
+    let dropSaveResponse = false;
+    let snapshot = { rows: [], revision: 0, updated_at: null, updated_by: null };
+
+    responses.set('/api/auth/session', () => ({ body: {
+      authenticated: true, auth_configured: true, auth_mode: 'supabase', session_instance_id: sessionId,
+      user: { id: userId, email: 'fixture@example.com', display_name: 'Fixture User', role: 'owner' },
+    } }));
+    responses.set('/api/annual-conference/editions', { body: { editions: [edition, nextEdition] } });
+    responses.set('/api/annual-conference/2026/work-plan', { body: workspace });
+    responses.set('/api/annual-conference/2027/work-plan', { body: { ...workspace, edition: nextEdition } });
+    responses.set('/api/annual-conference/2027/programme', { body: { rows: [], revision: 0, updated_at: null, updated_by: null } });
+    responses.set(programmePath, request => {
+      if (request.method() === 'PUT') {
+        if (failSave) return { status: 503, body: { error: 'Fixture save unavailable' } };
+        snapshot = { ...request.postDataJSON(), revision: snapshot.revision + 1, updated_at: '2026-11-01T12:00:00Z', updated_by: 'fixture@example.com' };
+        if (dropSaveResponse) return { status: 503, body: { error: 'Fixture response unavailable' } };
+      }
+
+      return { body: snapshot };
+    });
+    await page.goto(`${origin}/organizer-console/annual-conference/2026/programme`);
+    await page.getByRole('button', { name: 'Add outline' }).click();
+    await page.context().setOffline(true);
+    await page.getByLabel('Title', { exact: true }).first().fill('Recovered conference session');
+    await page.getByRole('group', { name: 'Outline actions' }).getByRole('button', { name: 'Add row' }).click();
+    await page.getByLabel('Title', { exact: true }).nth(1).fill('');
+    await page.context().setOffline(false);
+    await page.reload();
+    assert.equal(await page.getByLabel('Title', { exact: true }).first().inputValue(), 'Recovered conference session');
+    assert.equal(await page.getByLabel('Title', { exact: true }).count(), 2);
+    assert.equal(await page.getByLabel('Title', { exact: true }).nth(1).inputValue(), '');
+    sessionId = '20000000-0000-4000-8000-000000000002';
+    await page.reload();
+    assert.equal(await page.getByLabel('Title', { exact: true }).first().inputValue(), 'Recovered conference session');
+    userId = '10000000-0000-4000-8000-000000000003';
+    await page.reload();
+    await page.getByRole('button', { name: 'Add outline' }).waitFor();
+    assert.equal(await page.getByLabel('Title', { exact: true }).count(), 0);
+    userId = ownerId;
+    await page.goto(`${origin}/organizer-console/annual-conference/2027/programme`);
+    await page.getByRole('button', { name: 'Add outline' }).waitFor();
+    assert.equal(await page.getByLabel('Title', { exact: true }).count(), 0);
+    await page.goto(`${origin}/organizer-console/annual-conference/2026/programme`);
+    assert.equal(await page.getByLabel('Title', { exact: true }).first().inputValue(), 'Recovered conference session');
+    await page.getByLabel('Title', { exact: true }).nth(1).fill('Second session');
+    snapshot = { ...snapshot, rows: [{ id: '30000000-0000-4000-8000-000000000001', time: '10:00', title: 'Remote conference session', type: 'talk', lead: '', description: '', resourceTitle: '', resourceUrl: '', speakerProposalIds: [] }], revision: 1, updated_at: '2026-11-01T12:00:00Z' };
+    await page.reload();
+    await page.getByText('Remote conference session').first().waitFor();
+    await page.getByRole('button', { name: 'Keep my draft and overwrite on save' }).click();
+    assert.equal(await page.getByLabel('Title', { exact: true }).first().inputValue(), 'Recovered conference session');
+    await page.getByRole('group', { name: 'Outline actions' }).getByRole('button', { name: 'Save outline' }).click();
+    await page.getByText('Fixture save unavailable').first().waitFor();
+    await page.reload();
+    assert.equal(await page.getByLabel('Title', { exact: true }).nth(1).inputValue(), 'Second session');
+    failSave = false;
+    await page.getByRole('group', { name: 'Outline actions' }).getByRole('button', { name: 'Save outline' }).click();
+    await page.getByRole('heading', { name: 'Recovered conference session' }).waitFor();
+    await page.reload();
+    await page.getByRole('heading', { name: 'Recovered conference session' }).waitFor();
+    assert.equal(await page.getByLabel('Title', { exact: true }).count(), 0);
+    await page.getByRole('button', { name: 'Edit outline' }).click();
+    await expandProgrammeRow(page, page.locator('fieldset.programme-row').first());
+    await page.getByLabel('Title', { exact: true }).first().fill('Conference save acknowledged by server');
+    dropSaveResponse = true;
+    await page.getByRole('group', { name: 'Outline actions' }).getByRole('button', { name: 'Save outline' }).click();
+    await page.getByText('Fixture response unavailable').first().waitFor();
+    const savesBeforeReload = requests.filter(request => request.path === programmePath && request.method === 'PUT').length;
+
+    await page.reload();
+    await page.getByRole('heading', { name: 'Conference save acknowledged by server' }).waitFor();
+    assert.equal(await page.getByLabel('Title', { exact: true }).count(), 0);
+    assert.equal(requests.filter(request => request.path === programmePath && request.method === 'PUT').length, savesBeforeReload);
+  }, { role: 'owner' });
+
+  await journey('meetup-outline-draft-recovery', async ({ page, responses, requests }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const eventPath = '/api/events/fixture-event';
+    const ownerId = '10000000-0000-4000-8000-000000000001';
+    let userId = ownerId;
+    let sessionId = '20000000-0000-4000-8000-000000000001';
+    let failSave = true;
+    let dropSaveResponse = false;
+    let snapshot = { ...event, updated_at: '2026-11-01T12:00:00Z' };
+
+    responses.set('/api/auth/session', () => ({ body: {
+      authenticated: true, auth_configured: true, auth_mode: 'supabase', session_instance_id: sessionId,
+      user: { id: userId, email: 'fixture@example.com', display_name: 'Fixture User', role: 'owner' },
+    } }));
+    responses.set(eventPath, request => {
+      if (request.method() === 'PATCH') {
+        if (failSave) return { status: 503, body: { error: 'Fixture save unavailable' } };
+        snapshot = { ...snapshot, ...request.postDataJSON(), updated_at: '2026-11-02T12:00:00Z' };
+        if (dropSaveResponse) return { status: 503, body: { error: 'Fixture response unavailable' } };
+      }
+
+      return { body: snapshot };
+    });
+    responses.set('/api/events/fixture-event/checklist', { body: { items: [] } });
+    responses.set('/api/events/fixture-event/slack-announcement', { body: { configured: false } });
+    responses.set('/api/events/other-event', { body: { ...event, id: 'other-event', name: 'Other Meetup', updated_at: '2026-11-01T12:00:00Z' } });
+    responses.set('/api/events/other-event/checklist', { body: { items: [] } });
+    responses.set('/api/events/other-event/slack-announcement', { body: { configured: false } });
+    await page.goto(`${origin}/organizer-console/events/fixture-event`);
+    await page.getByRole('button', { name: 'Add outline' }).click();
+    await page.context().setOffline(true);
+    await page.locator('.event-outline-edit-row').first().getByLabel('Title').fill('Recovered meetup session');
+    await page.getByLabel('Paste outline').fill('Unparsed draft text');
+    await page.getByRole('button', { name: 'Add row', exact: true }).click();
+    await page.context().setOffline(false);
+    await page.reload();
+    assert.equal(await page.locator('.event-outline-edit-row').first().getByLabel('Title').inputValue(), 'Recovered meetup session');
+    assert.equal(await page.locator('.event-outline-edit-row').count(), 2);
+    assert.equal(await page.getByLabel('Paste outline').inputValue(), 'Unparsed draft text');
+    sessionId = '20000000-0000-4000-8000-000000000002';
+    await page.reload();
+    assert.equal(await page.getByLabel('Paste outline').inputValue(), 'Unparsed draft text');
+    userId = '10000000-0000-4000-8000-000000000003';
+    await page.reload();
+    await page.getByRole('button', { name: 'Add outline' }).waitFor();
+    assert.equal(await page.getByLabel('Paste outline').count(), 0);
+    userId = ownerId;
+    await page.goto(`${origin}/organizer-console/events/other-event`);
+    await page.getByRole('button', { name: 'Add outline' }).waitFor();
+    assert.equal(await page.getByLabel('Paste outline').count(), 0);
+    await page.goto(`${origin}/organizer-console/events/fixture-event`);
+    assert.equal(await page.getByLabel('Paste outline').inputValue(), 'Unparsed draft text');
+    await page.locator('.event-outline-edit-row').nth(1).getByLabel('Title').fill('Second meetup session');
+    snapshot = { ...snapshot, schedule: [{ time: '10:00', title: 'Remote meetup session', type: 'talk', resources: [] }], updated_at: '2026-11-01T13:00:00Z' };
+    await page.reload();
+    await page.getByText('Remote meetup session').first().waitFor();
+    await page.getByRole('button', { name: 'Keep my draft and overwrite on save' }).click();
+    assert.equal(await page.getByLabel('Paste outline').inputValue(), 'Unparsed draft text');
+    await page.getByLabel('Paste outline').fill('');
+    await page.getByRole('button', { name: 'Save outline' }).click();
+    await page.getByText('Fixture save unavailable').first().waitFor();
+    await page.reload();
+    assert.equal(await page.getByLabel('Paste outline').inputValue(), '');
+    assert.equal(await page.locator('.event-outline-edit-row').nth(1).getByLabel('Title').inputValue(), 'Second meetup session');
+    await page.getByLabel('Paste outline').fill('');
+    failSave = false;
+    await page.getByRole('button', { name: 'Save outline' }).click();
+    await page.getByRole('button', { name: 'Edit outline' }).waitFor();
+    await page.reload();
+    await page.getByRole('button', { name: 'Edit outline' }).waitFor();
+    assert.equal(await page.getByLabel('Paste outline').count(), 0);
+    await page.getByRole('button', { name: 'Edit outline' }).click();
+    await page.locator('.event-outline-edit-row').first().getByLabel('Title').fill('Meetup save acknowledged by server');
+    dropSaveResponse = true;
+    await page.getByRole('button', { name: 'Save outline' }).click();
+    await page.getByText('Fixture response unavailable').first().waitFor();
+    const savesBeforeReload = requests.filter(request => request.path === eventPath && request.method === 'PATCH').length;
+
+    await page.reload();
+    await page.getByText('Meetup save acknowledged by server', { exact: true }).waitFor();
+    assert.equal(await page.getByLabel('Paste outline').count(), 0);
+    assert.equal(requests.filter(request => request.path === eventPath && request.method === 'PATCH').length, savesBeforeReload);
+  }, { role: 'owner' });
+
+  for (const kind of ['conference', 'meetup']) {
+    for (const firstAction of ['save', 'cancel']) {
+      await journey(`${kind}-outline-draft-second-edit-after-${firstAction}`, async ({ page, responses }) => {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        const conference = kind === 'conference';
+        const apiPath = conference ? '/api/annual-conference/2026/programme' : '/api/events/fixture-event';
+        const method = conference ? 'PUT' : 'PATCH';
+        let snapshot = conference
+          ? { rows: [], revision: 0, updated_at: null, updated_by: null }
+          : { ...event, updated_at: '2026-11-01T12:00:00Z' };
+
+        responses.set('/api/annual-conference/editions', { body: { editions: [edition] } });
+        responses.set('/api/annual-conference/2026/work-plan', { body: workspace });
+        responses.set('/api/events/fixture-event/checklist', { body: { items: [] } });
+        responses.set('/api/events/fixture-event/slack-announcement', { body: { configured: false } });
+        responses.set(apiPath, request => {
+          if (request.method() === method) {
+            const input = request.postDataJSON();
+
+            snapshot = conference
+              ? { ...input, revision: 1, updated_at: '2026-11-02T12:00:00Z', updated_by: 'fixture@example.com' }
+              : { ...snapshot, schedule: input.schedule, updated_at: '2026-11-02T12:00:00Z' };
+          }
+
+          return { body: snapshot };
+        });
+        await page.goto(conference ? `${origin}/organizer-console/annual-conference/2026/programme` : `${origin}/organizer-console/events/fixture-event`);
+        await page.getByRole('button', { name: 'Add outline' }).click();
+        const title = conference ? page.getByLabel('Title', { exact: true }).first() : page.locator('.event-outline-edit-row').first().getByLabel('Title');
+
+        await title.fill('First edit');
+        await page.getByRole('button', { name: firstAction === 'save' ? 'Save outline' : 'Cancel' }).first().click();
+        await page.getByRole('button', { name: firstAction === 'save' ? 'Edit outline' : 'Add outline' }).click();
+        await title.fill('Second edit survives reload');
+        await page.reload();
+        assert.equal(await title.inputValue(), 'Second edit survives reload');
+      }, { role: 'owner' });
+    }
+  }
+
+  await journey('conference-outline-draft-revoked-after-year-switch', async ({ page, responses }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const nextEdition = { ...edition, id: 'fixture-edition-2027', year: 2027, label: 'December 2027' };
+    let canManage = true;
+
+    responses.set('/api/annual-conference/editions', { body: { editions: [edition, nextEdition] } });
+    for (const year of [2026, 2027]) {
+      responses.set(`/api/annual-conference/${year}/work-plan`, { body: { ...workspace, edition: year === 2026 ? edition : nextEdition } });
+      responses.set(`/api/annual-conference/${year}/programme`, { body: { rows: [], revision: 0, updated_at: null, updated_by: null } });
+      responses.set(`/api/annual-conference/${year}/programme/speakers`, () => ({ body: { proposals: [], canManagePhotos: year === 2027 || canManage } }));
+    }
+    await page.goto(`${origin}/organizer-console/annual-conference/2026/programme`);
+    await page.getByRole('button', { name: 'Add outline' }).click();
+    await page.getByLabel('Title', { exact: true }).first().fill('Private draft after year switch');
+    await page.getByRole('button', { name: /December 2026/ }).filter({ visible: true }).click();
+    await page.getByRole('option', { name: 'December 2027' }).click();
+    await page.getByText('2027 conference').waitFor();
+    canManage = false;
+    const permissionResponse = page.waitForResponse(response => response.url().endsWith('/2026/programme/speakers'));
+
+    await page.getByRole('button', { name: /December 2027/ }).filter({ visible: true }).click();
+    await page.getByRole('option', { name: 'December 2026' }).click();
+    await permissionResponse;
+    await page.getByText('2026 conference').waitFor();
+    assert.equal(await page.getByLabel('Title', { exact: true }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Add outline' }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Edit outline' }).count(), 0);
+  }, { role: 'organizer' });
+
+  for (const kind of ['conference', 'meetup']) {
+    await journey(`${kind}-outline-draft-same-tab-retry`, async ({ page, responses, requests }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      const conference = kind === 'conference';
+      const apiPath = conference ? '/api/annual-conference/2026/programme' : '/api/events/fixture-event';
+      const method = conference ? 'PUT' : 'PATCH';
+      let snapshot = conference
+        ? { rows: [], revision: 0, updated_at: null, updated_by: null }
+        : { ...event, updated_at: '2026-11-01T12:00:00Z' };
+
+      responses.set('/api/annual-conference/editions', { body: { editions: [edition] } });
+      responses.set('/api/annual-conference/2026/work-plan', { body: workspace });
+      responses.set('/api/events/fixture-event/checklist', { body: { items: [] } });
+      responses.set('/api/events/fixture-event/slack-announcement', { body: { configured: false } });
+      responses.set(apiPath, request => {
+        if (request.method() === method) {
+          const input = request.postDataJSON();
+
+          snapshot = conference
+            ? { ...input, revision: 1, updated_at: '2026-11-02T12:00:00Z', updated_by: 'fixture@example.com' }
+            : { ...snapshot, schedule: input.schedule, updated_at: '2026-11-02T12:00:00Z' };
+
+          return { status: 503, body: { error: 'Fixture response unavailable' } };
+        }
+
+        return { body: snapshot };
+      });
+      await page.goto(conference ? `${origin}/organizer-console/annual-conference/2026/programme` : `${origin}/organizer-console/events/fixture-event`);
+      await page.getByRole('button', { name: 'Add outline' }).click();
+      const title = conference ? page.getByLabel('Title', { exact: true }).first() : page.locator('.event-outline-edit-row').first().getByLabel('Title');
+
+      await title.fill('Saved before response was lost');
+      await page.getByRole('button', { name: 'Save outline' }).first().click();
+      await page.getByText('Fixture response unavailable').first().waitFor();
+      assert.equal(requests.filter(request => request.path === apiPath && request.method === method).length, 1);
+      await page.getByRole('button', { name: 'Save outline' }).first().click();
+      if (conference) await page.getByRole('heading', { name: 'Saved before response was lost' }).waitFor();
+      else await page.getByRole('button', { name: 'Edit outline' }).waitFor();
+      assert.equal(requests.filter(request => request.path === apiPath && request.method === method).length, 1);
+    }, { role: 'owner' });
+  }
+
+  await journey('conference-outline-draft-revoked-after-session-lock', async ({ page, responses }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    let authenticated = true;
+    let canManage = true;
+
+    responses.set('/api/auth/session', () => ({ body: {
+      authenticated, auth_configured: true, auth_mode: 'supabase',
+      ...(authenticated ? { session_instance_id: '20000000-0000-4000-8000-000000000001', user: { id: '10000000-0000-4000-8000-000000000001', email: 'fixture@example.com', display_name: 'Fixture User', role: 'organizer' } } : {}),
+    } }));
+    responses.set('/api/annual-conference/editions', { body: { editions: [edition] } });
+    responses.set('/api/annual-conference/2026/work-plan', { body: workspace });
+    responses.set('/api/auth/admin/session/expire', { body: { ok: true } });
+    responses.set('/api/auth/logout', { body: { ok: true } });
+    responses.set('/api/annual-conference/2026/programme/speakers', () => ({ body: { proposals: [], canManagePhotos: canManage } }));
+    responses.set('/api/annual-conference/2026/programme', request => {
+      if (request.method() === 'PUT') {
+        authenticated = false;
+
+        return { status: 401, body: { code: 'ADMIN_SESSION_REQUIRED', error: 'Session expired' } };
+      }
+
+      return { body: { rows: [], revision: 0, updated_at: null, updated_by: null } };
+    });
+    await page.goto(`${origin}/organizer-console/annual-conference/2026/programme`);
+    await page.getByRole('button', { name: 'Add outline' }).click();
+    await page.getByLabel('Title', { exact: true }).first().fill('Private draft after access revoked');
+    await page.getByRole('button', { name: 'Save outline' }).first().click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Sign in again' }).waitFor();
+    assert.equal(await page.getByLabel('Title', { exact: true }).count(), 0);
+    await page.getByRole('dialog').getByRole('button', { name: 'Sign out' }).click();
+    await page.waitForURL('**/organizer-console/login');
+    authenticated = true;
+    canManage = false;
+    const permissionResponse = page.waitForResponse(response => response.url().endsWith('/programme/speakers'));
+
+    await page.goto(`${origin}/organizer-console/annual-conference/2026/programme`);
+    await page.getByRole('heading', { name: 'Programme outline' }).waitFor();
+    await permissionResponse;
+    assert.equal(await page.getByLabel('Title', { exact: true }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Add outline' }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Edit outline' }).count(), 0);
+  }, { role: 'organizer' });
 
   for (const mobile of [false, true]) {
     await journey(`programme-speakers-${mobile ? 'mobile' : 'desktop'}`, async ({ page, responses }) => {
@@ -5726,7 +6047,7 @@ try {
       const capabilities = ["volunteers.directory.view", "volunteers.reviews.view", "volunteers.intake.share"];
       let authenticated = true;
       const observedSession = "10000000-0000-4000-8000-000000000001";
-      const activeUser = { email: "organizer@example.test", display_name: "Conference Organizer", role: "owner" };
+      const activeUser = { id: "10000000-0000-4000-8000-000000000001", email: "organizer@example.test", display_name: "Conference Organizer", role: "owner" };
 
       responses.set("/api/auth/session", () => ({
         body: { authenticated, auth_configured: true, auth_mode: "supabase", ...(authenticated ? { user: activeUser, session_instance_id: observedSession } : {}) },
@@ -6257,7 +6578,7 @@ try {
 
     responses.set("/api/auth/session", { body: {
       authenticated: true, auth_configured: true,
-      user: { email: "organizer@example.test", display_name: "Fixture Organizer", role: "organizer" },
+      user: { id: "10000000-0000-4000-8000-000000000002", email: "organizer@example.test", display_name: "Fixture Organizer", role: "organizer" },
     } });
     await page.reload();
     await page.getByRole("heading", { name: "Form & capacity", exact: true }).waitFor();

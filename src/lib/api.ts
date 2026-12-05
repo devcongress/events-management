@@ -149,6 +149,7 @@ export interface AdminSessionResponse {
   expires_at?: string;
   session_instance_id?: string;
   user?: {
+    id?: string | null;
     email: string | null;
     display_name: string | null;
     role: AdminRole;

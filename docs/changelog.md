@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-04
+
+- Meetup and annual conference outline editors now recover unfinished work in the same browser after a connection loss or sign-in. Organizers can review a newer saved outline before applying their draft.
+
 ## 2026-11-27
 
 - Organizers can change a published native meetup to online or hybrid and add its public joining link later. Guests can open the meeting or save the event to their calendar from the registration page.
