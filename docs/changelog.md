@@ -2,6 +2,8 @@
 
 ## 2026-12-05
 
+- Speaker badges now use the uploaded headshot automatically. Speakers can choose a different badge photo or switch back to their headshot, and organizers see the same portrait in previews and exports.
+
 - Restricted DevCon26 website speaker lineup controls (`Show on /devcon26 website`, role, and organization) to Owner accounts only on both the API and Participation drawer, automatically resized speaker headshots between 5 MB and 15 MB before upload, added browser image-link verification and previews, and excluded non-image cloud drive viewer links from both speaker link saves and the public `/api/public/annual-conference/2026/speakers` feed.
 
 ## 2026-12-04

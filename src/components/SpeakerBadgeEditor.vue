@@ -24,20 +24,28 @@ const error = ref('');
 const message = ref('');
 const photoError = ref('');
 const photoMessage = ref('');
+const photoReady = ref(false);
+const photoLoading = ref(false);
 const photoStatus = computed(() => {
   if (uploading.value) return uploadProgress.value === 100 ? 'Saving photo…' : 'Uploading photo…';
   if (photoMessage.value) return photoMessage.value;
 
-  return card.value?.photo_available ? 'Photo saved to your badge' : 'No photo added';
+  if (card.value?.photo_source === 'headshot') return 'Using your uploaded headshot';
+  if (card.value?.photo_source === 'custom') return 'Using a custom badge photo';
+
+  return 'No photo added';
 });
 const busy = ref(false);
 const shareFile = ref<File | null>(null);
-const canShare = computed(() => Boolean(shareFile.value && typeof navigator.share === 'function' && navigator.canShare?.({ files: [shareFile.value] })));
+const canShare = computed(() => Boolean(photoReady.value && shareFile.value && typeof navigator.share === 'function' && navigator.canShare?.({ files: [shareFile.value] })));
 let shareRevision = 0;
 const savedCard = ref('');
 const hasUnsavedChanges = computed(() => busy.value || (card.value !== null && savedCard.value !== badgeFields(card.value)));
 
-defineExpose({ hasUnsavedChanges });
+defineExpose({ hasUnsavedChanges, refresh });
+
+let photoRevision = 0;
+let refreshPending = false;
 
 function badgeFields(value: SpeakerBadge) {
   return JSON.stringify({ display_name: value.display_name, crop: value.crop });
@@ -65,7 +73,7 @@ async function prepareShare() {
   const currentPhoto = photo.value;
 
   shareFile.value = null;
-  if (!currentCard) return;
+  if (!currentCard || !photoReady.value) return;
   try {
     const exportCanvas = document.createElement('canvas');
 
@@ -78,12 +86,12 @@ async function prepareShare() {
   }
 }
 
-watch([card, photo], () => { void prepareShare(); }, { deep: true, flush: 'sync' });
+watch([card, photo, photoReady], () => { void prepareShare(); }, { deep: true, flush: 'sync' });
 
 function share() {
   const file = shareFile.value;
 
-  if (busy.value || !file || typeof navigator.share !== 'function' || !navigator.canShare?.({ files: [file] })) return;
+  if (busy.value || !photoReady.value || !file || typeof navigator.share !== 'function' || !navigator.canShare?.({ files: [file] })) return;
   void navigator.share({ files: [file], title: 'DevCon26 speaker badge' }).catch((reason) => {
     if (reason?.name !== 'AbortError') error.value = 'Sharing was unavailable. Download your badge instead.';
   });
@@ -95,22 +103,51 @@ function refreshPreview() {
   });
 }
 
-async function load() {
+async function refresh() {
+  photoReady.value = false;
+  photoLoading.value = true;
+  if (busy.value) {
+    photoRevision += 1;
+    refreshPending = true;
+
+    return;
+  }
+  const revision = ++photoRevision;
+
+  photoMessage.value = '';
   try {
     const result = await loadSpeakerBadge(path.value);
 
-    card.value = result.card;
-    savedCard.value = badgeFields(result.card);
+    if (revision !== photoRevision) return;
+    updatePhotoCard(result.card);
     photo.value = result.photo;
     await draw();
+    if (revision !== photoRevision) return;
+    photoReady.value = true;
+    error.value = '';
   } catch (reason) {
-    error.value = reason instanceof Error ? reason.message : 'Unable to load badge.';
+    if (revision === photoRevision) error.value = reason instanceof Error ? reason.message : 'Unable to load badge.';
+  } finally {
+    if (revision === photoRevision) photoLoading.value = false;
   }
+}
+
+function invalidateActiveRefresh() {
+  if (!photoLoading.value) return;
+  photoRevision += 1;
+  refreshPending = true;
+}
+
+function refreshIfPending() {
+  if (!refreshPending) return;
+  refreshPending = false;
+  void refresh();
 }
 
 async function save() {
   if (busy.value || !card.value) return;
   busy.value = true;
+  invalidateActiveRefresh();
   error.value = '';
   message.value = '';
   try {
@@ -122,7 +159,9 @@ async function save() {
 
     if (!result.ok) throw new Error(body.error || 'Unable to save badge.');
     savedCard.value = badgeFields(body.card);
-    if (card.value && badgeFields(card.value) === submittedCard) card.value = body.card;
+    if (card.value && badgeFields(card.value) === submittedCard) {
+      card.value = { ...card.value, display_name: body.card.display_name, crop: body.card.crop };
+    }
     message.value = card.value && badgeFields(card.value) !== savedCard.value
       ? 'Badge saved. You have newer changes to save.'
       : 'Badge saved.';
@@ -130,10 +169,12 @@ async function save() {
     error.value = reason instanceof Error ? reason.message : 'Unable to save badge.';
   } finally {
     busy.value = false;
+    refreshIfPending();
   }
 }
 
 async function openPreview() {
+  if (!photoReady.value) return;
   previewDialog.value?.showModal();
   await nextTick();
   try {
@@ -163,8 +204,9 @@ function updatePhotoCard(updated: SpeakerBadge) {
 }
 
 async function removePhoto() {
-  if (busy.value || !card.value?.photo_available) return;
+  if (busy.value || card.value?.photo_source !== 'custom') return;
   busy.value = true;
+  invalidateActiveRefresh();
   removingPhoto.value = true;
   photoError.value = '';
   photoMessage.value = '';
@@ -183,18 +225,19 @@ async function removePhoto() {
       throw new Error('The photo changed in another session. Save your other edits and reload this page to see the latest photo.');
     }
     if (!result.ok) throw new Error(body.error || 'Unable to remove photo.');
-    updatePhotoCard(body.card);
-    photo.value = null;
+    photoReady.value = false;
+    photoLoading.value = true;
+    refreshPending = true;
     confirmPhotoRemoval.value = false;
-    photoMessage.value = 'Photo removed.';
+    photoMessage.value = body.card.headshot_available ? 'Using your uploaded headshot.' : 'Custom photo removed.';
     emit('photoChanged');
-    refreshPreview();
   } catch (reason) {
     confirmPhotoRemoval.value = false;
     photoError.value = reason instanceof Error ? reason.message : 'Unable to remove photo.';
   } finally {
     removingPhoto.value = false;
     busy.value = false;
+    refreshIfPending();
     await nextTick();
     photoAction.value?.focus();
   }
@@ -221,6 +264,7 @@ async function upload(event: Event) {
   }
 
   busy.value = true;
+  invalidateActiveRefresh();
   uploading.value = true;
   uploadProgress.value = null;
   try {
@@ -244,9 +288,11 @@ async function upload(event: Event) {
       onProgress: percent => { uploadProgress.value = percent; },
     });
 
+    photoReady.value = false;
     updatePhotoCard(body.card);
     photo.value = file;
-    photoMessage.value = 'Photo saved.';
+    photoReady.value = !refreshPending;
+    photoMessage.value = 'Custom badge photo saved.';
     emit('photoChanged');
     refreshPreview();
   } catch (reason) {
@@ -255,24 +301,29 @@ async function upload(event: Event) {
     uploading.value = false;
     uploadProgress.value = null;
     busy.value = false;
+    refreshIfPending();
     input.value = '';
   }
 }
 
 async function download() {
-  if (!canvas.value) return;
+  if (!canvas.value || !photoReady.value) return;
+  const revision = photoRevision;
+
   try {
     if (!card.value) return;
     const exportCanvas = document.createElement('canvas');
 
     await renderSpeakerBadge(exportCanvas, card.value, photo.value);
-    saveBadgeFile(await canvasPng(exportCanvas), 'devcon26-speaker-badge.png');
+    const blob = await canvasPng(exportCanvas);
+
+    if (photoReady.value && revision === photoRevision) saveBadgeFile(blob, 'devcon26-speaker-badge.png');
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : 'Unable to download badge.';
   }
 }
 
-onMounted(load);
+onMounted(refresh);
 </script>
 
 <template>
@@ -283,11 +334,13 @@ onMounted(load);
     </header>
     <p v-if="error" role="alert" class="speaker-badge__feedback">{{ error }}</p>
     <p v-if="message" role="status" class="speaker-badge__feedback">{{ message }}</p>
+    <button v-if="error && !photoReady && !photoLoading" type="button" class="text-action" @click="refresh">Retry loading badge</button>
     <div v-if="card" class="speaker-badge__layout">
       <div class="speaker-badge__preview-wrap">
-        <button ref="previewTrigger" type="button" class="speaker-badge__preview-button text-action" aria-label="View a larger badge preview" @click="openPreview">
-          <canvas ref="canvas" class="speaker-badge__preview" aria-label="Speaker badge preview" />
-          <span>Preview badge</span>
+        <button ref="previewTrigger" type="button" class="speaker-badge__preview-button text-action" aria-label="View a larger badge preview" :disabled="!photoReady" @click="openPreview">
+          <canvas v-show="photoReady" ref="canvas" class="speaker-badge__preview" aria-label="Speaker badge preview" />
+          <span v-if="photoReady">Preview badge</span>
+          <span v-else>{{ photoLoading ? 'Updating badge photo…' : 'Badge photo unavailable' }}</span>
         </button>
       </div>
       <div class="speaker-badge__fields">
@@ -297,11 +350,11 @@ onMounted(load);
             <p class="speaker-badge__photo-label">Photo</p>
             <SpeakerUploadStatus :busy="uploading" :progress="uploadProgress" :error="photoError" :status="photoStatus" label="Photo upload progress" />
             <div class="speaker-badge__photo-actions">
-              <button ref="photoAction" type="button" :disabled="busy" @click="photoInput?.click()">{{ card.photo_available ? 'Replace photo' : 'Add photo' }}</button>
-              <button v-if="card.photo_available" type="button" :disabled="busy" @click="confirmPhotoRemoval = true">Remove photo</button>
+              <button ref="photoAction" type="button" :disabled="busy" @click="photoInput?.click()">{{ card.photo_source === 'custom' ? 'Replace custom photo' : card.photo_available ? 'Upload a different photo' : 'Add photo' }}</button>
+              <button v-if="card.photo_source === 'custom'" type="button" :disabled="busy" @click="confirmPhotoRemoval = true">{{ card.headshot_available ? 'Use headshot' : 'Remove custom photo' }}</button>
             </div>
             <input ref="photoInput" type="file" hidden accept="image/jpeg,image/png,image/webp,image/avif" :disabled="busy" @change="upload">
-            <p>JPEG, PNG, WebP or AVIF, up to 5 MB. Changes save immediately.</p>
+            <p>Your uploaded headshot is used by default. Upload a different photo for your badge if you prefer. JPEG, PNG, WebP or AVIF, up to 5 MB. Changes save immediately.</p>
           </div>
 
         </div>
@@ -314,15 +367,15 @@ onMounted(load);
         <div class="speaker-badge__actions">
           <button type="button" class="speaker-badge__save" :disabled="busy" @click="save">Save badge</button>
           <button v-if="canShare" type="button" class="motion-press" :disabled="busy" @click="share">Share badge</button>
-          <button type="button" :disabled="busy" @click="download">Download PNG</button>
+          <button type="button" :disabled="busy || !photoReady" @click="download">Download PNG</button>
         </div>
       </div>
     </div>
     <ConfirmDialog
       :open="confirmPhotoRemoval"
-      title="Remove badge photo?"
-      message="Your photo will be removed from your speaker badge. You can add another photo later."
-      confirm-label="Remove photo"
+      :title="card?.headshot_available ? 'Use your headshot?' : 'Remove custom badge photo?'"
+      :message="card?.headshot_available ? 'Your custom badge photo will be removed and your uploaded headshot will be used.' : 'Your custom badge photo will be removed. You can add another photo later.'"
+      :confirm-label="card?.headshot_available ? 'Use headshot' : 'Remove photo'"
       busy-label="Removing…"
       :busy="removingPhoto"
       danger
@@ -340,7 +393,8 @@ onMounted(load);
             </svg>
           </button>
         </header>
-        <canvas ref="previewCanvas" class="speaker-badge-dialog__canvas" aria-label="Larger speaker badge preview" />
+        <p v-if="!photoReady" role="status">{{ photoLoading ? 'Updating badge photo…' : 'Badge photo unavailable. Close this preview and retry loading the badge.' }}</p>
+        <canvas v-show="photoReady" ref="previewCanvas" class="speaker-badge-dialog__canvas" aria-label="Larger speaker badge preview" />
       </dialog>
     </Teleport>
   </section>

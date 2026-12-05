@@ -17,8 +17,18 @@ function photoVersion(path: string) {
   return createHash('sha256').update(path).digest('base64url');
 }
 
-function response(card: AnnualConferenceSocialCard) {
-  return { display_name: card.display_name, role: 'speaker', crop: { x: card.crop_x, y: card.crop_y, scale: card.crop_scale }, photo_available: Boolean(card.photo_path), photo_version: card.photo_path ? photoVersion(card.photo_path) : null };
+function response(card: AnnualConferenceSocialCard, headshotPath: string | null) {
+  const path = card.photo_path || headshotPath;
+
+  return {
+    display_name: card.display_name,
+    role: 'speaker',
+    crop: { x: card.crop_x, y: card.crop_y, scale: card.crop_scale },
+    photo_available: Boolean(path),
+    photo_version: path ? photoVersion(path) : null,
+    photo_source: card.photo_path ? 'custom' : headshotPath ? 'headshot' : 'none',
+    headshot_available: Boolean(headshotPath),
+  };
 }
 
 async function resolveCard(c: Context<AppBindings>, organizer: boolean) {
@@ -53,7 +63,12 @@ async function resolveCard(c: Context<AppBindings>, organizer: boolean) {
   if (!submission || submission.edition_id !== edition.id || submission.status !== 'selected' || submission.selected_session_id !== session.id) return null;
   if (!organizer && (!link || link.speaker_submission_id !== submission.id || submission.selected_intake_link_id !== link.id)) return null;
 
-  return ensureSpeakerSocialCard({ editionId: edition.id, sessionId: session.id, name: submission.speaker_name }, c);
+  const card = await ensureSpeakerSocialCard({ editionId: edition.id, sessionId: session.id, name: submission.speaker_name }, c);
+  const headshotPrefix = `headshots/${session.id}/`;
+  const headshotName = session.headshot_photo_path?.startsWith(headshotPrefix) ? session.headshot_photo_path.slice(headshotPrefix.length) : null;
+  const headshotPath = headshotName && /^[a-zA-Z0-9-]+$/.test(headshotName) ? session.headshot_photo_path : null;
+
+  return card ? { card, headshotPath } : null;
 }
 
 export function registerAnnualConferenceSpeakerBadgeRoutes(app: Hono<AppBindings>) {
@@ -90,22 +105,29 @@ export function registerAnnualConferenceSpeakerBadgeRoutes(app: Hono<AppBindings
   for (const [path, organizer] of [[workspace, false], [admin, true]] as const) {
     app.get(path, async (c) => {
       c.header('Cache-Control', 'no-store');
-      const card = await resolveCard(c, organizer);
+      const resolved = await resolveCard(c, organizer);
 
-      if (card instanceof Response) return card;
+      if (resolved instanceof Response) return resolved;
+      const card = resolved?.card;
+
       if (!card || card.revoked_at) return c.json({ error: 'This speaker badge is unavailable.' }, 404);
 
-      return c.json({ card: response(card) });
+      return c.json({ card: response(card, resolved!.headshotPath) });
     });
     app.get(`${path}/photo`, async (c) => {
       c.header('Cache-Control', 'no-store');
-      const card = await resolveCard(c, organizer);
+      const resolved = await resolveCard(c, organizer);
 
-      if (card instanceof Response) return card;
-      if (!card?.photo_path || card.revoked_at) return c.json({ error: 'Badge photo not found.' }, 404);
-      const result = await getSupabaseAdminClient(c).storage.from(DEVCON26_SOCIAL_CARD_BUCKET).download(card.photo_path);
+      if (resolved instanceof Response) return resolved;
+      const card = resolved?.card;
 
-      if (result.error) return c.json({ error: 'Badge photo not found.' }, 404);
+      if (!card || card.revoked_at) return c.json({ error: 'Badge photo not found.' }, 404);
+      const path = card.photo_path || resolved?.headshotPath;
+
+      if (!path) return c.json({ error: 'Badge photo not found.' }, 404);
+      const result = await getSupabaseAdminClient(c).storage.from(DEVCON26_SOCIAL_CARD_BUCKET).download(path);
+
+      if (result.error || !result.data) return c.json({ error: 'Badge photo not found.' }, 404);
       c.header('Content-Type', result.data.type || 'application/octet-stream');
 
       return c.body(await result.data.arrayBuffer());
@@ -116,9 +138,11 @@ export function registerAnnualConferenceSpeakerBadgeRoutes(app: Hono<AppBindings
     const limited = await enforcePublicRateLimit(c, { action: 'speaker_badge_update', clientKey: publicClientKey(c), maxAttempts: 60, windowSeconds: 3600 }, 'Too many attempts. Please try again later.');
 
     if (limited) return limited;
-    const card = await resolveCard(c, false);
+    const resolved = await resolveCard(c, false);
 
-    if (card instanceof Response) return card;
+    if (resolved instanceof Response) return resolved;
+    const card = resolved?.card;
+
     if (!card || card.revoked_at) return c.json({ error: 'This speaker badge is unavailable.' }, 404);
     const parsed = updateSchema.safeParse(await c.req.json().catch(() => null));
 
@@ -130,16 +154,18 @@ export function registerAnnualConferenceSpeakerBadgeRoutes(app: Hono<AppBindings
 
     if (!updated) return c.json({ error: 'Unable to save badge.' }, 503);
 
-    return c.json({ card: response(updated) });
+    return c.json({ card: response(updated, resolved!.headshotPath) });
   });
   app.post(`${workspace}/photo`, async (c) => {
     c.header('Cache-Control', 'no-store');
     const limited = await enforcePublicRateLimit(c, { action: 'speaker_badge_photo', clientKey: publicClientKey(c), maxAttempts: 12, windowSeconds: 3600 }, 'Too many attempts. Please try again later.');
 
     if (limited) return limited;
-    const card = await resolveCard(c, false);
+    const resolved = await resolveCard(c, false);
 
-    if (card instanceof Response) return card;
+    if (resolved instanceof Response) return resolved;
+    const card = resolved?.card;
+
     if (!card || card.revoked_at) return c.json({ error: 'This speaker badge is unavailable.' }, 404);
     const file = (await c.req.parseBody()).photo;
 
@@ -152,7 +178,7 @@ export function registerAnnualConferenceSpeakerBadgeRoutes(app: Hono<AppBindings
 
     if (!updated) return c.json({ error: 'Unable to save badge photo.' }, 503);
 
-    return c.json({ card: response(updated) });
+    return c.json({ card: response(updated, resolved!.headshotPath) });
   });
 
   app.delete(`${workspace}/photo`, async (c) => {
@@ -160,11 +186,13 @@ export function registerAnnualConferenceSpeakerBadgeRoutes(app: Hono<AppBindings
     const limited = await enforcePublicRateLimit(c, { action: 'speaker_badge_photo', clientKey: publicClientKey(c), maxAttempts: 12, windowSeconds: 3600 }, 'Too many attempts. Please try again later.');
 
     if (limited) return limited;
-    const card = await resolveCard(c, false);
+    const resolved = await resolveCard(c, false);
 
-    if (card instanceof Response) return card;
+    if (resolved instanceof Response) return resolved;
+    const card = resolved?.card;
+
     if (!card || card.revoked_at) return c.json({ error: 'This speaker badge is unavailable.' }, 404);
-    if (!card.photo_path) return c.json({ card: response(card) });
+    if (!card.photo_path) return c.json({ card: response(card, resolved!.headshotPath) });
     if (c.req.header('X-Badge-Photo-Version') !== photoVersion(card.photo_path)) {
       return c.json({ error: 'The badge photo changed. Refresh and try again.' }, 409);
     }
@@ -174,7 +202,7 @@ export function registerAnnualConferenceSpeakerBadgeRoutes(app: Hono<AppBindings
 
       if (!updated) return c.json({ error: 'The badge photo changed. Refresh and try again.' }, 409);
 
-      return c.json({ card: response(updated) });
+      return c.json({ card: response(updated, resolved!.headshotPath) });
     } catch {
       return c.json({ error: 'Unable to remove the badge photo. Please try again.' }, 503);
     }

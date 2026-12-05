@@ -745,24 +745,73 @@ try {
     }, { role: "volunteer" });
   }
 
+  const speakerPortrait = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAIAAABt+uBvAAABzklEQVR4nO3bO07EQBCE4T0GJARIJAgS7oHIiYk5GgciJ+AWIFlaIaP1+tFVNeP9pQrt6a5PThzM4fPrm0zkEN+g8QAEEEAAAdRwAAIIIIAuEujp7nZpLgJohUtWygRU4hKRkgOJaGxMWiCDjtpIBWSjUTNJgCI6IqN6oKCOwgggL1Bcp9yoEijuojACCCCAAAIIIIAAAmhPRoWN+BfzAn28P8eBfndoGihrNCzQOlDK6Di9AyAz02huN0Aeo/9DewKSMp0a1x9QrdTZKR0DDbm5vhoyU+T4/Mzz9wMkeh6gvQOpAxBAAAEEEEAA1QO1YFRbByCAWgPKGpV3AagHoNeH+1PZJ1DqI1IUASgE5DcStQAoB+Q00lWQ3/bpWscBpDZSL2+6UNepDkDNAJUz2XZ2X+rtSycAtN3IvK0P6PHl7W9W0IxO2A/QqNhSqenXOwaaLlaenoDMNFKmYqAgjYipEijuojCqAYpz6JgKgOIKUqOtQPH+aqNNQPHmBqP1QPHOHqOVQPG2NqM1QPGeTqPFQPGGZqNlQPFufiOA6oDirSJGc4HifVJGAFUAxZsEjQDaDBTvkDUCaBtQfPu4EUAAARQDiu/dghFAZ4B+AA9oBiqkuabWAAAAAElFTkSuQmCC", "base64");
+
   await journey("devcon26-speaker-badge-share", async ({ page, responses, requests }) => {
     const token = "fixture-speaker-badge";
     const endpoint = `/api/conferences/2026/speaker-intake/${token}`;
 
+    let customPhoto = false;
+    let restoring = false;
+    let failRestoreOnce = true;
+    let releaseRestore;
+    let notifyRestoreRead;
+    const restoreGate = new Promise(resolve => { releaseRestore = resolve; });
+    const restoreRead = new Promise(resolve => { notifyRestoreRead = resolve; });
+    const customPortrait = Buffer.from(await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+
+      canvas.width = canvas.height = 96;
+      const context = canvas.getContext("2d");
+
+      context.fillStyle = "#ff00ff";
+      context.fillRect(0, 0, 96, 96);
+
+      return canvas.toDataURL().split(",")[1];
+    }), "base64");
+    const badgeResponse = () => ({ card: {
+      display_name: "Ama Mensah", role: "speaker", crop: { x: 0.5, y: 0.18, scale: 1 },
+      photo_available: true, headshot_available: true, photo_source: customPhoto ? "custom" : "headshot",
+      photo_version: customPhoto ? "custom-v1" : "headshot-v1",
+    } });
+
+    await page.route(`**${endpoint}/headshot/photo`, route => route.fulfill({ contentType: "image/png", body: speakerPortrait }));
+    await page.route(`**${endpoint}/badge/photo`, async route => {
+      const request = route.request();
+
+      if (request.method() === "GET") {
+        if (restoring) {
+          notifyRestoreRead();
+          await restoreGate;
+          if (failRestoreOnce) {
+            failRestoreOnce = false;
+
+            return route.fulfill({ status: 503 });
+          }
+        }
+
+        return route.fulfill({ contentType: "image/png", body: customPhoto ? customPortrait : speakerPortrait });
+      }
+      if (request.method() === "DELETE") assert.equal(request.headers()["x-badge-photo-version"], "custom-v1");
+      else assert.equal(request.method(), "POST");
+      customPhoto = request.method() === "POST";
+      restoring = !customPhoto;
+
+      return route.fulfill({ json: badgeResponse() });
+    });
     responses.set(endpoint, { body: { event, link: { purpose: "conference_speaker_workspace" }, prefill: { title: "Systems in production" } } });
     responses.set(`${endpoint}/headshot`, { body: {
-      headshot: { source: "none", url: null, revision: 0, photo_available: false },
+      headshot: { source: "photo", url: null, revision: 1, photo_available: true },
       badge_photo: { available: false, version: null },
     } });
-    responses.set(`${endpoint}/badge`, { body: {
-      card: { display_name: "Ama Mensah", role: "speaker", crop: { x: 0.5, y: 0.18, scale: 1 }, photo_available: false, photo_version: null },
-    } });
+    responses.set(`${endpoint}/badge`, () => ({ body: badgeResponse() }));
     responses.set(`/api/conference-speaker-materials/2026/${token}`, { body: { materials: [] } });
     await stubBadgeShare(page);
     await page.goto(`${origin}/conference-speakers/2026/${token}`);
     await page.getByRole("button", { name: "Customize badge" }).click();
     const badge = page.getByRole("region", { name: "Your speaker badge" });
 
+    await badge.getByRole("button", { name: "Upload a different photo" }).waitFor();
     await badge.getByRole("button", { name: "Share badge" }).click();
     const result = await page.evaluate(() => window.badgeShared);
 
@@ -771,6 +820,26 @@ try {
     assert.ok(result.size > 0);
     assert.equal(await badge.getByRole("button", { name: "Download PNG" }).isVisible(), true);
     assert.equal(requests.some((request) => request.method !== "GET"), false);
+    await badge.getByLabel("Display name").fill("Ama draft");
+    await badge.locator('input[type="file"]').setInputFiles({ name: "badge.png", mimeType: "image/png", buffer: customPortrait });
+    await badge.getByRole("button", { name: "Use headshot", exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Use headshot", exact: true }).click();
+    try {
+      await Promise.race([restoreRead, page.waitForTimeout(5000).then(() => { throw new Error("Restored photo was never requested"); })]);
+      assert.equal(await badge.getByRole("button", { name: "Download PNG" }).isDisabled(), true);
+    } finally {
+      releaseRestore();
+    }
+    const retry = badge.getByRole("button", { name: "Retry loading badge" });
+
+    await retry.waitFor();
+    assert.equal(await badge.getByRole("button", { name: "Download PNG" }).isDisabled(), true);
+    assert.equal(await badge.getByRole("button", { name: "Share badge" }).isVisible(), false);
+    await retry.click();
+    await badge.getByRole("button", { name: "Share badge" }).click();
+    await badge.getByRole("button", { name: "Upload a different photo" }).waitFor();
+    assert.equal(await badge.getByLabel("Display name").inputValue(), "Ama draft");
+    assert.equal(customPhoto, false);
   });
 
   await journey("devcon26-attendance-counter-owner", async ({ page, responses, requests }) => {
@@ -5417,7 +5486,7 @@ try {
     await journey(`speaker-headshot-workspace-${mobile ? "phone" : "desktop"}`, async ({ page, responses, requests }) => {
       await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1440, height: 1000 });
       const base = "/api/conferences/2026/speaker-intake/fixture-token";
-      const photo = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAIAAABt+uBvAAABzklEQVR4nO3bO07EQBCE4T0GJARIJAgS7oHIiYk5GgciJ+AWIFlaIaP1+tFVNeP9pQrt6a5PThzM4fPrm0zkEN+g8QAEEEAAAdRwAAIIIIAuEujp7nZpLgJohUtWygRU4hKRkgOJaGxMWiCDjtpIBWSjUTNJgCI6IqN6oKCOwgggL1Bcp9yoEijuojACCCCAAAIIIIAAAmhPRoWN+BfzAn28P8eBfndoGihrNCzQOlDK6Di9AyAz02huN0Aeo/9DewKSMp0a1x9QrdTZKR0DDbm5vhoyU+T4/Mzz9wMkeh6gvQOpAxBAAAEEEEAA1QO1YFRbByCAWgPKGpV3AagHoNeH+1PZJ1DqI1IUASgE5DcStQAoB+Q00lWQ3/bpWscBpDZSL2+6UNepDkDNAJUz2XZ2X+rtSycAtN3IvK0P6PHl7W9W0IxO2A/QqNhSqenXOwaaLlaenoDMNFKmYqAgjYipEijuojCqAYpz6JgKgOIKUqOtQPH+aqNNQPHmBqP1QPHOHqOVQPG2NqM1QPGeTqPFQPGGZqNlQPFufiOA6oDirSJGc4HifVJGAFUAxZsEjQDaDBTvkDUCaBtQfPu4EUAAARQDiu/dghFAZ4B+AA9oBiqkuabWAAAAAElFTkSuQmCC", "base64");
+      const photo = speakerPortrait;
 
       for (const url of ["https://example.test/ada.png", "https://example.test/draft.png"]) {
         await page.route(url, route => route.fulfill({ status: 200, contentType: "image/png", body: photo }));
