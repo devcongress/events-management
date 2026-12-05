@@ -231,6 +231,7 @@ export async function updateSupabaseCommunityEvent(
   id: string,
   input: Partial<Event> & Record<string, unknown>,
   c?: Context,
+  expectedUpdatedAt?: string,
 ): Promise<Event | null | undefined> {
   if (!canUseSupabaseCommunityEvents(c)) return null;
 
@@ -276,21 +277,23 @@ export async function updateSupabaseCommunityEvent(
   if (Array.isArray(input.photos)) update.photos = input.photos as Json[];
   if (Array.isArray(input.videos)) update.videos = input.videos as Json[];
 
-  const { data, error } = await getSupabaseAdminClient(c)
-    .from('community_events')
-    .update(update)
-    .eq('id', id)
-    .select('*')
-    .maybeSingle();
+  const executeUpdate = (values: CommunityEventUpdate) => {
+    let query = getSupabaseAdminClient(c)
+      .from('community_events')
+      .update(values)
+      .eq('id', id);
+
+    if (expectedUpdatedAt !== undefined) {
+      query = query.is('deleted_at', null).eq('updated_at', expectedUpdatedAt);
+    }
+
+    return query.select('*').maybeSingle();
+  };
+  const { data, error } = await executeUpdate(update);
 
   if (error && 'series_type' in update && isMissingSeriesTypeColumn(error.message)) {
     const { series_type: _seriesType, ...fallbackUpdate } = update;
-    const fallback = await getSupabaseAdminClient(c)
-      .from('community_events')
-      .update(fallbackUpdate)
-      .eq('id', id)
-      .select('*')
-      .maybeSingle();
+    const fallback = await executeUpdate(fallbackUpdate);
 
     if (fallback.error) throw new Error(fallback.error.message);
 

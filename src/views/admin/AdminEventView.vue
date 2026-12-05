@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { protectedFetch } from '@/src/lib/admin-session-signal';
-import { useQueryClient } from '@tanstack/vue-query';
-import { computed, nextTick, onMounted, ref } from 'vue';
+import { useQuery, useQueryClient } from '@tanstack/vue-query';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import { z } from 'zod';
+import { normalizeMeetupForRecovery, pendingDraftMatches, pendingMatches, pendingServerMatches, readOutlineDraft, removeOutlineDraft, writeOutlineDraft } from '@/src/lib/outline-draft';
 import { canonicalizeSystemDesignSchedule, hasSystemDesignTitleMarker } from '@/lib/system-design';
 import {
   canChangeChecklistItemAvailability,
@@ -27,7 +29,7 @@ import {
   resolveEventSeriesType,
   type EventSeriesSelection,
 } from '@/lib/event-series';
-import { fetchEventSlackAnnouncement, queryKeys, sendEventSlackAnnouncement, type EventSlackAnnouncement, type EventSlackAnnouncementResponse } from '@/src/lib/api';
+import { fetchAdminSession, fetchEventSlackAnnouncement, queryKeys, sendEventSlackAnnouncement, type EventSlackAnnouncement, type EventSlackAnnouncementResponse } from '@/src/lib/api';
 import { useEventWorkspace } from '@/src/composables/useEventWorkspace';
 import {
   compressionSavingsPercent,
@@ -39,8 +41,25 @@ import {
 import { notify } from '@/src/lib/notify';
 import type { Event as CommunityEvent, EventChecklistItem, EventChecklistPhase, EventFormat, EventStatus, PublicMeetupScheduleItem } from '@/types';
 
+let active = true;
+
+onBeforeUnmount(() => { active = false; });
+
 const route = useRoute();
 const queryClient = useQueryClient();
+const session = useQuery({ queryKey: queryKeys.adminSession, queryFn: fetchAdminSession });
+const userId = ref('');
+const principal = ref('');
+let authEpoch = 0;
+
+watch(() => session.data.value, (value) => {
+  if (!value) return;
+  const next = value.authenticated ? `${value.user?.id ?? ''}:${value.session_instance_id ?? ''}:${value.user?.role ?? ''}` : '';
+
+  if (next !== principal.value) authEpoch += 1;
+  principal.value = next;
+  userId.value = value.authenticated ? value.user?.id ?? '' : '';
+}, { immediate: true, flush: 'sync' });
 const workspace = useEventWorkspace(() => String(route.params.eventId));
 const event = ref<CommunityEvent | null>(null);
 const checklist = ref<EventChecklistItem[]>([]);
@@ -71,6 +90,20 @@ interface OutlineDraftItem extends PublicMeetupScheduleItem {
 let outlineDraftSequence = 0;
 const outlineDrafts = ref<OutlineDraftItem[]>([]);
 const outlineBulkText = ref('');
+const localDraftConflict = 'Another tab has a newer local draft. This tab’s changes are not saved on this device.';
+const outlineStatus = ref('');
+const outlineToken = ref<string | null>(null);
+const outlineBaseline = ref('');
+const outlinePending = ref<string | null>(null);
+const outlineConflict = ref(false);
+const outlineLatestReady = ref(false);
+const outlineRestoredFor = ref('');
+const meetupDraftSchema = z.object({ rows: z.array(z.object({
+  draftId: z.string(), time: z.string(), title: z.string(), type: z.enum(['talk', 'product_demo', 'system_design', 'workshop', 'panel', 'open_discussion', 'networking', 'break']),
+  lead: z.string().nullable().optional(), description: z.string().nullable().optional(), system_design_title: z.string().nullable().optional(),
+  resources: z.array(z.object({ title: z.string(), url: z.string() }).passthrough()).optional(), shared_links: z.array(z.string()).optional(),
+}).passthrough()), bulk: z.string() }).strict();
+
 const seriesTypeDraft = ref<EventSeriesSelection>('monthly');
 const savedSeriesType = ref<EventSeriesSelection>('monthly');
 const eventFormatDraft = ref<EventFormat>('meetup');
@@ -310,8 +343,142 @@ function createOutlineDraft(item?: Partial<PublicMeetupScheduleItem>): OutlineDr
   };
 }
 
-function syncOutlineDrafts() {
+function syncOutlineDrafts(force = false) {
+  if (outlineEditing.value && !force) return;
   outlineDrafts.value = eventOutline.value.map((item) => createOutlineDraft(item));
+}
+
+function pendingKind(pending: string | null): string | undefined {
+  try {
+    return pending ? (JSON.parse(pending) as { kind?: string }).kind : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function removeOwnedOutline(identity: string, target: string, token: string | null) {
+  if (removeOutlineDraft(identity, `event:${target}`, token) && outlineToken.value === token) {
+    outlineToken.value = null;
+  }
+}
+
+function restoreOutline() {
+  const identity = userId.value;
+  const current = event.value;
+
+  if (!identity || !current || current.id !== currentEventId.value || outlineRestoredFor.value === `${identity}:${current.id}`) return;
+  outlineRestoredFor.value = `${identity}:${current.id}`;
+  const stored = readOutlineDraft(identity, `event:${current.id}`, meetupDraftSchema);
+  const token = stored.token;
+
+  outlineToken.value = token;
+  if (!stored.available) outlineStatus.value = 'Local saving is unavailable on this device.';
+  if (!stored.draft) return;
+  const schedule = normalizeMeetupForRecovery(current.schedule ?? []);
+  const server = pendingKind(stored.draft.pending) === 'publish'
+    ? { schedule, publish_to_website: current.publish_to_website }
+    : { schedule };
+
+  if (pendingMatches(stored.draft.pending, server, stored.draft.draft)) {
+    removeOwnedOutline(identity, current.id, token);
+    outlineStatus.value = 'Saved to server.';
+
+    return;
+  }
+  const committed = pendingServerMatches(stored.draft.pending, server);
+
+  outlineBaseline.value = committed ? current.updated_at : stored.draft.baseline;
+  outlinePending.value = committed ? null : stored.draft.pending;
+  outlineDrafts.value = stored.draft.draft.rows as OutlineDraftItem[];
+  outlineDraftSequence = Math.max(outlineDraftSequence, ...outlineDrafts.value.map((row) => Number(row.draftId.replace('outline-draft-', '')) || 0));
+  outlineBulkText.value = stored.draft.draft.bulk;
+  outlineEditing.value = true;
+  outlineConflict.value = outlineBaseline.value !== current.updated_at;
+  outlineLatestReady.value = true;
+  outlineStatus.value = 'Draft restored from this device.';
+}
+
+watch(principal, (identity, previous) => {
+  if (identity === previous) return;
+  outlineEditing.value = false;
+  outlineDrafts.value = [];
+  outlineBulkText.value = '';
+  outlineRestoredFor.value = '';
+  outlineStatus.value = '';
+  event.value = null;
+  if (identity) queueMicrotask(() => { if (principal.value === identity) void fetchOverview(); });
+}, { flush: 'sync' });
+
+watch([userId, event], ([identity], [previous]) => {
+  if (previous && identity !== previous) {
+    outlineEditing.value = false;
+    outlineDrafts.value = [];
+    outlineBulkText.value = '';
+    outlineRestoredFor.value = '';
+    outlineStatus.value = '';
+  }
+  restoreOutline();
+}, { flush: 'sync' });
+
+watch([outlineDrafts, outlineBulkText, outlineEditing, outlinePending, outlineBaseline], () => {
+  const identity = userId.value;
+  const current = event.value;
+
+  if (!identity || !current || current.id !== currentEventId.value || !outlineEditing.value || outlineRestoredFor.value !== `${identity}:${current.id}`) return;
+  const result = writeOutlineDraft({ version: 1, userId: identity, resource: `event:${current.id}`, baseline: outlineBaseline.value, draft: { rows: outlineDrafts.value, bulk: outlineBulkText.value }, pending: outlinePending.value }, outlineToken.value);
+
+  if (result.status === 'saved') outlineToken.value = result.token;
+  outlineStatus.value = result.status === 'saved' ? 'Draft saved on this device.' : result.status === 'conflict' ? localDraftConflict : 'Local saving is unavailable on this device.';
+}, { deep: true, flush: 'sync' });
+
+async function refreshOutlineConflict() {
+  const target = currentEventId.value;
+  const epoch = authEpoch;
+
+  outlineConflict.value = outlineEditing.value;
+  outlineLatestReady.value = false;
+  try {
+    const response = await protectedFetch(`/api/events/${target}`, { credentials: 'include' });
+
+    if (!response.ok) throw new Error('Unable to load the latest server outline.');
+    const latest = await response.json() as CommunityEvent;
+
+    if (!active || epoch !== authEpoch || currentEventId.value !== target) return;
+    event.value = latest;
+    outlineLatestReady.value = true;
+    outlineConflict.value = outlineEditing.value;
+  } catch (error) {
+    outlineError.value = error instanceof Error ? error.message : 'Unable to load the latest server outline.';
+  }
+}
+
+function keepOutlineDraft() {
+  if (!event.value) return;
+  outlineBaseline.value = event.value.updated_at;
+  outlinePending.value = null;
+  outlineConflict.value = false;
+}
+
+function replaceOtherLocalDraft() {
+  const identity = userId.value;
+  const current = event.value;
+
+  if (!identity || !current) return;
+  const token = readOutlineDraft(identity, `event:${current.id}`, meetupDraftSchema).token;
+  const result = writeOutlineDraft({ version: 1, userId: identity, resource: `event:${current.id}`, baseline: outlineBaseline.value, draft: { rows: outlineDrafts.value, bulk: outlineBulkText.value }, pending: outlinePending.value }, token);
+
+  if (result.status === 'saved') outlineToken.value = result.token;
+  outlineStatus.value = result.status === 'saved' ? 'Draft saved on this device.' : 'Could not save this draft on this device.';
+}
+
+function useServerOutline() {
+  if (!event.value) return;
+  outlineEditing.value = false;
+  if (userId.value) removeOwnedOutline(userId.value, event.value.id, outlineToken.value);
+  syncOutlineDrafts(true);
+  outlineBulkText.value = '';
+  outlineConflict.value = false;
+  outlineStatus.value = 'Latest server outline loaded.';
 }
 
 function inferOutlineType(title: string): PublicMeetupScheduleItem['type'] {
@@ -407,7 +574,12 @@ async function fetchChecklist(_eventId: string) {
 }
 
 async function fetchOverview() {
+  if (!principal.value) return;
+  const target = currentEventId.value;
+  const epoch = authEpoch;
   const [eventResult, checklistResult] = await workspace.refresh();
+
+  if (!active || currentEventId.value !== target || epoch !== authEpoch) return;
   const nextEvent = eventResult.data;
   const checklistResponse = checklistResult.data;
 
@@ -496,12 +668,29 @@ function publishStatusForEvent(currentEvent: CommunityEvent): EventStatus {
 }
 
 async function publishEvent() {
-  if (!event.value || publishSaving.value) return;
+  if (!event.value || publishSaving.value || outlineSaving.value) return;
+  if (outlineEditing.value && outlinePending.value) {
+    publishSaving.value = true;
+    const canSave = await reconcilePendingOutline();
+
+    publishSaving.value = false;
+    if (!canSave || !active) return;
+  }
+  if (outlineEditing.value && outlineConflict.value) {
+    publishError.value = 'Resolve the outline conflict before publishing.';
+
+    return;
+  }
+  const identity = userId.value;
+  const epoch = authEpoch;
+  const target = currentEventId.value;
+  const submitted = JSON.stringify({ rows: outlineDrafts.value, bulk: outlineBulkText.value });
 
   const publishPayload: {
     publish_to_website: boolean;
     status: EventStatus;
     schedule?: PublicMeetupScheduleItem[];
+    expected_updated_at?: string;
   } = {
     publish_to_website: true,
     status: isDraftEvent.value ? publishStatusForEvent(event.value) : event.value.status,
@@ -509,6 +698,11 @@ async function publishEvent() {
 
   let nextSchedule: PublicMeetupScheduleItem[] | null = null;
 
+  if (outlineEditing.value && outlineBulkText.value.trim()) {
+    publishError.value = 'Parse or clear the pasted outline before publishing.';
+
+    return;
+  }
   if (outlineEditing.value) {
     try {
       nextSchedule = normalizeOutlineDrafts();
@@ -537,7 +731,11 @@ async function publishEvent() {
 
   if (nextSchedule) {
     publishPayload.schedule = nextSchedule;
+    publishPayload.expected_updated_at = outlineEditing.value ? outlineBaseline.value : event.value.updated_at;
+    if (outlineEditing.value) outlinePending.value = JSON.stringify({ kind: 'publish', server: { schedule: normalizeMeetupForRecovery(nextSchedule), publish_to_website: true }, draft: { rows: outlineDrafts.value, bulk: outlineBulkText.value } });
   }
+
+  const savedToken = outlineToken.value;
 
   publishSaving.value = true;
   publishError.value = null;
@@ -552,14 +750,25 @@ async function publishEvent() {
     if (!response.ok) {
       const payload = await response.json().catch(() => ({}));
 
+      if (response.status === 409 && payload.code === 'OUTLINE_CONFLICT') await refreshOutlineConflict();
+
       throw new Error(payload.error ?? 'Failed to publish event');
     }
 
-    event.value = await response.json();
-    if (outlineEditing.value) {
-      syncOutlineDrafts();
+    const published = await response.json() as CommunityEvent;
+
+    if (!active || epoch !== authEpoch || currentEventId.value !== target || userId.value !== identity) return;
+    event.value = published;
+    if (outlineEditing.value && JSON.stringify({ rows: outlineDrafts.value, bulk: outlineBulkText.value }) === submitted) {
       outlineEditing.value = false;
+      if (identity) removeOwnedOutline(identity, target, savedToken);
+      outlineStatus.value = 'Saved to server.';
+      syncOutlineDrafts(true);
       outlineError.value = null;
+    }
+    else if (outlineEditing.value) {
+      outlineBaseline.value = published.updated_at;
+      outlinePending.value = null;
     }
     if (sharedLinksEditing.value) {
       syncSharedLinksDraft();
@@ -696,6 +905,9 @@ function cancelSharedLinksEdit() {
 }
 
 async function saveSharedLinks() {
+  const epoch = authEpoch;
+  const target = currentEventId.value;
+
   if (!event.value || sharedLinksSaving.value) return;
   if (!isQuarterlyEvent.value) {
     sharedLinksError.value = 'Shared links are only available for quarterly meetups.';
@@ -722,16 +934,26 @@ async function saveSharedLinks() {
     const response = await protectedFetch(`/api/events/${route.params.eventId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ schedule }),
+      body: JSON.stringify({ schedule, expected_updated_at: event.value.updated_at }),
     });
 
     if (!response.ok) {
       const payload = await response.json().catch(() => ({}));
 
+      if (response.status === 409 && payload.code === 'OUTLINE_CONFLICT') {
+        await refreshOutlineConflict();
+        sharedLinksError.value = 'The server version changed. Review the latest outline and save the links again.';
+
+        return;
+      }
+
       throw new Error(payload.error ?? 'Failed to update shared recap links');
     }
 
-    event.value = await response.json();
+    const saved = await response.json() as CommunityEvent;
+
+    if (!active || epoch !== authEpoch || target !== currentEventId.value) return;
+    event.value = saved;
     syncSharedLinksDraft();
     syncOutlineDrafts();
     sharedLinksEditing.value = false;
@@ -746,7 +968,13 @@ async function saveSharedLinks() {
 }
 
 function startOutlineEdit() {
+  outlineConflict.value = false;
+  outlineLatestReady.value = false;
   syncOutlineDrafts();
+  outlineBaseline.value = event.value?.updated_at ?? '';
+  outlinePending.value = null;
+  outlineRestoredFor.value = `${userId.value}:${event.value?.id ?? ''}`;
+  if (!userId.value) outlineStatus.value = 'Local saving is unavailable for this session.';
   if (outlineDrafts.value.length === 0) {
     outlineDrafts.value = [createOutlineDraft()];
   }
@@ -756,11 +984,14 @@ function startOutlineEdit() {
 }
 
 function cancelOutlineEdit() {
-  if (outlineSaving.value) return;
-  syncOutlineDrafts();
+  if (outlineSaving.value || publishSaving.value) return;
+  outlineEditing.value = false;
+  if (userId.value && event.value) removeOwnedOutline(userId.value, event.value.id, outlineToken.value);
+  syncOutlineDrafts(true);
   outlineBulkText.value = '';
   outlineError.value = null;
-  outlineEditing.value = false;
+  outlineConflict.value = false;
+  outlineStatus.value = '';
 }
 
 function addOutlineRow() {
@@ -903,8 +1134,84 @@ function normalizeOutlineDrafts(): PublicMeetupScheduleItem[] {
   return schedule;
 }
 
+async function reconcilePendingOutline(): Promise<boolean> {
+  if (!outlinePending.value || !event.value) return true;
+  const target = currentEventId.value;
+  const identity = userId.value;
+  const epoch = authEpoch;
+
+  try {
+    const response = await protectedFetch(`/api/events/${target}`, { credentials: 'include' });
+
+    if (!response.ok) throw new Error('Unable to check the last save.');
+    const latest = await response.json() as CommunityEvent;
+
+    if (!active || epoch !== authEpoch || currentEventId.value !== target) return false;
+    event.value = latest;
+    const pending = JSON.parse(outlinePending.value) as { kind?: string };
+    const server = pending.kind === 'publish'
+      ? { schedule: normalizeMeetupForRecovery(latest.schedule ?? []), publish_to_website: latest.publish_to_website }
+      : { schedule: normalizeMeetupForRecovery(latest.schedule ?? []) };
+
+    const draft = { rows: outlineDrafts.value, bulk: outlineBulkText.value };
+
+    if (!pendingDraftMatches(outlinePending.value, draft) && pendingServerMatches(outlinePending.value, server)) {
+      outlineBaseline.value = latest.updated_at;
+      outlinePending.value = null;
+      outlineConflict.value = false;
+
+      return true;
+    }
+    if (pendingMatches(outlinePending.value, server, draft)) {
+      outlineEditing.value = false;
+      if (identity) removeOwnedOutline(identity, target, outlineToken.value);
+      outlinePending.value = null;
+      outlineStatus.value = 'Saved to server.';
+      syncOutlineDrafts(true);
+
+      return false;
+    }
+    if (outlineBaseline.value !== latest.updated_at) {
+      outlineConflict.value = true;
+      outlineLatestReady.value = true;
+
+      return false;
+    }
+
+    return true;
+  } catch {
+    outlineError.value = 'Unable to check the last save. Your draft is still on this device.';
+
+    return false;
+  }
+}
+
+function reconcileOutlineOnline() {
+  if (outlineEditing.value && outlinePending.value && !outlineSaving.value && !publishSaving.value) void reconcilePendingOutline();
+}
+
+onMounted(() => window.addEventListener('online', reconcileOutlineOnline));
+onBeforeUnmount(() => window.removeEventListener('online', reconcileOutlineOnline));
+
 async function saveOutline() {
-  if (!event.value || outlineSaving.value) return;
+  if (!event.value || outlineSaving.value || publishSaving.value || outlineConflict.value) return;
+  if (outlinePending.value) {
+    outlineSaving.value = true;
+    const canSave = await reconcilePendingOutline();
+
+    outlineSaving.value = false;
+    if (!canSave || !active) return;
+  }
+  const identity = userId.value;
+  const epoch = authEpoch;
+  const target = currentEventId.value;
+  const submitted = JSON.stringify({ rows: outlineDrafts.value, bulk: outlineBulkText.value });
+
+  if (outlineBulkText.value.trim()) {
+    outlineError.value = 'Parse or clear the pasted outline before saving.';
+
+    return;
+  }
 
   let schedule: PublicMeetupScheduleItem[];
 
@@ -916,6 +1223,9 @@ async function saveOutline() {
     return;
   }
 
+  outlinePending.value = JSON.stringify({ kind: 'save', server: { schedule: normalizeMeetupForRecovery(schedule) }, draft: { rows: outlineDrafts.value, bulk: outlineBulkText.value } });
+  const savedToken = outlineToken.value;
+
   outlineSaving.value = true;
   outlineError.value = null;
 
@@ -923,19 +1233,32 @@ async function saveOutline() {
     const response = await protectedFetch(`/api/events/${route.params.eventId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ schedule }),
+      body: JSON.stringify({ schedule, expected_updated_at: outlineBaseline.value }),
     });
 
     if (!response.ok) {
       const payload = await response.json().catch(() => ({}));
 
+      if (response.status === 409 && payload.code === 'OUTLINE_CONFLICT') await refreshOutlineConflict();
+
       throw new Error(payload.error ?? 'Failed to update the program outline');
     }
 
-    event.value = await response.json();
-    syncSharedLinksDraft();
-    syncOutlineDrafts();
+    const savedEvent = await response.json() as CommunityEvent;
+
+    if (!active || epoch !== authEpoch || userId.value !== identity || currentEventId.value !== target) return;
+    event.value = savedEvent;
+    if (JSON.stringify({ rows: outlineDrafts.value, bulk: outlineBulkText.value }) !== submitted) {
+      outlineBaseline.value = savedEvent.updated_at;
+      outlinePending.value = null;
+
+      return;
+    }
     outlineEditing.value = false;
+    if (identity) removeOwnedOutline(identity, target, savedToken);
+    outlineStatus.value = 'Saved to server.';
+    syncSharedLinksDraft();
+    syncOutlineDrafts(true);
     await invalidateEventQueries();
     notify.success(eventOutline.value.length > 0 ? 'Program outline updated' : 'Program outline cleared');
   } catch (error) {
@@ -982,6 +1305,9 @@ async function saveEventProfile() {
 }
 
 async function toggleChecklistItem(item: EventChecklistItem) {
+  const epoch = authEpoch;
+  const target = currentEventId.value;
+
   if (checklistSavingId.value || checklistDisablingId.value || item.disabled_at) return;
 
   checklistSavingId.value = item.id;
@@ -995,7 +1321,8 @@ async function toggleChecklistItem(item: EventChecklistItem) {
     if (response.ok) {
       const payload = await response.json();
 
-      checklist.value = payload.items ?? checklist.value;
+      if (!active || epoch !== authEpoch || target !== currentEventId.value) return;
+    checklist.value = payload.items ?? checklist.value;
       if (payload.event) {
         event.value = payload.event;
         syncDescriptionDraft();
@@ -1216,6 +1543,18 @@ function formatStatus(status: EventStatus): string {
   return status.replace('_', ' ');
 }
 
+watch(currentEventId, (target, previous) => {
+  if (target === previous) return;
+  outlineEditing.value = false;
+  outlineDrafts.value = [];
+  outlineBulkText.value = '';
+  outlineRestoredFor.value = '';
+  outlineStatus.value = '';
+  event.value = null;
+  loading.value = true;
+  void fetchOverview();
+}, { flush: 'sync' });
+
 onMounted(fetchOverview);
 </script>
 
@@ -1241,7 +1580,7 @@ onMounted(fetchOverview);
                 v-if="!isPublishedEvent"
                 type="button"
                 class="event-overview-publish-action"
-                :disabled="publishSaving"
+                :disabled="publishSaving || outlineSaving"
                 @click="publishEvent"
               >
                 {{ publishSaving ? 'Publishing...' : 'Publish' }}
@@ -1453,7 +1792,24 @@ onMounted(fetchOverview);
 	                  </button>
 	                </div>
 
-	                <div v-if="outlineEditing" class="event-outline-editor">
+	                <p v-if="outlineStatus" role="status">
+                  {{ outlineStatus }}
+                  <button v-if="outlineStatus === localDraftConflict" type="button" @click="replaceOtherLocalDraft">Replace the other local draft with this one</button>
+                </p>
+                <div v-if="outlineEditing" class="event-outline-editor">
+                  <div v-if="outlineConflict" role="alert">
+                    <p>The server version changed since this draft started. Your draft is below; review the latest version before choosing.</p>
+                    <button v-if="!outlineLatestReady" type="button" class="event-overview-copy-action" @click="refreshOutlineConflict">Retry loading server outline</button>
+                    <div v-for="(item, index) in outlineLatestReady ? eventOutline : []" :key="index">
+                      <strong>{{ item.time }} · {{ item.title }}</strong>
+                      <p>{{ item.type }} · {{ item.description }}</p>
+                      <p>{{ item.lead }} {{ item.system_design_title }}</p>
+                      <p v-for="link in item.shared_links" :key="link">{{ link }}</p>
+                      <p v-for="resource in item.resources" :key="resource.url">{{ resource.title }} {{ resource.url }}</p>
+                    </div>
+                    <button type="button" class="event-overview-copy-action" :disabled="!outlineLatestReady" @click="keepOutlineDraft">Keep my draft and overwrite on save</button>
+                    <button type="button" class="event-overview-copy-action" :disabled="!outlineLatestReady" @click="useServerOutline">Discard draft and use server outline</button>
+                  </div>
 	                  <div class="event-outline-bulk">
 	                    <label for="event-outline-bulk">Paste outline</label>
 	                    <textarea
@@ -1466,7 +1822,7 @@ onMounted(fetchOverview);
 	                    <button
 	                      type="button"
 	                      class="event-overview-copy-action"
-	                      :disabled="outlineSaving"
+	                      :disabled="publishSaving || outlineSaving"
 	                      @click="parseBulkOutline"
 	                    >
 	                      Parse outline
@@ -1481,7 +1837,7 @@ onMounted(fetchOverview);
 	                    <button
 	                      type="button"
 	                      class="event-overview-copy-action"
-	                      :disabled="outlineSaving"
+	                      :disabled="publishSaving || outlineSaving"
 	                      @click="addSystemDesignScenario"
 	                    >
 	                      Add scenario
@@ -1546,7 +1902,7 @@ onMounted(fetchOverview);
 	                      <button
 	                        type="button"
 	                        class="event-outline-move"
-	                        :disabled="outlineSaving || index === 0"
+	                        :disabled="publishSaving || outlineSaving || index === 0"
 	                        :aria-label="`Move ${item.title || `row ${index + 1}`} up`"
 	                        title="Move up"
 	                        @click="moveOutlineRow(index, -1)"
@@ -1556,7 +1912,7 @@ onMounted(fetchOverview);
 	                      <button
 	                        type="button"
 	                        class="event-outline-move"
-	                        :disabled="outlineSaving || index === outlineDrafts.length - 1"
+	                        :disabled="publishSaving || outlineSaving || index === outlineDrafts.length - 1"
 	                        :aria-label="`Move ${item.title || `row ${index + 1}`} down`"
 	                        title="Move down"
 	                        @click="moveOutlineRow(index, 1)"
@@ -1566,7 +1922,7 @@ onMounted(fetchOverview);
 	                      <button
 	                        type="button"
 	                        class="event-outline-remove"
-	                        :disabled="outlineSaving"
+	                        :disabled="publishSaving || outlineSaving"
 	                        @click="removeOutlineRow(index)"
 	                      >
 	                        Remove
@@ -1576,16 +1932,16 @@ onMounted(fetchOverview);
 
 	                  <p v-if="outlineError" class="event-overview-copy-error">{{ outlineError }}</p>
 	                  <div class="event-overview-copy-actions">
-	                    <button type="button" class="event-overview-copy-action" :disabled="outlineSaving" @click="addOutlineRow">
+	                    <button type="button" class="event-overview-copy-action" :disabled="publishSaving || outlineSaving" @click="addOutlineRow">
 	                      Add row
 	                    </button>
-	                    <button type="button" class="editorial-action" :disabled="outlineSaving" @click="saveOutline">
+	                    <button type="button" class="editorial-action" :disabled="publishSaving || outlineSaving || outlineConflict" @click="saveOutline">
 	                      {{ outlineSaving ? 'SAVING...' : 'SAVE OUTLINE' }}
 	                    </button>
 	                    <button
 	                      type="button"
 	                      class="event-overview-copy-cancel"
-	                      :disabled="outlineSaving"
+	                      :disabled="publishSaving || outlineSaving"
 	                      @click="cancelOutlineEdit"
 	                    >
 	                      Cancel

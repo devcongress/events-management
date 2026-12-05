@@ -4,7 +4,9 @@ This guide covers the organizer console workflows used to prepare and run DevCon
 
 ## Resume an expired session
 
-If the workspace pauses while you are away, choose **Sign in again**. EMS opens Google and returns you to the same page and tab if you still have access. For example, leaving the Volunteers directory open brings you back to Directory. Unsaved form edits are discarded. If EMS cannot reach its session service, reconnect and choose **Try again**.
+If the workspace pauses while you are away, choose **Sign in again**. EMS opens Google and returns you to the same page and tab if you still have access. For example, leaving the Volunteers directory open brings you back to Directory. If EMS cannot reach its session service, reconnect and choose **Try again**.
+
+The meetup and annual conference outline editors keep a draft in this browser as you work, including incomplete rows and any meetup text you have pasted. To resume after a disconnect or sign-out, sign in with the same organizer account and reopen the event or conference year. **Save outline** updates the event for everyone. If another organizer changed the outline in the meantime, review the saved outline alongside your draft before deciding which edits to keep. Clearing the site's browser data removes local drafts.
 
 ## Log In
 

@@ -690,6 +690,7 @@ const eventScheduleItemSchema = z.object({
   shared_links: z.array(httpUrlSchema).max(20).optional(),
 }).strict();
 const eventUpdateSchema = z.object({
+  expected_updated_at: z.string().datetime({ offset: true }).optional(),
   cfp_allowed_kinds: cfpKindsSchema.optional(),
   name: z.string().trim().min(1).max(200).optional(),
   description: z.string().trim().max(10_000).nullable().optional(),
@@ -725,7 +726,7 @@ const eventUpdateSchema = z.object({
   external_id: z.string().trim().max(255).nullable().optional(),
   external_url: httpUrlSchema.nullable().optional(),
   external_synced_at: z.string().datetime().nullable().optional(),
-}).strict().refine((value) => Object.keys(value).length > 0, 'Add at least one field to update.');
+}).strict().refine((value) => Object.keys(value).some((key) => key !== 'expected_updated_at'), 'Add at least one field to update.');
 const systemDesignDraftRequestSchema = z.object({
   prompt_url: z.string().trim().url(),
   title: z.string().trim().optional(),
@@ -1797,12 +1798,17 @@ async function createEvent(data: {
   }));
 }
 
-async function updateEvent(id: string, updates: Partial<Omit<Event, 'id' | 'created_at'>>, c?: Context): Promise<Event> {
-  const event = await updateSupabaseCommunityEvent(id, updates, c);
+async function updateEvent(id: string, updates: Partial<Omit<Event, 'id' | 'created_at'>>, c?: Context): Promise<Event>;
+async function updateEvent(id: string, updates: Partial<Omit<Event, 'id' | 'created_at'>>, c: Context | undefined, expectedUpdatedAt: string | undefined): Promise<Event | undefined>;
+async function updateEvent(id: string, updates: Partial<Omit<Event, 'id' | 'created_at'>>, c?: Context, expectedUpdatedAt?: string): Promise<Event | undefined> {
+  const event = await updateSupabaseCommunityEvent(id, updates, c, expectedUpdatedAt);
 
-  if (event !== null && event !== undefined) return canonicalizeEventSchedule(event);
+  if (event) return canonicalizeEventSchedule(event);
+  if (event === undefined && expectedUpdatedAt !== undefined) return undefined;
 
-  return canonicalizeEventSchedule(await updateMockEvent(id, updates));
+  const mockEvent = await updateMockEvent(id, updates, expectedUpdatedAt);
+
+  return mockEvent ? canonicalizeEventSchedule(mockEvent) : undefined;
 }
 
 async function deleteEvent(id: string, c?: Context): Promise<boolean> {
@@ -4498,6 +4504,7 @@ app.get('/api/auth/session', async (c) => {
     expires_at: session.expires_at,
     session_instance_id: session.session_instance_id,
     user: {
+      id: session.user_id,
       email: session.email,
       display_name: session.display_name,
       role: session.role,
@@ -9649,8 +9656,9 @@ app.patch('/api/events/:eventId', async (c) => {
       }
     }
 
+    const { expected_updated_at: expectedUpdatedAt, ...eventBody } = body;
     const updates = {
-      ...body,
+      ...eventBody,
       ...(body.location ? { location: normalizedLocation } : {}),
       ...(body.cover !== undefined ? { cover: safeWebsiteUrl(body.cover) } : {}),
       ...(body.stream_url !== undefined ? { stream_url: safeHttpUrl(body.stream_url) } : {}),
@@ -9662,7 +9670,11 @@ app.patch('/api/events/:eventId', async (c) => {
       ...(body.videos ? { videos: normalizeEventVideos(body.videos) } : {}),
     };
 
-    const updatedEvent = await updateEvent(eventId, updates, c);
+    const updatedEvent = await updateEvent(eventId, updates, c, expectedUpdatedAt);
+
+    if (!updatedEvent) {
+      return c.json({ code: 'OUTLINE_CONFLICT', error: 'This event changed since the outline was loaded. Refresh and try again.' }, 409);
+    }
 
     await ensureEventPageMonitor(updatedEvent, c).catch((monitorError) => {
       console.warn(JSON.stringify({ event: 'event_page_monitor_refresh_failed', event_id: eventId, error_name: safeErrorName(monitorError) }));
