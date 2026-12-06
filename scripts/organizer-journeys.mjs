@@ -976,6 +976,56 @@ try {
     assert.equal(await add.evaluate(element => getComputedStyle(element).outlineStyle), before);
   }, { role: 'organizer' });
 
+  await journey('programme-two-room-span', async ({ page, responses }) => {
+    const rows = ['Opening panel', 'Hands-on lab'].map((title, index) => ({
+      id: `00000000-0000-4000-8000-00000000000${index + 1}`,
+      time: '10:00', title, type: 'talk', room: index ? 'room_3' : 'main_hall',
+      lead: '', description: '', resourceTitle: '', resourceUrl: '', speakerProposalIds: [],
+    }));
+    let saved = { rows, revision: 1, updated_at: null, updated_by: null };
+
+    responses.set('/api/annual-conference/editions', { body: { editions: [edition] } });
+    responses.set('/api/annual-conference/2026/work-plan', { body: workspace });
+    responses.set('/api/annual-conference/2026/programme', (request) => {
+      if (request.method() === 'PUT') saved = { ...saved, rows: request.postDataJSON().rows, revision: 2 };
+
+      return { body: saved };
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${origin}/organizer-console/annual-conference/2026/programme`);
+    await page.getByRole('button', { name: 'Edit outline' }).click();
+    await page.getByRole('button', { name: 'Span Main Hall + Room 2', exact: true }).click();
+    await page.locator('fieldset.programme-row').last().getByRole('button', { name: 'Description and resource' }).click();
+    const drawer = page.getByRole('dialog');
+
+    await drawer.getByLabel('Room', { exact: true }).click();
+    for (const name of ['Main Hall', 'Room 2', 'Main Hall + Room 2', 'All rooms']) {
+      assert.equal(await page.getByRole('option', { name, exact: true }).isDisabled(), true);
+    }
+    await page.getByRole('option', { name: 'Room 3', exact: true }).click();
+    await drawer.getByRole('button', { name: 'Hide details' }).click();
+    await page.getByRole('button', { name: 'Save outline', exact: true }).click();
+    const panel = page.getByRole('heading', { name: 'Opening panel', exact: true });
+    const lab = page.getByRole('heading', { name: 'Hands-on lab', exact: true });
+
+    await panel.waitFor();
+    assert.deepEqual(saved.rows.map(row => row.room), ['main_hall_room_2', 'room_3']);
+    await page.reload();
+    await panel.waitFor();
+    const wide = await panel.locator('..').boundingBox();
+    const narrow = await lab.locator('..').boundingBox();
+
+    assert.ok(wide.width > 1.8 * narrow.width && narrow.x > wide.x && narrow.y === wide.y);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByText('Main Hall + Room 2', { exact: true }).first().waitFor();
+    const first = await panel.boundingBox();
+    const second = await lab.boundingBox();
+
+    assert.ok(second.y > first.y);
+    assert.equal(await panel.count(), 1);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  });
+
   await journey('programme-phone-validation', async ({ page, responses }) => {
     const idA = '00000000-0000-4000-8000-000000000001';
     const idB = '00000000-0000-4000-8000-000000000002';
@@ -1032,7 +1082,7 @@ try {
     await page.getByRole('button', { name: 'Save outline' }).click();
     assert.equal(await rowB.locator('[data-resource-url]').evaluate(el => el === document.activeElement), true);
     await rowB.locator('[data-resource-url]').fill('https://example.com');
-    await rowB.getByRole('button', { name: 'Move Second up' }).click();
+    await page.getByRole('button', { name: 'Move Second up' }).click();
     assert.equal(await page.locator('fieldset.programme-row').first().getAttribute('data-programme-row'), idB);
     await rowB.getByRole('button', { name: 'Remove Second' }).click();
     await page.getByRole('dialog', { name: 'Remove session?' }).getByRole('button', { name: 'Remove session' }).click();
@@ -1527,7 +1577,7 @@ try {
       await expandProgrammeRow(page, page.locator('fieldset.programme-row').nth(1));
       await page.getByRole('group', { name: 'Session 2 actions' }).getByRole('button', { name: 'Move Discussion up' }).click();
       await expandProgrammeRow(page, page.locator('fieldset.programme-row').nth(1));
-      await page.getByRole('group', { name: 'Session 2 actions' }).getByRole('button', { name: 'Remove Opening' }).click();
+      await page.getByRole('button', { name: 'Remove Opening' }).click();
       await page.getByRole('dialog', { name: 'Remove session?' }).getByText('Remove “Opening” from the draft? Save outline to apply this change.').waitFor();
       await page.getByRole('dialog', { name: 'Remove session?' }).getByRole('button', { name: 'Remove session' }).click();
       await page.getByRole('group', { name: 'Outline actions' }).getByRole('button', { name: 'Save outline' }).click();
@@ -1618,18 +1668,19 @@ try {
 
       await expandProgrammeRow(page, first);
       const toggle = first.getByRole('button', { name: /Description and resource/ });
-      const geometry = await first.evaluate((element) => {
-        const controls = [element.querySelector('.programme-time-field button'), element.querySelector('[data-row-title]'), element.querySelector('.programme-type-field button')];
+      const firstSlot = page.locator('.programme-slot').first();
+      const geometry = await firstSlot.evaluate((element) => {
+        const timeRect = element.querySelector('.programme-slot-time').getBoundingClientRect();
+        const cols = [...element.querySelectorAll('.programme-slot-col')].map((col) => col.getBoundingClientRect());
 
-        return controls.map((control) => {
-          const rect = control.getBoundingClientRect();
-
-          return { top: rect.top, height: rect.height };
-        });
+        return {
+          time: { left: timeRect.left, top: timeRect.top, width: timeRect.width },
+          cols: cols.map((rect) => ({ left: rect.left, top: rect.top, width: rect.width })),
+        };
       });
 
-      if (mobile) assert.ok(geometry[1].top < geometry[0].top && geometry[0].top < geometry[2].top, JSON.stringify(geometry));
-      else assert.equal(geometry.every(rect => Math.abs(rect.top - geometry[0].top) < 1 && Math.abs(rect.height - geometry[0].height) < 1), true, JSON.stringify(geometry));
+      if (mobile) assert.ok(geometry.time.top < geometry.cols[0].top, JSON.stringify(geometry));
+      else assert.ok(geometry.cols.length === 3 && geometry.time.left < geometry.cols[0].left && geometry.cols[0].left < geometry.cols[1].left && geometry.cols[1].left < geometry.cols[2].left, JSON.stringify(geometry));
       console.log(JSON.stringify({ viewport: mobile ? 390 : 1440, programmeFieldGeometry: geometry }));
 
       assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
@@ -1709,10 +1760,10 @@ try {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`${origin}/organizer-console/annual-conference/2026/programme`);
       await page.getByRole('button', { name: 'Edit outline' }).click();
-      const first = page.locator('fieldset.programme-row').first();
+      const first = page.locator('.programme-slot').first();
       const picker = page.getByRole('dialog', { name: 'Choose programme time' });
 
-      await expandProgrammeRow(page, first);
+      await expandProgrammeRow(page, first.locator('fieldset.programme-row').first());
       await first.getByRole('button', { name: 'Time' }).click();
       await picker.getByText('2:00 PM', { exact: true }).waitFor();
       assert.equal(await picker.getByRole('spinbutton').inputValue(), '45');
@@ -1752,11 +1803,11 @@ try {
       await picker.getByRole('button', { name: 'Apply' }).click();
       assert.equal(await first.getByRole('button', { name: 'Time' }).innerText(), '1:17–1:34 PM');
       assert.equal(requests.some(request => request.method === 'PUT'), false);
-      const second = page.locator('fieldset.programme-row').nth(1);
+      const second = page.locator('.programme-slot').nth(1);
 
-      const third = page.locator('fieldset.programme-row').nth(2);
+      const third = page.locator('.programme-slot').nth(2);
 
-      await expandProgrammeRow(page, third);
+      await expandProgrammeRow(page, third.locator('fieldset.programme-row').first());
       await third.getByRole('button', { name: 'Time' }).click();
       await picker.getByText('12:00 AM', { exact: true }).waitFor();
       assert.equal(await picker.getByRole('spinbutton', { name: 'Duration in minutes' }).inputValue(), '15');
@@ -1769,7 +1820,7 @@ try {
       await picker.getByRole('spinbutton', { name: 'Duration in minutes' }).fill('1440');
       assert.equal(await picker.getByRole('button', { name: 'Apply' }).isDisabled(), true);
       await picker.getByRole('button', { name: 'Cancel' }).click();
-      await expandProgrammeRow(page, second);
+      await expandProgrammeRow(page, second.locator('fieldset.programme-row').first());
       await second.getByRole('button', { name: 'Time' }).click();
       await picker.getByText('Current: After lunch').waitFor();
       await picker.getByRole('button', { name: 'Apply' }).click();
@@ -1788,7 +1839,7 @@ try {
       await page.getByText('1:17–1:34 PM').waitFor();
       await page.getByRole('button', { name: 'Edit outline' }).click();
       await expandProgrammeRow(page, page.locator('fieldset.programme-row').first());
-      await page.locator('fieldset.programme-row').first().getByRole('button', { name: 'Time' }).click();
+      await page.locator('.programme-slot').first().getByRole('button', { name: 'Time' }).click();
       const minutes = picker.getByRole('spinbutton', { name: 'Duration in minutes' });
 
       await minutes.fill('60');
@@ -1808,19 +1859,19 @@ try {
       assert.equal(await minutes.inputValue(), '20');
       await picker.getByRole('button', { name: 'Set TBD' }).click();
       await picker.getByRole('button', { name: 'Apply' }).click();
-      assert.equal(await page.locator('fieldset.programme-row').first().getByRole('button', { name: 'Time' }).innerText(), 'TBD');
+      assert.equal(await page.locator('.programme-slot').first().getByRole('button', { name: 'Time' }).innerText(), 'TBD');
       await expandProgrammeRow(page, page.locator('fieldset.programme-row').nth(1));
-      await page.locator('fieldset.programme-row').nth(1).getByRole('button', { name: 'Time' }).click();
+      await page.locator('.programme-slot').nth(1).getByRole('button', { name: 'Time' }).click();
       assert.equal(await picker.getByRole('button', { name: /Start after previous session/ }).count(), 0);
       await picker.getByRole('button', { name: 'Cancel' }).click();
       await page.getByRole('group', { name: 'Session 2 actions' }).getByRole('button', { name: 'Move Legacy up' }).click();
       await expandProgrammeRow(page, page.locator('fieldset.programme-row').first());
-      await page.locator('fieldset.programme-row').first().getByRole('button', { name: 'Time' }).click();
+      await page.locator('.programme-slot').first().getByRole('button', { name: 'Time' }).click();
       assert.equal(await picker.getByRole('button', { name: /Start after previous session/ }).count(), 0);
       if (width < 640) {
         await page.locator('.programme-time-layer').click({ position: { x: 4, y: 4 } });
         await picker.waitFor({ state: 'hidden' });
-        await page.waitForFunction(() => document.activeElement === document.querySelector('fieldset.programme-row .programme-time-trigger'));
+        await page.waitForFunction(() => document.activeElement === document.querySelector('.programme-slot .programme-time-trigger'));
       } else {
         await picker.getByRole('button', { name: 'Cancel' }).click();
       }

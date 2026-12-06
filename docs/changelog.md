@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-06
+
+- A programme session can span Main Hall and Room 2 while Room 3 runs a separate session at the same time. The editor and saved outline display the shared session once.
+
+- Redesigned `AdminAnnualConferenceProgrammeView.vue` into a unified WYSIWYG multi-room schedule table (`Time`, `Main Hall`, `Room 2`, `Room 3`, plus spanning `All rooms` bands) so organizers preview and edit sessions directly in place, add parallel room sessions from empty cells, disclose speaker/resource details on demand, and paste multi-room schedules from Google Docs or Sheets.
+
 ## 2026-12-05
 
 - Speaker badges now use the uploaded headshot automatically. Speakers can choose a different badge photo or switch back to their headshot, and organizers see the same portrait in previews and exports.
