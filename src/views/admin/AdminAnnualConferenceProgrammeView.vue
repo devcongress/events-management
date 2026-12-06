@@ -93,6 +93,8 @@ const editor = ref<HTMLElement | null>(null);
 const heading = ref<HTMLElement | null>(null);
 const annualConferenceNav = ref<ComponentPublicInstance | null>(null);
 const navHeight = ref(0);
+const headingHeight = ref(0);
+let headingObserver: ResizeObserver | undefined;
 let navObserver: ResizeObserver | undefined;
 let photoVersion = 0;
 let active = true;
@@ -121,6 +123,13 @@ onMounted(() => {
     navObserver.observe(element);
     measureNavigation();
   }
+  if (heading.value) {
+    headingObserver = new ResizeObserver(() => {
+      headingHeight.value = heading.value?.getBoundingClientRect().height ?? 0;
+    });
+    headingObserver.observe(heading.value);
+    headingHeight.value = heading.value.getBoundingClientRect().height;
+  }
   window.addEventListener('resize', measureNavigation);
   window.addEventListener('resize', syncTitleHeights);
 });
@@ -128,6 +137,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   active = false;
   navObserver?.disconnect();
+  headingObserver?.disconnect();
   window.removeEventListener('resize', measureNavigation);
   window.removeEventListener('resize', syncTitleHeights);
 });
@@ -603,7 +613,13 @@ function applyImport(mode: 'replace' | 'append') {
 
 function ensureEditorFocusVisible(field: HTMLElement) {
   const scrollContainer = field.closest<HTMLElement>('.app-main');
-  const visibleTop = heading.value?.getBoundingClientRect().bottom ?? 0;
+  let visibleTop = heading.value?.getBoundingClientRect().bottom ?? 0;
+  const tableHead = editor.value?.querySelector<HTMLElement>('.programme-table-head');
+  const headRect = tableHead?.getBoundingClientRect();
+
+  if (tableHead && headRect && getComputedStyle(tableHead).position === 'sticky' && headRect.top <= visibleTop + 1 && headRect.bottom > visibleTop) {
+    visibleTop = headRect.bottom;
+  }
   const fieldTop = field.getBoundingClientRect().top;
 
   if (fieldTop < visibleTop) {
@@ -894,7 +910,7 @@ async function save() {
   <div class="editorial-page">
     <div class="editorial-wrap">
       <AnnualConferenceNav ref="annualConferenceNav" :show-page-heading="false" />
-      <section v-if="state" class="programme" :style="{ '--programme-nav-height': `${navHeight}px` }">
+      <section v-if="state" class="programme" :style="{ '--programme-nav-height': `${navHeight}px`, '--programme-heading-height': `${headingHeight}px` }">
         <div ref="heading" class="programme-heading">
           <div>
             <p class="editorial-eyebrow">{{ year }} conference</p>
@@ -938,7 +954,44 @@ async function save() {
           </button>
         </div>
 
-        <p v-if="state.loading && !state.snapshot">Loading programme…</p>
+        <div v-if="state.loading && !state.snapshot" class="programme-skeleton" role="status" aria-busy="true" aria-label="Loading programme">
+          <span class="sr-only">Loading programme…</span>
+          <div class="programme-table" aria-hidden="true">
+            <div class="programme-table-head">
+              <span>Time</span><span>Main Hall</span><span>Room 2</span><span>Room 3</span>
+            </div>
+            <div class="programme-slot">
+              <div class="programme-slot-time"><span class="programme-skeleton-bone programme-skeleton-time" /></div>
+              <div class="programme-slot-col programme-slot-col--two-room">
+                <span class="programme-mobile-room-tag">Main Hall + Room 2</span>
+                <div class="programme-skeleton-cell">
+                  <span class="programme-skeleton-bone programme-skeleton-type" />
+                  <span class="programme-skeleton-bone programme-skeleton-title" />
+                  <span class="programme-skeleton-bone programme-skeleton-detail" />
+                </div>
+              </div>
+              <div class="programme-slot-col">
+                <span class="programme-mobile-room-tag">Room 3</span>
+                <div class="programme-skeleton-cell">
+                  <span class="programme-skeleton-bone programme-skeleton-type" />
+                  <span class="programme-skeleton-bone programme-skeleton-title" />
+                  <span class="programme-skeleton-bone programme-skeleton-detail" />
+                </div>
+              </div>
+            </div>
+            <div class="programme-slot programme-slot--all programme-skeleton-second">
+              <div class="programme-slot-time"><span class="programme-skeleton-bone programme-skeleton-time" /></div>
+              <div class="programme-slot-span">
+                <span class="programme-mobile-room-tag">All rooms</span>
+                <div class="programme-skeleton-cell">
+                  <span class="programme-skeleton-bone programme-skeleton-type" />
+                  <span class="programme-skeleton-bone programme-skeleton-title" />
+                  <span class="programme-skeleton-bone programme-skeleton-detail" />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
         <div v-if="state.error" role="alert" class="programme-error">
           {{ state.error }}
           <button v-if="!state.snapshot" @click="load(year)">Try again</button>
@@ -2497,7 +2550,34 @@ async function save() {
   .programme-heading {
     top: calc(var(--organizer-breadcrumb-height, 0px) + var(--programme-nav-height, 0px));
   }
+
+  .programme-table-head {
+    position: sticky;
+    top: calc(var(--organizer-breadcrumb-height, 0px) + var(--programme-nav-height, 0px) + var(--programme-heading-height, 0px));
+    z-index: 20;
+  }
 }
+
+.programme-skeleton-cell {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: 14px;
+  min-height: 120px;
+}
+
+.programme-skeleton-bone {
+  display: block;
+  height: 12px;
+  max-width: 100%;
+  border-radius: 6px;
+  background: #e5e1d8;
+}
+
+.programme-skeleton-time { width: 110px; }
+.programme-skeleton-type { width: 68px; height: 18px; }
+.programme-skeleton-title { width: 78%; height: 16px; }
+.programme-skeleton-detail { width: 52%; }
 
 /* MOBILE STACKED TABLE (< 768px) */
 @media (max-width: 767px) {
@@ -2519,8 +2599,13 @@ async function save() {
     font-size: 14px;
   }
 
-  .programme-table-head {
+  .programme-table-head,
+  .programme-skeleton-second {
     display: none;
+  }
+
+  .programme-skeleton-cell {
+    min-height: 92px;
   }
 
   .programme-slot {

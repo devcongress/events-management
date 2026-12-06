@@ -1878,7 +1878,7 @@ try {
     }, { role: 'organizer' });
   }
 
-  for (const width of [1440, 1024, 390, 320]) {
+  for (const width of [1440, 1024, 768, 390, 320]) {
     await journey(`programme-sticky-${width}`, async ({ page, responses }) => {
       const rows = Array.from({ length: 13 }, (_, index) => ({
         id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
@@ -1889,10 +1889,33 @@ try {
       responses.set('/api/admin/organizers', { body: { organizers: [] } });
       responses.set('/api/annual-conference/editions', { body: { editions: [edition] } });
       responses.set('/api/annual-conference/2026/work-plan', { body: { ...workspace, permissions: { ...workspace.permissions, can_create_tasks: true } } });
-      responses.set('/api/annual-conference/2026/programme', { body: { rows, revision: 1, updated_at: null, updated_by: null } });
+      const loading = createSaveGate();
+
+      responses.set('/api/annual-conference/2026/programme', async () => {
+        await loading.response;
+
+        return { body: { rows, revision: 1, updated_at: null, updated_by: null } };
+      });
       await page.setViewportSize({ width, height: 900 });
-      await page.goto(`${origin}/organizer-console/annual-conference/2026/programme`);
+      await page.goto(`${origin}/organizer-console/annual-conference/2026/programme`, { waitUntil: 'domcontentloaded' });
+      const skeleton = page.locator('.programme [aria-busy="true"]');
+
+      try {
+        await skeleton.waitFor();
+        assert.equal(await skeleton.getByRole('button').count(), 0);
+        const card = skeleton.locator('.programme-slot-col').filter({ has: page.locator('.programme-skeleton-bone') }).first();
+        const fields = await card.locator('.programme-skeleton-bone').evaluateAll(bones =>
+          bones.map(bone => bone.getBoundingClientRect()).filter(rect => rect.width > 5 && rect.height > 2).length);
+
+        assert.ok(fields >= 2, 'A populated room must preview individual session fields.');
+        assert.ok(await skeleton.locator('.programme-slot-col--two-room').count() > 0);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        await page.screenshot({ path: `${artifacts}/programme-loading-${width}.png`, animations: 'disabled' });
+      } finally {
+        loading.release();
+      }
       await page.getByRole('heading', { name: 'Session 13' }).waitFor();
+      assert.equal(await skeleton.count(), 0);
       if (width < 768) {
         const menu = page.getByRole('dialog', { name: 'More' });
 
@@ -1913,13 +1936,15 @@ try {
           const rect = (selector) => document.querySelector(selector)?.getBoundingClientRect().toJSON();
           const buttons = [...document.querySelectorAll('[aria-label="Outline actions"] button')].map(button => button.getBoundingClientRect().toJSON());
 
-          return { main: rect('.app-main'), appHeader: rect('.app-header'), header: rect('.programme-heading'), title: rect('.programme-heading h1'), nav: rect('.annual-conference-nav-shell'), buttons, scrollWidth: document.documentElement.scrollWidth, viewportWidth: innerWidth };
+          return { main: rect('.app-main'), appHeader: rect('.app-header'), header: rect('.programme-heading'), columns: rect('.programme-table-head'), title: rect('.programme-heading h1'), nav: rect('.annual-conference-nav-shell'), buttons, scrollWidth: document.documentElement.scrollWidth, viewportWidth: innerWidth };
         });
 
         if (width >= 768) assert.ok(geometry.header.top >= geometry.main.top - 1, JSON.stringify(geometry));
         else assert.ok(Math.abs(geometry.header.top) < 2, JSON.stringify(geometry));
         assert.ok(geometry.title.top >= geometry.header.top - 1 && geometry.title.bottom <= geometry.header.bottom + 1, JSON.stringify(geometry));
         if (width >= 768) assert.ok(Math.abs(geometry.header.top - geometry.nav.bottom) < 2, JSON.stringify(geometry));
+        if (width >= 768) assert.ok(Math.abs(geometry.columns.top - geometry.header.bottom) < 2, JSON.stringify(geometry));
+        else assert.equal(geometry.columns.height, 0);
         assert.ok(geometry.header.bottom < Math.min(geometry.main.bottom, 900), JSON.stringify(geometry));
         assert.equal(geometry.scrollWidth <= geometry.viewportWidth, true);
         if (editing) {
@@ -1952,18 +1977,20 @@ try {
       await page.keyboard.press('Tab');
       await page.waitForFunction(() => {
         const focused = document.activeElement.getBoundingClientRect();
-        const header = document.querySelector('.programme-heading').getBoundingClientRect();
+        const heading = document.querySelector('.programme-heading').getBoundingClientRect();
+        const columns = document.querySelector('.programme-table-head').getBoundingClientRect();
 
-        return focused.top >= header.bottom - 1;
+        return focused.top >= Math.max(heading.bottom, columns.bottom) - 1;
       });
       if (width < 768) await page.evaluate(() => window.scrollBy(0, 200));
       else await main.evaluate(element => { element.scrollTop += 200; });
       await page.keyboard.press('Shift+Tab');
       await page.waitForFunction(() => {
         const focused = document.activeElement.getBoundingClientRect();
-        const header = document.querySelector('.programme-heading').getBoundingClientRect();
+        const heading = document.querySelector('.programme-heading').getBoundingClientRect();
+        const columns = document.querySelector('.programme-table-head').getBoundingClientRect();
 
-        return focused.top >= header.bottom - 1;
+        return focused.top >= Math.max(heading.bottom, columns.bottom) - 1;
       });
       await page.locator('fieldset.programme-row').last().scrollIntoViewIfNeeded();
       await page.getByRole('group', { name: 'Outline actions' }).getByRole('button', { name: 'Add row' }).click();

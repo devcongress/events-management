@@ -2,6 +2,8 @@
 
 ## 2026-12-06
 
+- The programme outline shows a responsive schedule skeleton during its initial load. The time and room labels stay visible while scrolling the desktop preview or editor.
+
 - A programme session can span Main Hall and Room 2 while Room 3 runs a separate session at the same time. The editor and saved outline display the shared session once.
 
 - Redesigned `AdminAnnualConferenceProgrammeView.vue` into a unified WYSIWYG multi-room schedule table (`Time`, `Main Hall`, `Room 2`, `Room 3`, plus spanning `All rooms` bands) so organizers preview and edit sessions directly in place, add parallel room sessions from empty cells, disclose speaker/resource details on demand, and paste multi-room schedules from Google Docs or Sheets.
