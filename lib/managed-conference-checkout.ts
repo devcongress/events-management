@@ -16,6 +16,7 @@ export const managedCheckoutSettingsSchema = z.object({
   regular_price_minor: z.number().int().positive().safe(),
   flexible_checkout_max_amount_minor: z.number().int().positive().safe(),
   processing_fee_rate_basis_points: z.number().int().min(1).max(9_999).safe(),
+  accepts_coupon: z.boolean().optional(),
 });
 
 export const MANAGED_PROCESSING_FEE_POLICY = 'buyer_pays_processing' as const;
@@ -44,12 +45,37 @@ export function managedCheckoutMaximumQuantity(unitAmountMinor: number, rateBasi
   return Math.floor(maximumGrossAmountMinor * (10_000 - rateBasisPoints) / (unitAmountMinor * 10_000));
 }
 
-export const managedCheckoutInitializeSchema = devcon26FlexibleCheckoutInitializeSchema.extend({
+const checkoutSecuritySchema = z.object({
   expected_mode: managedPaymentModeSchema,
   settings_version: z.number().int().positive().safe(),
   turnstile_token: z.string().trim().min(1).max(2048),
   turnstile_action: z.literal('devcon26_checkout'),
+});
+
+const couponCodeSchema = z.string().trim().min(1).max(100).transform((value) => value.toUpperCase());
+const attendeeSchema = z.object({
+  name: z.string().trim().min(1).max(120).regex(/^[^\u0000-\u001f\u007f]+$/),
+  email: z.string().trim().toLowerCase().email().max(254),
 }).strict();
+
+export const managedCouponQuoteSchema = z.object({
+  coupon_code: couponCodeSchema,
+  expected_mode: z.literal('live'),
+  settings_version: z.number().int().positive().safe(),
+}).strict();
+
+export const managedCheckoutInitializeSchema = z.union([
+  devcon26FlexibleCheckoutInitializeSchema.extend(checkoutSecuritySchema.shape).strict(),
+  checkoutSecuritySchema.extend({
+    expected_mode: z.literal('live'),
+    coupon_code: couponCodeSchema,
+    checkout_request_key: z.string().uuid(),
+    purchaser_name: attendeeSchema.shape.name,
+    purchaser_email: attendeeSchema.shape.email,
+    attendees: z.array(attendeeSchema).min(1).max(100),
+    payment_provider: z.literal('paystack').optional(),
+  }).strict(),
+]);
 
 export const managedCheckoutVerifySchema = z.object({
   reference: z.string().regex(/^devcon26-managed-(?:test|live)-[a-f0-9]{32}$/),
@@ -86,5 +112,5 @@ export function managedPaymentReference(orderId: string, mode: ManagedPaymentMod
 
 export function isManagedCheckoutRequest(path: string, method: string): boolean {
   return (method === 'GET' && path === MANAGED_CHECKOUT_PATH)
-    || (method === 'POST' && [`${MANAGED_CHECKOUT_PATH}/initialize`, `${MANAGED_CHECKOUT_PATH}/verify`, MANAGED_PAYMENT_WEBHOOK_PATH].includes(path));
+    || (method === 'POST' && [`${MANAGED_CHECKOUT_PATH}/coupon/quote`, `${MANAGED_CHECKOUT_PATH}/initialize`, `${MANAGED_CHECKOUT_PATH}/verify`, MANAGED_PAYMENT_WEBHOOK_PATH].includes(path));
 }

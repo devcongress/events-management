@@ -2,6 +2,8 @@
 
 ## 2026-12-06
 
+- Owners can issue batches of single-use referral codes, track buyers and named attendees, and distinguish discounted payments from fully covered admissions. Each code fixes the ticket quantity for one website checkout.
+
 - Organizers can remove a whole programme time slot and all its sessions in one action. The confirmation shows the time and session count, and Save outline applies the draft change.
 
 - Organizers can drag time slots into a new programme order with a mouse or touch. Parallel sessions move together, and the up and down buttons remain available.

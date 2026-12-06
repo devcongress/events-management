@@ -134,6 +134,7 @@ describe('managed checkout credential and browser contracts', () => {
     ]) expect(managedCheckoutInitializeSchema.safeParse({ ...input, ...changes }).success).toBe(false);
     expect(isManagedCheckoutRequest(MANAGED_CHECKOUT_PATH, 'GET')).toBe(true);
     expect(isManagedCheckoutRequest(`${MANAGED_CHECKOUT_PATH}/initialize`, 'POST')).toBe(true);
+    expect(isManagedCheckoutRequest(`${MANAGED_CHECKOUT_PATH}/coupon/quote`, 'POST')).toBe(true);
     expect(isManagedCheckoutRequest(`${MANAGED_CHECKOUT_PATH}/verify`, 'POST')).toBe(true);
     expect(isManagedCheckoutRequest(MANAGED_PAYMENT_WEBHOOK_PATH, 'POST')).toBe(true);
     expect(isManagedCheckoutRequest(`${MANAGED_CHECKOUT_PATH}/initialize`, 'GET')).toBe(false);

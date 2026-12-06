@@ -6,7 +6,9 @@ import { MigrationGateError } from './errors';
 
 // Fixed catalog-only SQL. Never interpolate contract data or execute migration SQL.
 export const CATALOG_SQL = `
+-- Pin deparsing so role-specific search paths cannot change qualified defaults.
 BEGIN READ ONLY;
+SET LOCAL search_path = pg_catalog, public;
 SET LOCAL statement_timeout = '15s';
 SET LOCAL idle_in_transaction_session_timeout = '20s';
 SELECT json_build_object(

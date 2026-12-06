@@ -9,6 +9,7 @@ import AnnualConferenceComplimentaryTickets from '@/src/components/AnnualConfere
 import TicketPurchaseLinkPanel from '@/src/components/TicketPurchaseLinkPanel.vue';
 import WorkspaceSectionNav from '@/src/components/WorkspaceSectionNav.vue';
 import Devcon26TestCoupons from '@/src/components/Devcon26TestCoupons.vue';
+import AnnualConferenceReferralCoupons from '@/src/components/AnnualConferenceReferralCoupons.vue';
 import BoneyardPageSkeleton from '@/src/components/ui/BoneyardPageSkeleton.vue';
 import { formatTicketMoney, parseGhsAmountToMinor, tierSavings, validateAnnualConferenceCapacity, validateAnnualConferenceTicketPrices } from '@/lib/annual-conference-ticketing';
 import {
@@ -926,6 +927,7 @@ onUnmounted(() => {
         </section>
 
         <div v-if="year === '2026' && testingVisited && capabilities.includes('ticketing.coupons.view')" v-show="activeSection === 'testing'" class="min-w-0">
+          <AnnualConferenceReferralCoupons v-if="session.data.value?.user?.role === 'owner'" class="mb-6" :active="activeSection === 'testing'" />
           <Devcon26TestCoupons :year="year" :active="activeSection === 'testing'" :can-manage="capabilities.includes('ticketing.coupons.manage')" />
         </div>
 

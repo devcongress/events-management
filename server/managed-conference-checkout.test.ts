@@ -120,6 +120,77 @@ beforeEach(() => {
 });
 
 describe('EMS-managed public checkout', () => {
+  const couponInput = {
+    checkout_request_key: input.checkout_request_key, purchaser_name: 'Tester', purchaser_email: 'tester@example.test',
+    expected_mode: 'live', settings_version: 7, coupon_code: 'abc123',
+    attendees: [{ name: 'First', email: 'first@example.test' }, { name: 'Second', email: 'second@example.test' }],
+    turnstile_token: 'challenge-token', turnstile_action: 'devcon26_checkout',
+  };
+  const couponQuote = { quantity: 2, discount_percent: 50, base_amount_minor: 30000, discount_amount_minor: 15000,
+    ticket_amount_minor: 15000, processing_fee_minor: 299, amount_minor: 15299, currency: 'GHS' };
+
+  it('advertises coupon support only for live checkout on upgraded databases', async () => {
+    mocks.settings.mockResolvedValue({ ...catalogSettings, payment_mode: 'live' });
+    expect(await (await request(path)).json()).toMatchObject({ accepts_coupon: false });
+    mocks.settings.mockResolvedValue({ ...catalogSettings, payment_mode: 'live', accepts_coupon: true });
+    expect(await (await request(path)).json()).toMatchObject({ accepts_coupon: true });
+    mocks.settings.mockResolvedValue({ ...catalogSettings, accepts_coupon: true });
+    expect(await (await request(path)).json()).toMatchObject({ accepts_coupon: false });
+  });
+
+  it('quotes only a validated live coupon snapshot without exposing internal fields', async () => {
+    mocks.settings.mockResolvedValue({ ...catalogSettings, payment_mode: 'live', accepts_coupon: true });
+    mocks.rpc.mockResolvedValue({ ...couponQuote, private_field: 'hidden' });
+    const response = await request(`${path}/coupon/quote`, { coupon_code: ' abc123 ', expected_mode: 'live', settings_version: 7 });
+
+    expect(await response.json()).toEqual(couponQuote);
+    expect(mocks.rpc).toHaveBeenCalledWith(expect.anything(), 'get_conference_referral_coupon_quote', {
+      p_edition_id: editionId, p_code: 'ABC123', p_settings_version: 7,
+    });
+    mocks.rpc.mockResolvedValue({ ...couponQuote, amount_minor: 1 });
+    expect((await request(`${path}/coupon/quote`, { coupon_code: 'abc123', expected_mode: 'live', settings_version: 7 })).status).toBe(503);
+    expect((await request(`${path}/coupon/quote`, { coupon_code: 'abc123', expected_mode: 'test', settings_version: 7 })).status).toBe(400);
+  });
+
+  it.each([false, true])('validates and initializes coupon checkout (free: %s)', async (free) => {
+    mocks.settings.mockResolvedValue({ ...catalogSettings, payment_mode: 'live', accepts_coupon: true });
+    const original = mocks.rpc.getMockImplementation()!;
+    const net = free ? 0 : 15000;
+    const gross = free ? 0 : 15299;
+
+    mocks.rpc.mockImplementation(async (...args) => {
+      if (args[1] === 'create_conference_referral_checkout') return {
+        state: free ? 'issued_free' : 'pending', quantity: 2, discount_percent: free ? 100 : 50,
+        base_amount_minor: 30000, discount_amount_minor: free ? 30000 : 15000, net_amount_minor: net,
+        processing_fee_minor: gross - net, gross_amount_minor: gross, currency: 'GHS',
+        ...(!free ? { order: { id: orderId, payment_mode: 'live', amount_minor: net, quoted_processing_fee_minor: gross - net, quoted_gross_amount_minor: gross, currency: 'GHS' } } : {}),
+      };
+
+      return original(...args);
+    });
+    const response = await initialize(couponInput);
+
+    expect(response.status).toBe(200);
+    expect(mocks.assess).toHaveBeenCalledWith(expect.anything(), 'first@example.test');
+    expect(mocks.rpc).toHaveBeenCalledWith(expect.anything(), 'create_conference_referral_checkout', expect.objectContaining({ p_attendees: couponInput.attendees }));
+    if (free) {
+      expect(await response.json()).toEqual({ outcome: 'issued', mode: 'live', quantity: 2, currency: 'GHS', ticket_amount_minor: 0, processing_fee_minor: 0, amount_minor: 0 });
+      expect(mocks.initialize).not.toHaveBeenCalled();
+      expect(mocks.dispatch).toHaveBeenCalledOnce();
+    } else {
+      expect(await response.json()).toMatchObject({ quantity: 2, ticket_amount_minor: net, amount_minor: gross });
+      expect(mocks.initialize).toHaveBeenCalledWith(expect.objectContaining({ amountMinor: gross }));
+    }
+  });
+
+  it('rejects a tampered stored coupon amount before contacting Paystack', async () => {
+    mocks.settings.mockResolvedValue({ ...catalogSettings, payment_mode: 'live', accepts_coupon: true });
+    mocks.rpc.mockResolvedValue({ state: 'pending', quantity: 2, discount_percent: 50, base_amount_minor: 30000,
+      discount_amount_minor: 1, net_amount_minor: 29999, processing_fee_minor: 597, gross_amount_minor: 30596, currency: 'GHS' });
+    expect((await initialize(couponInput)).status).toBe(503);
+    expect(mocks.initialize).not.toHaveBeenCalled();
+  });
+
   it('uses the server-selected catalog mode and never publishes approved addresses', async () => {
     const response = await request(path);
     const catalog = await response.json();
@@ -261,6 +332,20 @@ describe('EMS-managed public checkout', () => {
     expect(await response.json()).toMatchObject({ mode: 'test', status: 'verified', quantity: 2 });
     expect(mocks.confirm).toHaveBeenCalledWith(expect.anything(), storedOrder, reference);
     expect(mocks.settings).not.toHaveBeenCalled();
+  });
+
+  it('does not create a buyer badge grant when named referral seats have no self allocation', async () => {
+    mocks.order.mockResolvedValue({ ...storedOrder, payment_mode: 'live' });
+    const verifier = 'a'.repeat(43);
+    const reference = managedPaymentReference(orderId, 'live');
+    const grant = createDevcon26FlexibleCheckoutGrant({ orderId, verifier, origin, secretKey: 'sk_live_fixture' });
+    const response = await request(`${path}/verify`, { reference, checkout_grant: grant, checkout_verifier: verifier });
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body).toMatchObject({ status: 'verified', card_quantity: 0 });
+    expect(body.buyer_grant).toBeUndefined();
+    expect(mocks.card).not.toHaveBeenCalled();
   });
 
   it('rejects an invalid grant without confirming a transaction', async () => {

@@ -6598,6 +6598,20 @@ try {
         summary: { queued: 0, sending: 0, accepted: 0, delivered: 0, failed: 0 },
       } });
     }
+    const referralPath = "/api/annual-conference/2026/ticketing/referral-coupons";
+    const referralId = "aaaaaaaa-9999-4000-8000-000000000001";
+    const referralCreated = "2026-12-06T10:00:00Z";
+
+    responses.set(referralPath, { body: { total: 1, batches: [{
+      id: referralId, referrer: "Example partner", discount_percent: 40, seats_per_code: 1, code_count: 20,
+      redeemed_codes: 1, tickets_issued: 1, revenue_minor: 9000, expires_at: null, created_at: referralCreated,
+    }] } });
+    responses.set(referralPath + "/" + referralId + "/redemptions", { body: { total: 1, redemptions: [{
+      id: referralId, buyer_name: "Order contact", buyer_email: "buyer@example.test", code_hint: "ABCDEF",
+      state: "paid", ticket_amount_minor: 9000, attendees: [{ name: "Named attendee", email: "attendee@example.test" }],
+      created_at: referralCreated,
+    }] } });
+
     responses.set("/api/annual-conference/2026/ticketing/test-coupons", { body: {
       coupons: [{
         id: "coupon-1", code: "TEST-ABCD-EFGH", discount_type: "fixed_minor", discount_value: 500,
@@ -6731,6 +6745,10 @@ try {
     assert.equal(await page.evaluate(() => document.body.style.overflow), "");
     assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest('[aria-labelledby="ticket-orders-title"]'))), false, "Back never focuses the hidden order panel");
     await nav.getByRole("link", { name: "Coupons", exact: true }).click();
+    await page.getByRole("heading", { name: "Example partner", exact: true }).waitFor();
+    await page.getByRole("button", { name: "View activity", exact: true }).click();
+    await page.getByText("Named attendee · attendee@example.test", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Close activity", exact: true }).click();
     await page.getByRole("cell", { name: "TEST-ABCD-EFGH", exact: true }).waitFor();
     await page.getByRole("button", { name: "Create test coupon", exact: true }).click();
     await page.locator("#test-coupon-discount").fill("12.50");

@@ -1679,3 +1679,9 @@ A service-role-only card record holds the Slack message reference and sync state
 Organizers can lose a connection or reach the end of a session while entering a schedule. The browser keeps incomplete rows and unparsed meetup text under the authenticated user ID and the event or conference edition. EMS restores the draft after it verifies the same account and its access. A local write never changes the public outline.
 
 Explicit saves use the conference programme revision or the meetup event's update timestamp to detect intervening changes. When a save acknowledgement is lost, the editor can check the stored outline against a fresh server response before clearing the draft. This preserves local edits through a network failure and avoids automatically submitting them on reconnect.
+
+## ADR-133 — Record referral redemption separately from payment
+
+**Date** 2026-12-06
+
+A batch assigns each code a referrer, percentage and exact seat count. EMS snapshots the buyer, named attendees and price during checkout. The code and edition inventory are reserved together. A verified positive payment issues the seats. A fully discounted checkout uses the complimentary issuer and its real admission and email records. Keeping redemption history separate lets owners attribute each checkout while preserving payment evidence and existing ticket inventory rules.

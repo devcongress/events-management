@@ -104,7 +104,14 @@ for (const probe of contract.verified.flatMap((entry) => entry.checks)
     'public.${probe.name}(${probe.argumentTypes})'::regprocedure`);
   const hash = createHash('sha256').update(body.replace(/\r\n/g, '\n').trim()).digest('hex');
 
-  assert.equal(hash, probe.bodySha256, `${probe.name} final-state migration contract`);
+  // This fixture stops before the referral migration supersedes these functions.
+  const superseded = new Set(['get_managed_conference_checkout_settings', 'confirm_annual_conference_flexible_ticket_payment']);
+  const migrationSql = readFileSync(new URL('../supabase/migrations/20261030110000_managed_buyer_processing_fee.sql', import.meta.url), 'utf8');
+  const expression = new RegExp(`create(?: or replace)? function public\\.${probe.name}\\([\\s\\S]*?\\)\\s*returns\\b[\\s\\S]*?\\bas\\s*(\\$\\w*\\$)([\\s\\S]*?)\\1\\s*;`, 'i');
+  const historicalBody = superseded.has(probe.name) ? migrationSql.match(expression)?.[2] : null;
+  const expected = historicalBody ? createHash('sha256').update(historicalBody.replace(/\r\n/g, '\n').trim()).digest('hex') : probe.bodySha256;
+
+  assert.equal(hash, expected, `${probe.name} fixture migration contract`);
 }
 
 console.log('Managed buyer-paid fee: migrated legacy records, versioned quotes, immutable order, exact test charge/replay, and full expired live refund passed.');

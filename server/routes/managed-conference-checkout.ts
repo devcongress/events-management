@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import type { Context, Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { z } from 'zod';
-import { MANAGED_CHECKOUT_PATH as path, MANAGED_PAYMENT_WEBHOOK_PATH, MANAGED_PROCESSING_FEE_POLICY, MANAGED_PROCESSING_FEE_ROUNDING, managedCheckoutInitializeSchema, managedCheckoutMaximumQuantity, managedCheckoutOrigin, managedCheckoutProcessingFeeQuote, managedCheckoutVerifySchema, managedPaymentReference, managedPaymentSecret } from '@/lib/managed-conference-checkout';
+import { MANAGED_CHECKOUT_PATH as path, MANAGED_PAYMENT_WEBHOOK_PATH, MANAGED_PROCESSING_FEE_POLICY, MANAGED_PROCESSING_FEE_ROUNDING, managedCheckoutInitializeSchema, managedCouponQuoteSchema, managedCheckoutMaximumQuantity, managedCheckoutOrigin, managedCheckoutProcessingFeeQuote, managedCheckoutVerifySchema, managedPaymentReference, managedPaymentSecret } from '@/lib/managed-conference-checkout';
 import { createPaystackHostedCheckout, isPaystackCheckoutUrl, verifyPaystackWebhookSignature } from '@/lib/annual-conference-ticket-payments';
 import { managedCheckoutOutcome } from '@/server/managed-checkout-outcome';
 import { devcon26CartAllocationsForStorage, devcon26AvailablePaymentProviders, PAYSTACK_MAX_TRANSACTION_MINOR } from '@/lib/devcon26-ticket-cart';
@@ -35,9 +35,19 @@ function managedWebhookReference(body: string): string | null {
 }
 
 const holdSchema = z.object({
-  id: z.string().uuid(), payment_mode: z.enum(['test', 'live']), amount_minor: z.number().int().positive().safe(),
-  quoted_processing_fee_minor: z.number().int().nonnegative().safe(), quoted_gross_amount_minor: z.number().int().positive().safe(),
+  id: z.string().uuid(), payment_mode: z.enum(['test', 'live']), amount_minor: z.number().int().nonnegative().safe(),
+  quoted_processing_fee_minor: z.number().int().nonnegative().safe(), quoted_gross_amount_minor: z.number().int().nonnegative().safe(),
   currency: z.literal('GHS'), expires_at: z.string().optional(),
+});
+const couponQuoteResultSchema = z.object({
+  discount_percent: z.number().int().min(1).max(100),
+  quantity: z.number().int().min(1).max(100),
+  base_amount_minor: z.number().int().positive().safe(),
+  discount_amount_minor: z.number().int().nonnegative().safe(),
+  ticket_amount_minor: z.number().int().nonnegative().safe(),
+  processing_fee_minor: z.number().int().nonnegative().safe(),
+  amount_minor: z.number().int().nonnegative().safe(),
+  currency: z.literal('GHS'),
 });
 const initializationSchema = z.object({ authorization_url: z.string().nullable(), initialization_claim: z.string().uuid().nullable() });
 
@@ -51,6 +61,7 @@ export function managedCheckoutFailure(c: Context, error: unknown) {
   if (message.includes('recipient_not_allowed') || message.includes('tester_not_allowed')) return c.json({ error: 'One or more addresses are not approved for testing.' }, 409);
   if (message.includes('not_payable')) return c.json({ error: 'This checkout cannot accept another payment. Check your ticket email or contact the organizer before starting again.' }, 409);
   if (message.includes('request_conflict')) return c.json({ error: 'This checkout has expired or was already used. Check your email before starting again.' }, 409);
+  if (message.includes('coupon_')) return c.json({ error: 'This coupon is unavailable.' }, 409);
 
   return c.json({ error: 'Checkout is temporarily unavailable. No new payment was confirmed.' }, 503);
 }
@@ -91,7 +102,7 @@ export function registerManagedConferenceCheckout(app: Hono<AppBindings>): void 
 
       return c.json({
         mode: settings.payment_mode, settings_version: settings.settings_version,
-        accepts_coupon: false, currency: 'GHS', payment_providers: devcon26AvailablePaymentProviders(),
+        accepts_coupon: settings.payment_mode === 'live' && settings.accepts_coupon === true, currency: 'GHS', payment_providers: devcon26AvailablePaymentProviders(),
         flexible_checkout: {
           mode: settings.payment_mode, unit_amount_minor: 15000,
           fee_rate_basis_points: settings.processing_fee_rate_basis_points,
@@ -103,6 +114,38 @@ export function registerManagedConferenceCheckout(app: Hono<AppBindings>): void 
       });
     } catch {
       return c.json({ mode: 'unavailable' });
+    }
+  });
+
+  app.post(`${path}/coupon/quote`, async (c) => {
+    const input = managedCouponQuoteSchema.safeParse(await c.req.json().catch(() => null));
+
+    if (!input.success) return c.json({ error: 'Review your coupon details.' }, 400);
+    const limited = await enforcePublicRateLimit(c, { action: 'managed-coupon-quote', clientKey: publicClientKey(c), maxAttempts: 30, windowSeconds: 300 }, 'Please wait before checking another coupon.');
+
+    if (limited) return limited;
+    try {
+      const settings = await managedCheckoutSettings(c);
+
+      if (!settings || settings.payment_mode !== input.data.expected_mode || settings.settings_version !== input.data.settings_version) throw new Error('checkout_settings_changed');
+      if (!settings.accepts_coupon || !managedCheckoutReadiness(c, 'live').ready) throw new Error('checkout_not_ready');
+      const quote = couponQuoteResultSchema.parse(await managedCheckoutRpc(c, 'get_conference_referral_coupon_quote', {
+        p_edition_id: settings.edition_id, p_code: input.data.coupon_code,
+        p_settings_version: input.data.settings_version,
+      }));
+      const base = quote.quantity * settings.regular_price_minor;
+      const fee = quote.ticket_amount_minor === 0 ? { processing_fee_minor: 0, amount_minor: 0 }
+        : managedCheckoutProcessingFeeQuote(quote.ticket_amount_minor, settings.processing_fee_rate_basis_points);
+
+      if (!Number.isSafeInteger(base) || quote.base_amount_minor !== base
+        || quote.discount_amount_minor !== Math.floor(base * quote.discount_percent / 100)
+        || quote.ticket_amount_minor !== base - quote.discount_amount_minor
+        || quote.processing_fee_minor !== fee.processing_fee_minor
+        || quote.amount_minor !== fee.amount_minor || quote.amount_minor > PAYSTACK_MAX_TRANSACTION_MINOR) throw new Error('checkout_amount_invalid');
+
+      return c.json(quote);
+    } catch (error) {
+      return managedCheckoutFailure(c, error);
     }
   });
 
@@ -127,8 +170,11 @@ export function registerManagedConferenceCheckout(app: Hono<AppBindings>): void 
       const buyerLimit = await enforcePublicRateLimit(c, { action: 'managed-checkout-buyer', clientKey: input.data.purchaser_email, maxAttempts: 10, windowSeconds: 300 }, 'Please wait before starting another checkout.');
 
       if (buyerLimit) return buyerLimit;
-      const allocations = devcon26CartAllocationsForStorage(input.data.cart, { name: input.data.purchaser_name, email: input.data.purchaser_email });
-      const recipients = new Set([input.data.purchaser_email, ...allocations.flatMap((allocation) => allocation.recipient_email ? [allocation.recipient_email] : [])]);
+      const couponInput = 'coupon_code' in input.data ? input.data : null;
+
+      if (couponInput && !settings.accepts_coupon) throw new Error('checkout_not_ready');
+      const allocations = 'cart' in input.data ? devcon26CartAllocationsForStorage(input.data.cart, { name: input.data.purchaser_name, email: input.data.purchaser_email }) : [];
+      const recipients = new Set([input.data.purchaser_email, ...allocations.flatMap((allocation) => allocation.recipient_email ? [allocation.recipient_email] : []), ...(couponInput?.attendees.map((attendee) => attendee.email) ?? [])]);
 
       if (settings.payment_mode === 'test') {
         const testing = await registrationTesting(c, settings.edition_id);
@@ -154,14 +200,57 @@ export function registerManagedConferenceCheckout(app: Hono<AppBindings>): void 
         if (recipientLimit) return recipientLimit;
       }
 
-      const order = holdSchema.parse(await managedCheckoutRpc(c, 'create_managed_conference_checkout_hold', {
-        p_edition_id: settings.edition_id, p_purchaser_name: input.data.purchaser_name,
-        p_purchaser_email: input.data.purchaser_email, p_quantity: input.data.cart.quantity,
-        p_allocations: allocations, p_checkout_request_key: input.data.checkout_request_key,
-        p_expected_mode: input.data.expected_mode, p_settings_version: input.data.settings_version, p_origin: origin,
-      }));
+      let quantity: number;
+      let order: z.infer<typeof holdSchema>;
+      let ticketAmount: number;
 
-      const quote = managedCheckoutProcessingFeeQuote(input.data.cart.quantity * 15000, settings.processing_fee_rate_basis_points);
+      if (couponInput) {
+        const result = z.object({
+          state: z.enum(['issued_free', 'pending']), quantity: z.number().int().positive().max(100),
+          discount_percent: z.number().int().min(1).max(100), base_amount_minor: z.number().int().positive().safe(),
+          discount_amount_minor: z.number().int().nonnegative().safe(), net_amount_minor: z.number().int().nonnegative().safe(),
+          processing_fee_minor: z.number().int().nonnegative().safe(), gross_amount_minor: z.number().int().nonnegative().safe(),
+          currency: z.literal('GHS'), order: holdSchema.optional(),
+        }).parse(await managedCheckoutRpc(c, 'create_conference_referral_checkout', {
+          p_edition_id: settings.edition_id, p_code: couponInput.coupon_code,
+          p_purchaser_name: couponInput.purchaser_name, p_purchaser_email: couponInput.purchaser_email,
+          p_attendees: couponInput.attendees, p_checkout_request_key: couponInput.checkout_request_key,
+          p_expected_mode: couponInput.expected_mode, p_settings_version: couponInput.settings_version, p_origin: origin,
+        }));
+
+        quantity = result.quantity;
+        ticketAmount = result.net_amount_minor;
+        const fee = ticketAmount === 0 ? { processing_fee_minor: 0, amount_minor: 0 }
+          : managedCheckoutProcessingFeeQuote(ticketAmount, settings.processing_fee_rate_basis_points);
+
+        if (quantity !== couponInput.attendees.length || result.base_amount_minor !== quantity * settings.regular_price_minor
+          || result.discount_amount_minor !== Math.floor(result.base_amount_minor * result.discount_percent / 100)
+          || ticketAmount !== result.base_amount_minor - result.discount_amount_minor
+          || result.processing_fee_minor !== fee.processing_fee_minor || result.gross_amount_minor !== fee.amount_minor
+          || result.gross_amount_minor > PAYSTACK_MAX_TRANSACTION_MINOR) throw new Error('checkout_amount_invalid');
+        if (result.state === 'issued_free') {
+          if (ticketAmount !== 0) throw new Error('checkout_amount_invalid');
+          await dispatchManagedConferenceEmails(c);
+
+          return c.json({ outcome: 'issued', mode: 'live', quantity, currency: 'GHS', ticket_amount_minor: 0, processing_fee_minor: 0, amount_minor: 0 });
+        }
+        if (!result.order || ticketAmount === 0 || result.order.amount_minor !== ticketAmount
+          || result.order.quoted_processing_fee_minor !== result.processing_fee_minor
+          || result.order.quoted_gross_amount_minor !== result.gross_amount_minor) throw new Error('checkout_amount_invalid');
+        order = result.order;
+      } else {
+        if (!('cart' in input.data)) throw new Error('checkout_invalid');
+        quantity = input.data.cart.quantity;
+        ticketAmount = quantity * 15000;
+        order = holdSchema.parse(await managedCheckoutRpc(c, 'create_managed_conference_checkout_hold', {
+          p_edition_id: settings.edition_id, p_purchaser_name: input.data.purchaser_name,
+          p_purchaser_email: input.data.purchaser_email, p_quantity: quantity,
+          p_allocations: allocations, p_checkout_request_key: input.data.checkout_request_key,
+          p_expected_mode: input.data.expected_mode, p_settings_version: input.data.settings_version, p_origin: origin,
+        }));
+      }
+
+      const quote = managedCheckoutProcessingFeeQuote(ticketAmount, settings.processing_fee_rate_basis_points);
 
       if (order.payment_mode !== settings.payment_mode || order.amount_minor !== quote.ticket_amount_minor
         || order.quoted_processing_fee_minor !== quote.processing_fee_minor || order.quoted_gross_amount_minor !== quote.amount_minor
@@ -199,7 +288,7 @@ export function registerManagedConferenceCheckout(app: Hono<AppBindings>): void 
 
       return c.json({ mode: order.payment_mode, reference, expires_at: order.expires_at, authorization_url: authorizationUrl,
         checkout_grant: createDevcon26FlexibleCheckoutGrant({ orderId: order.id, verifier, origin, secretKey }),
-        checkout_verifier: verifier, quantity: input.data.cart.quantity, ticket_amount_minor: order.amount_minor,
+        checkout_verifier: verifier, quantity, ticket_amount_minor: order.amount_minor,
         processing_fee_minor: order.quoted_processing_fee_minor, amount_minor: order.quoted_gross_amount_minor, currency: order.currency });
     } catch (error) {
       return managedCheckoutFailure(c, error);
