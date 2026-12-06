@@ -2,6 +2,8 @@
 
 ## 2026-12-06
 
+- Organizers can drag time slots into a new programme order with a mouse or touch. Parallel sessions move together, and the up and down buttons remain available.
+
 - The programme outline shows a responsive schedule skeleton during its initial load. The time and room labels stay visible while scrolling the desktop preview or editor.
 
 - A programme session can span Main Hall and Room 2 while Room 3 runs a separate session at the same time. The editor and saved outline display the shared session once.

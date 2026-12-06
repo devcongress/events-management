@@ -14,7 +14,7 @@ import { fetchAdminSession, queryKeys } from '@/src/lib/api';
 import { pendingDraftMatches, pendingMatches, pendingServerMatches, readOutlineDraft, removeOutlineDraft, writeOutlineDraft } from '@/src/lib/outline-draft';
 import { notify } from '@/src/lib/notify';
 import { suggestProgrammeSummary } from '@/src/lib/programme-summary';
-import { TRACK_ROOMS, buildProgrammeTableSlots, parseProgrammeTable, roomConflictsWithSlot, roomLabel, rowRoom, type ProgrammeTableSlot, type TrackRoom } from '@/src/lib/programme-schedule';
+import { TRACK_ROOMS, buildProgrammeTableSlots, parseProgrammeTable, programmeRoomTracks, reorderProgrammeSlots, roomConflictsWithSlot, roomLabel, rowRoom, type ProgrammeTableSlot, type TrackRoom } from '@/src/lib/programme-schedule';
 import { programmeRoomLabels, programmeRooms, programmeSaveSchema, programmeTypes, type ProgrammeRoom, type ProgrammeRow, type ProgrammeSnapshot } from '@/lib/annual-conference-programme';
 
 const options = [
@@ -71,6 +71,7 @@ watch(() => session.data.value, (value) => {
 const rowSchema = z.object({
   id: z.string(),
   time: z.string(),
+  slotId: z.string().uuid().optional(),
   room: z.enum(programmeRooms).optional(),
   speaker: z.string().optional(),
   title: z.string(),
@@ -483,6 +484,7 @@ async function add(focus = true, initial?: Partial<ProgrammeRow>, insertAfterId?
   const nextRow: ProgrammeRow = {
     id,
     time: initial?.time ?? '',
+    ...(initial?.slotId ? { slotId: initial.slotId } : {}),
     room: initial?.room ?? 'main_hall',
     ...(initial?.speaker ? { speaker: initial.speaker } : {}),
     title: initial?.title ?? '',
@@ -509,8 +511,10 @@ async function add(focus = true, initial?: Partial<ProgrammeRow>, insertAfterId?
 
 function addSessionInCell(slot: ProgrammeTableSlot, room: TrackRoom) {
   const anchor = slot.rows.at(-1)?.id;
+  const slotId = slot.rows[0].slotId ?? crypto.randomUUID();
 
-  void add(true, { time: slot.time, room, type: 'talk' }, anchor);
+  for (const row of slot.rows) row.slotId = slotId;
+  void add(true, { time: slot.time, room, type: 'talk', slotId }, anchor);
 }
 
 function addAllRoomsBreak() {
@@ -542,7 +546,19 @@ async function addBreakoutSlot() {
 }
 
 function updateSlotTime(slot: ProgrammeTableSlot, nextTime: string) {
-  for (const row of slot.rows) row.time = nextTime;
+  const time = nextTime.trim();
+  const tracks = slot.rows.flatMap((row) => programmeRoomTracks(rowRoom(row)));
+  const target = time && time.toUpperCase() !== 'TBD' && !slot.isAllRooms
+    ? editSlots.value.find((other) => other.key !== slot.key && !other.isAllRooms && other.time.trim() === time &&
+      other.rows.every((row) => programmeRoomTracks(rowRoom(row)).every((track) => !tracks.includes(track))))
+    : undefined;
+  const slotId = target?.rows[0].slotId ?? crypto.randomUUID();
+
+  if (target) for (const row of target.rows) row.slotId = slotId;
+  for (const row of slot.rows) {
+    row.time = nextTime;
+    row.slotId = slotId;
+  }
 }
 
 function toggleAllRooms(slot: ProgrammeTableSlot) {
@@ -561,18 +577,147 @@ function toggleTwoRoomSpan(slot: ProgrammeTableSlot) {
   void nextTick(syncTitleHeights);
 }
 
-function moveSlot(slotIndex: number, offset: number) {
-  const current = state.value;
-  const slots = editSlots.value;
-  const targetIndex = slotIndex + offset;
+type SlotDrag = {
+  pointerId: number;
+  sourceKey: string;
+  handle: HTMLElement;
+  startX: number;
+  startY: number;
+  x: number;
+  y: number;
+  active: boolean;
+  targetKey: string | null;
+  after: boolean;
+};
 
-  if (!current || targetIndex < 0 || targetIndex >= slots.length) return;
-  const reordered = [...slots];
-  const [moved] = reordered.splice(slotIndex, 1);
+const slotDrag = ref<SlotDrag | null>(null);
+let dragFrame = 0;
 
-  reordered.splice(targetIndex, 0, moved);
-  current.draft = reordered.flatMap((slot) => slot.rows);
+function cancelSlotDrag() {
+  const drag = slotDrag.value;
+
+  slotDrag.value = null;
+  cancelAnimationFrame(dragFrame);
+  if (drag?.handle.hasPointerCapture(drag.pointerId)) drag.handle.releasePointerCapture(drag.pointerId);
 }
+
+function moveSlotTo(from: number, to: number) {
+  const current = state.value;
+
+  if (!current || from === to) return;
+  const rows = reorderProgrammeSlots(editSlots.value, from, to);
+
+  if (!rows) return;
+  current.draft = rows;
+}
+
+function moveSlot(slotIndex: number, offset: number) {
+  moveSlotTo(slotIndex, slotIndex + offset);
+}
+
+function updateDragTarget() {
+  const drag = slotDrag.value;
+  const table = editor.value?.querySelector<HTMLElement>('.programme-table--editing');
+
+  if (!drag || !table || !drag.active) return;
+  const hit = document.elementFromPoint(drag.x, drag.y)?.closest<HTMLElement>('[data-slot-key]');
+  const validHit = hit && table.contains(hit) ? hit : null;
+
+  drag.targetKey = validHit?.dataset.slotKey ?? null;
+  if (validHit) {
+    const rect = validHit.getBoundingClientRect();
+
+    drag.after = drag.y >= rect.top + rect.height / 2;
+  }
+}
+
+function dragScroll() {
+  const drag = slotDrag.value;
+
+  if (!drag?.active) return;
+  const main = editor.value?.closest<HTMLElement>('.app-main');
+  const useMain = main && getComputedStyle(main).overflowY !== 'visible' && main.scrollHeight > main.clientHeight;
+  const rect = useMain ? main.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+  const headingBottom = heading.value?.getBoundingClientRect().bottom ?? rect.top;
+  const tableHead = editor.value?.querySelector<HTMLElement>('.programme-table-head');
+  const tableHeadRect = tableHead?.getBoundingClientRect();
+  const pinnedHeadBottom = tableHead && tableHeadRect && getComputedStyle(tableHead).position === 'sticky' && tableHeadRect.top <= headingBottom + 1
+    ? tableHeadRect.bottom : headingBottom;
+  const visibleTop = Math.max(rect.top, pinnedHeadBottom);
+  const delta = drag.y < visibleTop + 65 ? -12 : drag.y > rect.bottom - 65 ? 12 : 0;
+
+  if (delta) {
+    if (useMain) main.scrollBy({ top: delta, behavior: 'auto' });
+    else window.scrollBy({ top: delta, behavior: 'auto' });
+    updateDragTarget();
+  }
+  dragFrame = requestAnimationFrame(dragScroll);
+}
+
+function startSlotDrag(event: PointerEvent, slot: ProgrammeTableSlot) {
+  if (event.button !== 0 || !state.value?.editing || state.value.saving || state.value.loading) return;
+  const handle = event.currentTarget as HTMLElement;
+
+  cancelSlotDrag();
+  handle.setPointerCapture(event.pointerId);
+  slotDrag.value = { pointerId: event.pointerId, sourceKey: slot.key, handle, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, active: false, targetKey: null, after: false };
+}
+
+function moveSlotDrag(event: PointerEvent) {
+  const drag = slotDrag.value;
+
+  if (!drag || event.pointerId !== drag.pointerId) return;
+  drag.x = event.clientX;
+  drag.y = event.clientY;
+  if (!drag.active && Math.hypot(drag.x - drag.startX, drag.y - drag.startY) >= 5) {
+    drag.active = true;
+    dragFrame = requestAnimationFrame(dragScroll);
+  }
+  updateDragTarget();
+}
+
+function finishSlotDrag(event: PointerEvent) {
+  const drag = slotDrag.value;
+
+  if (!drag || event.pointerId !== drag.pointerId) return;
+  drag.x = event.clientX;
+  drag.y = event.clientY;
+  updateDragTarget();
+  const slots = editSlots.value;
+  const from = slots.findIndex((slot) => slot.key === drag.sourceKey);
+  const target = slots.findIndex((slot) => slot.key === drag.targetKey);
+  let to = target + (drag.after ? 1 : 0);
+
+  if (from < to) to -= 1;
+  const valid = drag.active && from >= 0 && target >= 0;
+
+  const hadFocus = document.activeElement === drag.handle;
+
+  cancelSlotDrag();
+  if (valid) {
+    moveSlotTo(from, to);
+    if (hadFocus) {
+      void nextTick(() => {
+        if (!drag.handle.isConnected || document.activeElement === document.body) {
+          const handle = editor.value?.querySelector<HTMLElement>(`[data-slot-key="${CSS.escape(drag.sourceKey)}"] .programme-drag-handle`);
+
+          handle?.focus({ preventScroll: true });
+        }
+      });
+    }
+  }
+}
+
+function onDragKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && slotDrag.value) cancelSlotDrag();
+}
+
+watch(() => [year.value, state.value?.editing, state.value?.saving, state.value?.loading], cancelSlotDrag);
+onMounted(() => window.addEventListener('keydown', onDragKeydown));
+onBeforeUnmount(() => {
+  cancelSlotDrag();
+  window.removeEventListener('keydown', onDragKeydown);
+});
 
 function onTitleInput(row: ProgrammeRow, event: Event) {
   const target = event.target as HTMLTextAreaElement;
@@ -1018,6 +1163,9 @@ async function save() {
                   'programme-slot--break': slot.isAllRooms && slot.allRow?.type === 'break',
                   'programme-slot--parallel': !slot.isAllRooms && parallelCount(slot) >= 2,
                   'programme-slot--mobile-open': slotMobileActive(slot),
+                  'programme-slot--dragging': slotDrag?.active && slotDrag.sourceKey === slot.key,
+                  'programme-slot--drop-before': slotDrag?.active && slotDrag.targetKey === slot.key && !slotDrag.after,
+                  'programme-slot--drop-after': slotDrag?.active && slotDrag.targetKey === slot.key && slotDrag.after,
                 }"
               >
                 <div class="programme-slot-time">
@@ -1032,6 +1180,20 @@ async function save() {
                   </div>
                   <span v-if="!slot.isAllRooms && parallelCount(slot) >= 2" class="programme-parallel-pill">{{ parallelCount(slot) }} parallel</span>
                   <div class="programme-slot-tools" role="group" :aria-label="`Session ${slotIndex + 1} actions`">
+                    <button
+                      type="button"
+                      class="programme-drag-handle"
+                      :disabled="state.saving || state.loading"
+                      :aria-label="`Drag ${slot.rows[0]?.title || `session ${slotIndex + 1}`} time slot`"
+                      title="Drag to rearrange time slot"
+                      @pointerdown="startSlotDrag($event, slot)"
+                      @pointermove="moveSlotDrag"
+                      @pointerup="finishSlotDrag"
+                      @pointercancel="cancelSlotDrag"
+                      @lostpointercapture="cancelSlotDrag"
+                    >
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01" stroke-width="4" /></svg>
+                    </button>
                     <button
                       type="button"
                       :disabled="slotIndex === 0 || state.saving || state.loading"
@@ -1675,6 +1837,27 @@ async function save() {
   align-items: stretch;
 }
 
+.programme-slot--dragging {
+  opacity: .55;
+}
+
+.programme-slot--drop-before {
+  box-shadow: inset 0 3px 0 #e8117f;
+}
+
+.programme-slot--drop-after {
+  box-shadow: inset 0 -3px 0 #e8117f;
+}
+
+.programme-drag-handle {
+  cursor: grab;
+  touch-action: none;
+}
+
+.programme-drag-handle:active {
+  cursor: grabbing;
+}
+
 .programme-slot:last-child {
   border-bottom: 0;
 }
@@ -1689,6 +1872,14 @@ async function save() {
 
 .programme-slot--parallel {
   box-shadow: inset 3px 0 0 #e8117f;
+}
+
+.programme-slot--parallel.programme-slot--drop-before {
+  box-shadow: inset 3px 0 0 #e8117f, inset 0 3px 0 #e8117f;
+}
+
+.programme-slot--parallel.programme-slot--drop-after {
+  box-shadow: inset 3px 0 0 #e8117f, inset 0 -3px 0 #e8117f;
 }
 
 .programme-parallel-pill {

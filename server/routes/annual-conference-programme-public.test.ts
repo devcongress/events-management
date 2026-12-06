@@ -16,7 +16,7 @@ vi.mock('@/server/annual-conference-programme-repository', () => ({ createAnnual
 vi.mock('@/server/annual-conference-programme-speakers', () => ({
   acceptedProgrammeProposals: async () => fixtures.proposals,
   publicProgrammeEditionId: async () => 'edition',
-  publicProgrammeRows: async () => [{ id: 'row', time: '10:00', title: 'Authored title', description: 'Edited text', type: 'panel', room: 'main_hall_room_2', speakerProposalIds: fixtures.proposals.map((item) => item.id) }, { id: 'break', time: '11:00', title: 'Break', description: '', type: 'break' }],
+  publicProgrammeRows: async () => [{ id: 'row', time: '10:00', title: 'Authored title', description: 'Edited text', type: 'panel', slotId: 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', room: 'main_hall_room_2', speakerProposalIds: fixtures.proposals.map((item) => item.id) }, { id: 'break', time: '11:00', title: 'Break', description: '', type: 'break' }],
   publicProgrammeSpeakers: async (_edition: string, ids: string[], _c: unknown, profileId?: string) => fixtures.proposals.filter((item) => ids.includes(item.id) && (!profileId || item.speaker_profile_id === profileId)),
   programmePhotoPaths: async () => new Map([['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'private/path']]),
   programmePhotoUrl: (origin: string, id: string) => `${origin}/api/public/annual-conference/2026/programme/speakers/${id}/photo`,
@@ -38,7 +38,7 @@ describe('public programme projection', () => {
     const body = await response.json();
 
     expect(body).toEqual({ year: 2026, rows: [
-      { id: 'row', time: '10:00', title: 'Authored title', description: 'Edited text', type: 'panel', room: 'main_hall_room_2', speakers: [{ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'Ama', photoUrl: 'http://localhost/api/public/annual-conference/2026/programme/speakers/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/photo' }, { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', name: 'Ama', photoUrl: null }] },
+      { id: 'row', time: '10:00', title: 'Authored title', description: 'Edited text', type: 'panel', slotId: 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', room: 'main_hall_room_2', speakers: [{ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'Ama', photoUrl: 'http://localhost/api/public/annual-conference/2026/programme/speakers/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/photo' }, { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', name: 'Ama', photoUrl: null }] },
       { id: 'break', time: '11:00', title: 'Break', description: '', type: 'break', speakers: [] },
     ] });
     expect(JSON.stringify(body)).not.toContain('private@example.com');

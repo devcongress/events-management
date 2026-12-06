@@ -385,7 +385,7 @@ async function journey(
         ? { width: 1280, height: 720 }
         : { width: 390, height: 844 },
     timezoneId: "Africa/Accra",
-    hasTouch: name === "button-hover-touch" || name === "programme-time-picker-320",
+    hasTouch: name === "button-hover-touch" || name === "programme-time-picker-320" || name === 'programme-drag-touch',
     // Playwright’s service-worker blocker throws in the sandboxed email iframe.
     serviceWorkers: name.startsWith("speaker-outcome-preview-") || name.startsWith("speaker-updates-") ? "allow" : "block",
   });
@@ -975,6 +975,91 @@ try {
     await add.hover();
     assert.equal(await add.evaluate(element => getComputedStyle(element).outlineStyle), before);
   }, { role: 'organizer' });
+
+  for (const touch of [false, true]) {
+    await journey(`programme-drag-${touch ? 'touch' : 'mouse'}`, async ({ page, responses }) => {
+      const rows = [
+        ['09:00', 'Welcome', 'all_rooms'],
+        ['10:00', 'Shared workshop', 'main_hall_room_2'],
+        ['10:00', 'Parallel lab', 'room_3'],
+        ['11:00', 'Closing', 'main_hall'],
+        ...Array.from({ length: 8 }, (_, index) => ['TBD', `Later session ${index + 1}`, 'all_rooms']),
+      ].map(([time, title, room], index) => ({
+        id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`, time, title, room,
+        type: 'talk', lead: '', description: '', resourceTitle: '', resourceUrl: '', speakerProposalIds: [],
+      }));
+      let saved = { rows, revision: 1, updated_at: null, updated_by: null };
+
+      responses.set('/api/annual-conference/editions', { body: { editions: [edition] } });
+      responses.set('/api/annual-conference/2026/work-plan', { body: workspace });
+      responses.set('/api/annual-conference/2026/programme', (request) => {
+        if (request.method() === 'PUT') saved = { ...saved, rows: request.postDataJSON().rows, revision: 2 };
+
+        return { body: saved };
+      });
+      await page.setViewportSize({ width: touch ? 390 : 1440, height: touch ? 844 : 900 });
+      await page.goto(`${origin}/organizer-console/annual-conference/2026/programme`);
+      await page.getByRole('button', { name: 'Edit outline' }).click();
+      const slots = page.locator('.programme-slot[data-slot-key]');
+      const grip = slots.nth(1).locator('.programme-drag-handle');
+
+      await grip.scrollIntoViewIfNeeded();
+      const handle = await grip.boundingBox();
+      const first = await slots.first().boundingBox();
+      const x = handle.x + handle.width / 2;
+      const startY = handle.y + handle.height / 2;
+      const endY = first.y + first.height * 0.3;
+
+      if (touch) {
+        const client = await page.context().newCDPSession(page);
+        const point = (y) => [{ x, y, id: 1 }];
+
+        await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(startY) });
+        await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(startY - 12) });
+        await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(endY) });
+        await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      } else {
+        for (const cancel of [true, false]) {
+          await page.mouse.move(x, startY);
+          await page.mouse.down();
+          await page.mouse.move(x, endY, { steps: 8 });
+          if (cancel) await page.keyboard.press('Escape');
+          await page.mouse.up();
+          if (cancel) assert.equal(await slots.first().getAttribute('data-slot-key'), rows[0].id);
+        }
+      }
+      assert.equal(await slots.first().getAttribute('data-slot-key'), rows[1].id);
+      assert.equal(await slots.first().locator('fieldset.programme-row').count(), 2);
+      if (!touch) {
+        const handle = slots.first().locator('.programme-drag-handle');
+
+        await handle.scrollIntoViewIfNeeded();
+        const bounds = await handle.boundingBox();
+        const main = page.locator('.app-main');
+        const scrollBefore = await main.evaluate(el => el.scrollTop);
+        const bottom = await main.evaluate(el => el.getBoundingClientRect().bottom);
+
+        await page.mouse.move(bounds.x + 8, bounds.y + 8);
+        await page.mouse.down();
+        await page.mouse.move(bounds.x + 8, Math.min(bottom, 900) - 16, { steps: 6 });
+        await page.waitForFunction(before => document.querySelector('.app-main').scrollTop > before + 48, scrollBefore);
+        await page.keyboard.press('Escape');
+        await page.mouse.up();
+        assert.equal(await slots.first().getAttribute('data-slot-key'), rows[1].id);
+      }
+      await page.getByRole('button', { name: 'Move Shared workshop down', exact: true }).click();
+      await page.getByRole('button', { name: 'Move Shared workshop up', exact: true }).click();
+      await page.getByRole('button', { name: 'Save outline', exact: true }).click();
+      await page.getByRole('heading', { name: 'Shared workshop', exact: true }).waitFor();
+      const actual = saved.rows.map(({ id, time, room }) => [id, time, room]);
+      const expected = [rows[1], rows[2], rows[0], ...rows.slice(3)].map(({ id, time, room }) => [id, time, room]);
+
+      assert.deepEqual(actual, expected);
+      await page.reload();
+      await page.getByRole('heading', { name: 'Shared workshop', exact: true }).waitFor();
+      assert.deepEqual(await page.locator('.programme-slot').first().locator('h2').allTextContents(), ['Shared workshop', 'Parallel lab']);
+    });
+  }
 
   await journey('programme-two-room-span', async ({ page, responses }) => {
     const rows = ['Opening panel', 'Hands-on lab'].map((title, index) => ({

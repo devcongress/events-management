@@ -75,11 +75,11 @@ export function buildProgrammeTableSlots(rows: ProgrammeRow[]): ProgrammeTableSl
     if (unscheduled) {
       const prev = slots.at(-1);
 
-      if (prev && !prev.isAllRooms && (!prev.time.trim() || prev.time.trim().toUpperCase() === 'TBD') && canFit(prev)) {
+      if (prev && !prev.isAllRooms && (!prev.time.trim() || prev.time.trim().toUpperCase() === 'TBD') && canFit(prev) && prev.rows[0].slotId === row.slotId) {
         target = prev;
       }
     } else {
-      target = slots.find((slot) => !slot.isAllRooms && slot.displayTime === displayTime && canFit(slot));
+      target = slots.find((slot) => !slot.isAllRooms && slot.displayTime === displayTime && canFit(slot) && slot.rows[0].slotId === row.slotId);
     }
 
     if (target) {
@@ -102,6 +102,20 @@ export function buildProgrammeTableSlots(rows: ProgrammeRow[]): ProgrammeTableSl
   }
 
   return slots;
+}
+
+export function reorderProgrammeSlots(slots: ProgrammeTableSlot[], from: number, to: number): ProgrammeRow[] | null {
+  if (from < 0 || from >= slots.length || to < 0 || to >= slots.length) return null;
+  const reordered = [...slots];
+  const [moved] = reordered.splice(from, 1);
+
+  reordered.splice(to, 0, moved);
+
+  return reordered.flatMap((slot) => {
+    const slotId = slot.rows[0].slotId ?? crypto.randomUUID();
+
+    return slot.rows.map((row) => ({ ...row, slotId }));
+  });
 }
 
 export function groupProgrammeByTime(

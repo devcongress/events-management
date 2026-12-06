@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildProgrammeTableSlots, groupProgrammeByTime, normalizeConferenceTime, parseProgrammeTable, roomConflictsWithSlot } from './programme-schedule';
-import type { ProgrammeRow } from '@/lib/annual-conference-programme';
+import { buildProgrammeTableSlots, groupProgrammeByTime, normalizeConferenceTime, parseProgrammeTable, reorderProgrammeSlots, roomConflictsWithSlot } from './programme-schedule';
+import { programmeSaveSchema, type ProgrammeRow } from '@/lib/annual-conference-programme';
 
 const sampleDocSchedule = `
 Time
@@ -133,6 +133,22 @@ describe('programme schedule helpers', () => {
     const separateSlot = buildProgrammeTableSlots(separate)[0];
 
     expect(roomConflictsWithSlot('main_hall_room_2', separate[0], separateSlot)).toBe(true);
+  });
+
+  it('preserves ambiguous repeated-time and TBD slot groups across reordering and schema round trips', () => {
+    const make = (title: string, time: string, room: ProgrammeRow['room']): ProgrammeRow => ({
+      id: crypto.randomUUID(), time, room, title, type: 'talk', lead: '', speakerProposalIds: [], description: '', resourceTitle: '', resourceUrl: '',
+    });
+
+    for (const time of ['10:00 AM', 'TBD']) {
+      const rows = [make('a', time, 'main_hall'), make('b', time, 'room_2'), make('c', time, 'main_hall'), make('d', time, 'room_3')];
+      const slots = buildProgrammeTableSlots(rows);
+      const reordered = reorderProgrammeSlots(slots, 1, 0)!;
+      const saved = programmeSaveSchema.parse({ revision: 1, rows: reordered });
+      const restored = buildProgrammeTableSlots(saved.rows);
+
+      expect(restored.map((slot) => slot.rows.map((row) => row.id))).toEqual([...slots].reverse().map((slot) => slot.rows.map((row) => row.id)));
+    }
   });
 
   it('imports a shared Main Hall and Room 2 session with an independent Room 3', () => {

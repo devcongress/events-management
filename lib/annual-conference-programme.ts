@@ -36,6 +36,7 @@ const resourceUrl = z.string().trim().max(2048).refine((value) => {
 
 export const programmeRowSchema = z.object({
   id: z.string().uuid(),
+  slotId: z.string().uuid().optional(),
   time: z.string().trim().max(80).transform((value) => value || 'TBD'),
   room: z.enum(programmeRooms).optional(),
   speaker: z.string().trim().max(200).optional(),
