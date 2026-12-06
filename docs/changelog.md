@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-06
+
+- Organizers can remove a whole programme time slot and all its sessions in one action. The confirmation shows the time and session count, and Save outline applies the draft change.
+
+- Organizers can drag time slots into a new programme order with a mouse or touch. Parallel sessions move together, and the up and down buttons remain available.
+
+- The programme outline shows a responsive schedule skeleton during its initial load. The time and room labels stay visible while scrolling the desktop preview or editor.
+
+- A programme session can span Main Hall and Room 2 while Room 3 runs a separate session at the same time. The editor and saved outline display the shared session once.
+
+- Redesigned `AdminAnnualConferenceProgrammeView.vue` into a unified WYSIWYG multi-room schedule table (`Time`, `Main Hall`, `Room 2`, `Room 3`, plus spanning `All rooms` bands) so organizers preview and edit sessions directly in place, add parallel room sessions from empty cells, disclose speaker/resource details on demand, and paste multi-room schedules from Google Docs or Sheets.
+
 ## 2026-12-05
 
 - Speaker badges now use the uploaded headshot automatically. Speakers can choose a different badge photo or switch back to their headshot, and organizers see the same portrait in previews and exports.

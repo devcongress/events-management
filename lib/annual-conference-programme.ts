@@ -1,6 +1,28 @@
 import { z } from 'zod';
 
-export const programmeTypes = ['talk', 'product_demo', 'system_design', 'workshop', 'panel', 'open_discussion', 'networking', 'break'] as const;
+export const programmeTypes = [
+  'keynote',
+  'talk',
+  'product_demo',
+  'system_design',
+  'workshop',
+  'panel',
+  'open_discussion',
+  'sponsor_spotlight',
+  'networking',
+  'break',
+] as const;
+
+export const programmeRooms = ['main_hall', 'room_2', 'room_3', 'main_hall_room_2', 'all_rooms'] as const;
+export type ProgrammeRoom = (typeof programmeRooms)[number];
+
+export const programmeRoomLabels: Record<ProgrammeRoom, string> = {
+  main_hall: 'Main Hall',
+  room_2: 'Room 2',
+  room_3: 'Room 3',
+  main_hall_room_2: 'Main Hall + Room 2',
+  all_rooms: 'All rooms',
+};
 
 const resourceUrl = z.string().trim().max(2048).refine((value) => {
   if (!value) return true;
@@ -14,7 +36,10 @@ const resourceUrl = z.string().trim().max(2048).refine((value) => {
 
 export const programmeRowSchema = z.object({
   id: z.string().uuid(),
+  slotId: z.string().uuid().optional(),
   time: z.string().trim().max(80).transform((value) => value || 'TBD'),
+  room: z.enum(programmeRooms).optional(),
+  speaker: z.string().trim().max(200).optional(),
   title: z.string().trim().min(1, 'Each row needs a title.').max(200),
   type: z.enum(programmeTypes),
   lead: z.string().trim().max(200),

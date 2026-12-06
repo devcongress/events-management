@@ -194,7 +194,17 @@ export function registerAnnualConferenceProgrammeRoutes(app: Hono<AppBindings>) 
           return [{ id: speakerId, name: item.speaker_name, photoUrl: item.speaker_profile_id && photos.has(speakerId) ? programmePhotoUrl(origin, speakerId) : null }];
         });
 
-        return { id: row.id, time: row.time, title: row.title, description: row.description, type: row.type, speakers };
+        return {
+          id: row.id,
+          time: row.time,
+          ...(row.slotId ? { slotId: row.slotId } : {}),
+          ...(row.room ? { room: row.room } : {}),
+          ...(row.speaker ? { speaker: row.speaker } : {}),
+          title: row.title,
+          description: row.description,
+          type: row.type,
+          speakers,
+        };
       });
 
       return c.json({ year: 2026, rows });
