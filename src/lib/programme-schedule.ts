@@ -111,7 +111,11 @@ export function reorderProgrammeSlots(slots: ProgrammeTableSlot[], from: number,
 
   reordered.splice(to, 0, moved);
 
-  return reordered.flatMap((slot) => {
+  return rowsFromProgrammeSlots(reordered);
+}
+
+export function rowsFromProgrammeSlots(slots: ProgrammeTableSlot[]): ProgrammeRow[] {
+  return slots.flatMap((slot) => {
     const slotId = slot.rows[0].slotId ?? crypto.randomUUID();
 
     return slot.rows.map((row) => ({ ...row, slotId }));

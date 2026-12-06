@@ -2,6 +2,8 @@
 
 ## 2026-12-06
 
+- Organizers can remove a whole programme time slot and all its sessions in one action. The confirmation shows the time and session count, and Save outline applies the draft change.
+
 - Organizers can drag time slots into a new programme order with a mouse or touch. Parallel sessions move together, and the up and down buttons remain available.
 
 - The programme outline shows a responsive schedule skeleton during its initial load. The time and room labels stay visible while scrolling the desktop preview or editor.

@@ -14,7 +14,7 @@ import { fetchAdminSession, queryKeys } from '@/src/lib/api';
 import { pendingDraftMatches, pendingMatches, pendingServerMatches, readOutlineDraft, removeOutlineDraft, writeOutlineDraft } from '@/src/lib/outline-draft';
 import { notify } from '@/src/lib/notify';
 import { suggestProgrammeSummary } from '@/src/lib/programme-summary';
-import { TRACK_ROOMS, buildProgrammeTableSlots, parseProgrammeTable, programmeRoomTracks, reorderProgrammeSlots, roomConflictsWithSlot, roomLabel, rowRoom, type ProgrammeTableSlot, type TrackRoom } from '@/src/lib/programme-schedule';
+import { TRACK_ROOMS, buildProgrammeTableSlots, parseProgrammeTable, programmeRoomTracks, reorderProgrammeSlots, rowsFromProgrammeSlots, roomConflictsWithSlot, roomLabel, rowRoom, type ProgrammeTableSlot, type TrackRoom } from '@/src/lib/programme-schedule';
 import { programmeRoomLabels, programmeRooms, programmeSaveSchema, programmeTypes, type ProgrammeRoom, type ProgrammeRow, type ProgrammeSnapshot } from '@/lib/annual-conference-programme';
 
 const options = [
@@ -144,6 +144,7 @@ onBeforeUnmount(() => {
 });
 
 const pendingDeletion = ref<{ year: string; rowId: string } | null>(null);
+const pendingSlotDeletion = ref<{ year: string; rowIds: string[]; displayTime: string } | null>(null);
 const pendingCopy = ref<{ year: string; row: ProgrammeRow; proposal: SpeakerProposal; title: string; description: string } | null>(null);
 const pendingPhotoRemoval = ref<{ year: string; row: ProgrammeRow; proposal: SpeakerProposal; photoUrl: string } | null>(null);
 const importOpen = ref(false);
@@ -152,6 +153,7 @@ const importPreview = computed(() => parseProgrammeTable(importText.value));
 
 function clearPendingActions() {
   pendingDeletion.value = null;
+  pendingSlotDeletion.value = null;
   pendingCopy.value = null;
   pendingPhotoRemoval.value = null;
   activeDetailRowId.value = null;
@@ -192,6 +194,15 @@ const slotMobileActive = (slot: ProgrammeTableSlot) => {
 
   return Boolean(activeId && slot.rows.some((row) => row.id === activeId));
 };
+
+const slotRemovalMessage = computed(() => {
+  const slot = pendingSlotDeletion.value;
+
+  if (!slot) return '';
+  const count = slot.rowIds.length;
+
+  return `Remove the ${slot.displayTime} time slot and its ${count} ${count === 1 ? 'session' : 'sessions'} from the draft? Save outline to apply this change.`;
+});
 
 const pendingTitle = computed(() => {
   const pending = pendingDeletion.value;
@@ -866,6 +877,53 @@ function requestRemoval(rowId: string) {
   pendingDeletion.value = { year: year.value, rowId };
 }
 
+function requestSlotRemoval(slot: ProgrammeTableSlot) {
+  const current = state.value;
+
+  if (!current || !current.editing || current.loading || current.saving || current.conflict) return;
+  cancelSlotDrag();
+  pendingSlotDeletion.value = { year: year.value, rowIds: slot.rows.map((row) => row.id), displayTime: slot.displayTime };
+}
+
+async function confirmSlotRemoval() {
+  const pending = pendingSlotDeletion.value;
+  const current = pending ? states.get(pending.year) : undefined;
+
+  if (!pending || !current || pending.year !== year.value || !current.editing || current.loading || current.saving || current.conflict) {
+    pendingSlotDeletion.value = null;
+
+    return;
+  }
+  const slots = editSlots.value;
+  const ids = new Set(pending.rowIds);
+  const index = slots.findIndex((slot) => slot.rows.length === ids.size && slot.rows.every((row) => ids.has(row.id)));
+
+  if (index < 0) {
+    pendingSlotDeletion.value = null;
+
+    return;
+  }
+  const focusId = slots[index + 1]?.rows[0]?.id ?? slots[index - 1]?.rows[0]?.id;
+  const survivingSlots = slots.filter((_, slotIndex) => slotIndex !== index);
+
+  cancelSlotDrag();
+  for (const id of ids) suggestions.delete(`${pending.year}:${id}`);
+  if (activeDetailRowId.value && ids.has(activeDetailRowId.value)) closeDetails(false);
+  if (ids.has(mobileEditingRows.get(pending.year) ?? '')) mobileEditingRows.delete(pending.year);
+  current.draft = rowsFromProgrammeSlots(survivingSlots);
+  pendingSlotDeletion.value = null;
+  await nextTick();
+  syncTitleHeights();
+  if (year.value !== pending.year || !current.editing) return;
+  const nextSlot = focusId && editSlots.value.find((slot) => slot.rows.some((row) => row.id === focusId));
+  const focusTarget = nextSlot
+    ? editor.value?.querySelector<HTMLElement>(`[data-slot-key="${CSS.escape(nextSlot.key)}"] .programme-drag-handle`)
+    : heading.value?.querySelector<HTMLElement>('[aria-label="Outline actions"] button');
+
+  focusTarget?.focus();
+  if (nextSlot && focusTarget) ensureEditorFocusVisible(focusTarget);
+}
+
 async function confirmRemoval() {
   const pending = pendingDeletion.value;
   const current = pending ? states.get(pending.year) : undefined;
@@ -1211,6 +1269,16 @@ async function save() {
                       @click="moveSlot(slotIndex, 1)"
                     >
                       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
+                    </button>
+                    <button
+                      type="button"
+                      class="programme-slot-remove"
+                      aria-label="Remove time slot"
+                      title="Remove time slot"
+                      :disabled="state.saving || state.loading || state.conflict"
+                      @click="requestSlotRemoval(slot)"
+                    >
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5" /></svg>
                     </button>
                     <button
                       v-if="!slot.isAllRooms && slot.cells.main_hall && (!slot.cells.room_2 || hasTwoRoomSpan(slot))"
@@ -1695,6 +1763,17 @@ async function save() {
         above-drawer
         @cancel="pendingPhotoRemoval = null"
         @confirm="confirmPhotoRemoval"
+      />
+      <ConfirmDialog
+        :open="pendingSlotDeletion !== null"
+        title="Remove time slot?"
+        :message="slotRemovalMessage"
+        confirm-label="Remove time slot"
+        danger
+        mobile-sheet
+        above-drawer
+        @cancel="pendingSlotDeletion = null"
+        @confirm="confirmSlotRemoval"
       />
       <ConfirmDialog
         :open="pendingDeletion !== null"
@@ -2207,6 +2286,7 @@ async function save() {
   color: #111;
 }
 
+.programme-slot-tools .programme-slot-remove,
 .programme-remove {
   color: hsl(var(--destructive) / .8);
 }
@@ -2217,6 +2297,7 @@ async function save() {
     color: #111;
   }
 
+  .programme-slot-tools .programme-slot-remove:enabled:hover,
   .programme-remove:enabled:hover {
     background: hsl(var(--destructive) / .08);
     color: hsl(var(--destructive));
