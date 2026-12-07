@@ -1,6 +1,12 @@
 # Changelog
 
+## 2026-12-07
+
+- Redesigned **Ticketing → Coupons** to be table-first with 5-row in-app pagination, a top-right **Create batch** button opening a right-side drawer, clearer batch columns (`Status`, `Tickets issued`, `Sales`), batch pause/resume controls, and batch removal behind a confirmation dialog.
+
 ## 2026-12-06
+
+- The Referral coupons panel uses a single-row desktop batch form, a compact Batches table that opens batch summary, referral codes, and paginated activity in a right-side drawer, and removes the Test checkout coupons panel from **Ticketing → Coupons**.
 
 - Owners can issue batches of single-use referral codes, track buyers and named attendees, and distinguish discounted payments from fully covered admissions. Each code fixes the ticket quantity for one website checkout.
 

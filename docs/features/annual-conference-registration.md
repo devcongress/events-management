@@ -30,17 +30,18 @@ Apply and verify `20261110130000_editable_attendance_baseline.sql` before deploy
 
 ## Live referral coupons
 
-An Owner can open **Ticketing → Coupons → Referral coupons** for DevCon26. A batch specifies a referrer, percentage discount (1–100), number of single-use codes (1–500), tickets per code (1–100), and an optional expiry. Each code fixes the size of one checkout. Give KwekuTech twenty one-seat codes for twenty independent registrations, or AmaliTech one three-seat code for a single group order. Creating a batch does not reserve conference capacity.
+An Owner can open **Ticketing → Coupons** for DevCon26 to view the table-first **Referral coupons** workspace (paginated at five batches per page). **Create batch** sits at the top right and opens a right-side drawer specifying a referrer, percentage discount (1–100), number of single-use codes (1–500), tickets per code (1–100), and an optional expiry. Each code fixes the size of one checkout. Give KwekuTech twenty one-seat codes for twenty independent registrations, or AmaliTech one three-seat code for a single group order. Creating a batch does not reserve conference capacity.
 
-Buyers apply the code at website checkout and enter the name and distinct email of each attendee. The order contact can be someone else. A partial discount reduces the ticket subtotal before the processing fee is calculated. A 100% discount issues named complimentary admissions and queues their ticket emails without creating a payment attempt. Only the managed Live checkout accepts referral codes. Existing test coupons stay in the sandbox.
+Buyers apply the code at website checkout and enter the name and distinct email of each attendee. The order contact can be someone else. A partial discount reduces the ticket subtotal before the processing fee is calculated. A 100% discount issues named complimentary admissions and queues their ticket emails without creating a payment attempt. Only the managed Live checkout accepts referral codes.
 
-Owners can retrieve the batch's codes and view its checkout history, including the buyer, named attendees, ticket amount and outcome. Ticket sales are original ticket proceeds before processing fees and refunds. A paid checkout reserves the code and seats for its payment window. An expired hold releases them. A verified payment that arrives too late requires refund review for the verified gross charge and cannot issue a second set of tickets. The legacy fixed-price per-seat refund action is unavailable for discounted orders.
+The table lists each batch's referrer, status (`Active`, `Paused`, `Expired`, or `All used`), discount, seats per code, tickets issued, and ticket sales before refunds, with labeled cards on phones. Owners can pause or resume a batch to stop or re-enable unused codes without affecting issued tickets, or remove a batch after confirming in a modal dialog. Clicking a batch row or **Details** opens a right-side drawer with status actions, a compact summary, a scrollable **Referral codes** table (with individual selection on focus and **Copy all codes**), and paginated **Activity** showing each buyer, named attendees, ticket amount, and outcome. Ticket sales are original ticket proceeds before processing fees and refunds. A paid checkout reserves the code and seats for its payment window. An expired hold releases them. A verified payment that arrives too late requires refund review for the verified gross charge and cannot issue a second set of tickets. The legacy fixed-price per-seat refund action is unavailable for discounted orders.
 
 Apply these EMS migrations once, in order, before activating the matching EMS and website revisions:
 
 1. `20261206120000_referral_coupon_batches.sql`
 2. `20261206121000_referral_coupon_checkout.sql`
 3. `20261206122000_referral_coupon_settlement.sql`
+4. `20261207120000_referral_coupon_batch_controls.sql`
 
 ## Test coupon monitoring (2026-11-09)
 

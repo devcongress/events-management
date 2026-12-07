@@ -8066,6 +8066,56 @@
             ]
           }
         ]
+      },
+      {
+        "file": "20261207120000_referral_coupon_batch_controls.sql",
+        "sha256": "aaf976a85bd694b6bfcdc1c45120cf936c7035e0262a58035c959119c2f6e3d7",
+        "checks": [
+          {
+            "kind": "column",
+            "schema": "public",
+            "table": "conference_referral_batches",
+            "name": "paused",
+            "type": "boolean",
+            "notNull": true,
+            "defaultExpression": "false"
+          },
+          {
+            "kind": "column",
+            "schema": "public",
+            "table": "conference_referral_batches",
+            "name": "deleted_at",
+            "type": "timestamp with time zone",
+            "notNull": false,
+            "defaultExpression": null
+          },
+          {
+            "kind": "function",
+            "schema": "public",
+            "name": "set_conference_referral_batch_paused",
+            "argumentTypes": "uuid, uuid, boolean",
+            "result": "jsonb",
+            "language": "sql",
+            "bodySha256": "f40f8f4c100b13220a8d662c2744947ca07178ba1fd9dbf969fdb1317172ce25",
+            "securityDefiner": true,
+            "searchPath": "public",
+            "private": true,
+            "serviceExecute": true
+          },
+          {
+            "kind": "function",
+            "schema": "public",
+            "name": "remove_conference_referral_batch",
+            "argumentTypes": "uuid, uuid",
+            "result": "jsonb",
+            "language": "sql",
+            "bodySha256": "f9df22289237a02476e823dd673355e540b36296d100b8f373c8f35e041e15e5",
+            "securityDefiner": true,
+            "searchPath": "public",
+            "private": true,
+            "serviceExecute": true
+          }
+        ]
       }
   ]
 }

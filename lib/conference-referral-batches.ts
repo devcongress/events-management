@@ -28,10 +28,25 @@ export const referralBatchList = z.object({
     seats_per_code: count,
     expires_at: timestamp.nullable(),
     created_at: timestamp,
+    paused: z.boolean().default(false),
     redeemed_codes: amount,
     tickets_issued: amount,
     revenue_minor: amount,
   })),
+});
+
+export const referralBatchPauseInput = z.object({
+  paused: z.boolean(),
+}).strict();
+
+export const referralBatchPauseResult = z.object({
+  id: z.uuid(),
+  paused: z.boolean(),
+});
+
+export const referralBatchRemoveResult = z.object({
+  id: z.uuid(),
+  deleted_at: timestamp,
 });
 
 export const referralBatchReport = z.object({

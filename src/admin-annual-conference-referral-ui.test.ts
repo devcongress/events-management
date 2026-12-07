@@ -24,6 +24,7 @@ interface TestNode {
   addEventListener: () => void;
   getRootNode: () => { activeElement: null };
   style: Record<string, string>;
+  classList: { add: () => void; remove: () => void };
   focus: () => void;
 }
 
@@ -38,6 +39,7 @@ function node(tag: string, text = ''): TestNode {
     addEventListener: () => {},
     getRootNode: () => ({ activeElement: null }),
     style: {},
+    classList: { add: () => {}, remove: () => {} },
     focus: () => {},
   };
 }
@@ -77,6 +79,7 @@ const renderer = createRenderer<TestNode, TestNode>({
   },
   insert,
   remove,
+  querySelector: () => null,
   insertStaticContent: (content, parent, anchor) => {
     const element = node('#static', content);
 
@@ -97,20 +100,25 @@ function textContent(root: TestNode): string {
 interface ReferralState {
   form: { referrer: string; discount_percent: number; seats_per_code: number };
   error: string;
+  createError: string;
   page: number;
   codes: { codes: string[] } | null;
   codesReferrer: string;
-  batches: unknown;
+  batches: { total: number; batches: Array<typeof batch> } | null;
+  batchPendingRemoval: typeof batch | null;
   createBatch: () => Promise<void>;
   selectBatch: (value: typeof batch) => Promise<void>;
   showCodes: (value: typeof batch) => Promise<void>;
+  toggleBatchPause: (value: typeof batch) => Promise<void>;
+  promptRemoveBatch: (value: typeof batch) => Promise<void>;
+  confirmRemoveBatch: () => Promise<void>;
   clearPrivateDetails: () => void;
 }
 
 const batch = {
   id: '11111111-1111-4111-8111-111111111111', referrer: 'Community', discount_percent: 50,
   code_count: 1, seats_per_code: 2, expires_at: null, created_at: '2026-01-01T00:00:00Z',
-  redeemed_codes: 1, tickets_issued: 2, revenue_minor: 15000,
+  paused: false, redeemed_codes: 1, tickets_issued: 2, revenue_minor: 15000,
 };
 const codes = { id: batch.id, codes: ['ABCDEF-ABCDEF-ABCDEF-ABCDEF'] };
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -126,9 +134,12 @@ describe('Referral coupon owner UI', () => {
 
     mock.mockImplementation(async (input, options) => {
       const path = String(input);
+      const method = options?.method ?? 'GET';
       const body = options?.body ? JSON.parse(String(options.body)) as Record<string, unknown> : undefined;
 
       requests.push({ path, body });
+      if (method === 'PATCH') return { id: batch.id, paused: Boolean(body?.paused) };
+      if (method === 'DELETE') return { id: batch.id, deleted_at: batch.created_at };
       if (body) {
         posts += 1;
         if (posts === 1) throw new Error('Could not confirm');
@@ -154,7 +165,7 @@ describe('Referral coupon owner UI', () => {
     state.form.discount_percent = 50;
     state.form.seats_per_code = 2;
     await state.createBatch();
-    expect(state.error).toContain('Could not confirm');
+    expect(state.createError).toContain('Could not confirm');
     await state.createBatch();
     const writes = requests.filter(request => request.body);
 
@@ -169,6 +180,13 @@ describe('Referral coupon owner UI', () => {
     expect(textContent(root)).toContain('buyer@example.test');
     expect(textContent(root)).toContain('guest@example.test');
     expect(textContent(root)).toContain('paid');
+    await state.toggleBatchPause(batch);
+    expect(state.batches?.batches[0].paused).toBe(true);
+    await state.promptRemoveBatch(batch);
+    await nextTick();
+    expect(state.batchPendingRemoval?.id).toBe(batch.id);
+    await state.confirmRemoveBatch();
+    expect(state.batchPendingRemoval).toBeNull();
     state.clearPrivateDetails();
     await nextTick();
     expect(textContent(root)).not.toContain('buyer@example.test');
@@ -190,7 +208,7 @@ describe('Referral coupon owner UI', () => {
     const state = (instance.$ as unknown as { setupState: ReferralState }).setupState;
 
     await settle();
-    const pending = state.showCodes(batch);
+    const pending = state.selectBatch(batch);
 
     instance.$.props.active = false;
     await nextTick();

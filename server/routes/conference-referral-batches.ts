@@ -1,6 +1,14 @@
 import type { Hono, Context, Next } from 'hono';
 import { z } from 'zod';
-import { referralBatchCodes, referralBatchInput, referralBatchList, referralBatchReport } from '@/lib/conference-referral-batches';
+import {
+  referralBatchCodes,
+  referralBatchInput,
+  referralBatchList,
+  referralBatchPauseInput,
+  referralBatchPauseResult,
+  referralBatchRemoveResult,
+  referralBatchReport,
+} from '@/lib/conference-referral-batches';
 import { getAdminSession, requireAdmin } from '@/lib/supabase/admin-auth';
 import type { AppBindings } from '@/server/http/app-bindings';
 import { managedCheckoutRpc, managedCheckoutSettings } from '@/server/managed-conference-checkout';
@@ -8,6 +16,7 @@ import { recordProtectedMutationAudit } from '@/server/protected-mutation';
 
 const path = '/api/annual-conference/2026/ticketing/referral-coupons';
 const pageNumber = z.coerce.number().int().min(1).max(100_000).default(1);
+const pageSizeParam = z.coerce.number().int().min(1).max(50).default(10);
 const pageSize = 10;
 
 export function registerConferenceReferralBatches(app: Hono<AppBindings>) {
@@ -16,12 +25,15 @@ export function registerConferenceReferralBatches(app: Hono<AppBindings>) {
 
   app.get(path, async (c) => {
     const page = pageNumber.safeParse(c.req.query('page'));
+    const requestedPageSize = pageSizeParam.safeParse(c.req.query('page_size'));
 
-    if (!page.success) return c.json({ error: 'Choose a valid batch page.' }, 400);
+    if (!page.success || !requestedPageSize.success) return c.json({ error: 'Choose a valid batch page.' }, 400);
 
     try {
       const result = await managedCheckoutRpc(c, 'list_conference_referral_batches', {
-        p_edition_id: await editionId(c), p_offset: (page.data - 1) * pageSize, p_limit: pageSize,
+        p_edition_id: await editionId(c),
+        p_offset: (page.data - 1) * requestedPageSize.data,
+        p_limit: requestedPageSize.data,
       });
 
       return c.json(referralBatchList.parse(result));
@@ -94,6 +106,59 @@ export function registerConferenceReferralBatches(app: Hono<AppBindings>) {
       return c.json(referralBatchReport.parse(result));
     } catch {
       return c.json({ error: 'Coupon activity could not be loaded.' }, 503);
+    }
+  });
+
+  app.patch(path + '/:id', async (c) => {
+    const id = z.uuid().safeParse(c.req.param('id'));
+    const input = referralBatchPauseInput.safeParse(await c.req.json().catch(() => null));
+
+    if (!id.success || !input.success) return c.json({ error: 'Choose a valid batch update.' }, 400);
+
+    try {
+      const result = await managedCheckoutRpc(c, 'set_conference_referral_batch_paused', {
+        p_edition_id: await editionId(c), p_batch_id: id.data, p_paused: input.data.paused,
+      });
+
+      if (!result) return c.json({ error: 'Batch not found.' }, 404);
+      const parsed = referralBatchPauseResult.parse(result);
+
+      await recordProtectedMutationAudit(c, {
+        action: parsed.paused ? 'annual_conference.referral_batch.pause' : 'annual_conference.referral_batch.resume',
+        targetType: 'referral_batch',
+        targetId: parsed.id,
+        metadata: { edition_year: 2026, paused: parsed.paused },
+      });
+
+      return c.json(parsed);
+    } catch {
+      return c.json({ error: 'Batch status could not be updated.' }, 503);
+    }
+  });
+
+  app.delete(path + '/:id', async (c) => {
+    const id = z.uuid().safeParse(c.req.param('id'));
+
+    if (!id.success) return c.json({ error: 'Invalid batch.' }, 400);
+
+    try {
+      const result = await managedCheckoutRpc(c, 'remove_conference_referral_batch', {
+        p_edition_id: await editionId(c), p_batch_id: id.data,
+      });
+
+      if (!result) return c.json({ error: 'Batch not found.' }, 404);
+      const parsed = referralBatchRemoveResult.parse(result);
+
+      await recordProtectedMutationAudit(c, {
+        action: 'annual_conference.referral_batch.remove',
+        targetType: 'referral_batch',
+        targetId: parsed.id,
+        metadata: { edition_year: 2026 },
+      });
+
+      return c.json(parsed);
+    } catch {
+      return c.json({ error: 'Batch could not be removed.' }, 503);
     }
   });
 }
