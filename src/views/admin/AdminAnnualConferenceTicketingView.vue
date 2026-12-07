@@ -8,7 +8,7 @@ import AnnualConferenceNav from '@/src/components/AnnualConferenceNav.vue';
 import AnnualConferenceComplimentaryTickets from '@/src/components/AnnualConferenceComplimentaryTickets.vue';
 import TicketPurchaseLinkPanel from '@/src/components/TicketPurchaseLinkPanel.vue';
 import WorkspaceSectionNav from '@/src/components/WorkspaceSectionNav.vue';
-import Devcon26TestCoupons from '@/src/components/Devcon26TestCoupons.vue';
+import AnnualConferenceReferralCoupons from '@/src/components/AnnualConferenceReferralCoupons.vue';
 import BoneyardPageSkeleton from '@/src/components/ui/BoneyardPageSkeleton.vue';
 import { formatTicketMoney, parseGhsAmountToMinor, tierSavings, validateAnnualConferenceCapacity, validateAnnualConferenceTicketPrices } from '@/lib/annual-conference-ticketing';
 import {
@@ -926,7 +926,8 @@ onUnmounted(() => {
         </section>
 
         <div v-if="year === '2026' && testingVisited && capabilities.includes('ticketing.coupons.view')" v-show="activeSection === 'testing'" class="min-w-0">
-          <Devcon26TestCoupons :year="year" :active="activeSection === 'testing'" :can-manage="capabilities.includes('ticketing.coupons.manage')" />
+          <AnnualConferenceReferralCoupons v-if="session.data.value?.user?.role === 'owner'" :active="activeSection === 'testing'" />
+          <p v-else class="rounded-lg border border-dc-border bg-dc-paper p-5 text-sm text-dc-gray">Referral coupons are only available to conference owners.</p>
         </div>
 
         <section v-if="activeSection === 'sponsors'" class="rounded-lg border-2 border-dc-ink bg-dc-paper p-5" aria-labelledby="sponsor-title">

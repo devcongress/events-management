@@ -7,7 +7,7 @@ const orderAllocationSchema = z.object({
   order_status: z.string().min(1).max(40),
   allocation_id: z.string().uuid(),
   seat_index: z.number().int().positive(),
-  allocation_kind: z.enum(['self', 'gift', 'buyer_managed', 'community_managed', 'community_shareable']),
+  allocation_kind: z.enum(['self', 'gift', 'buyer_managed', 'community_managed', 'community_shareable', 'referral_named']),
   fulfillment_status: z.enum(['pending_identity', 'cancelled', 'issued']),
   ticket_id: z.string().uuid(),
   ticket_status: z.string().min(1).max(40),

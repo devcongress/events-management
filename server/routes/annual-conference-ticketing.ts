@@ -48,6 +48,7 @@ import { CONFERENCE_CHECK_IN_UNAVAILABLE, isAnnualConferenceCheckInOpen } from '
 import { envValue } from '@/server/env';
 import type { AppBindings } from '@/server/http/app-bindings';
 import { recordProtectedMutationAudit } from '@/server/protected-mutation';
+import { registerConferenceReferralBatches } from '@/server/routes/conference-referral-batches';
 import { registerDevcon26TestCouponRoutes } from '@/server/routes/devcon26-test-coupons';
 import { registerAnnualConferencePaymentDiagnostics } from '@/server/routes/annual-conference-payment-diagnostics';
 import { enforcePublicRateLimit, publicClientKey } from '@/server/http/public-intake-protection';
@@ -139,6 +140,7 @@ function flexibleCheckoutConfigurationReady(c: Context<AppBindings>, environment
 
 export function registerAnnualConferenceTicketingRoutes(app: Hono<AppBindings>): void {
   registerDevcon26TestCouponRoutes(app);
+  registerConferenceReferralBatches(app);
   registerAnnualConferencePaymentDiagnostics(app);
 
   const publicCheckoutEnvironment = (c: Context<AppBindings>) => Object.fromEntries([

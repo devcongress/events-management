@@ -33,6 +33,18 @@ beforeEach(() => {
 });
 
 describe('Supabase flexible ticket capability access', () => {
+  it('recognizes a named referral admission without claim or refund actions', async () => {
+    mocks.rpc.mockResolvedValueOnce({ data: [{
+      order_id: orderId, order_status: 'paid', allocation_id: allocationId, seat_index: 1,
+      allocation_kind: 'referral_named', fulfillment_status: 'issued', ticket_id: ticketId,
+      ticket_status: 'issued', claim_status: 'not_applicable', can_rotate_claim: false, can_request_refund: false,
+    }], error: null });
+
+    await expect(getFlexibleTicketOrder(orderCapability, context)).resolves.toMatchObject([{
+      allocation_kind: 'referral_named', can_rotate_claim: false, can_request_refund: false,
+    }]);
+  });
+
   it('calls the five private RPCs with their exact capability arguments', async () => {
     mocks.rpc
       .mockResolvedValueOnce({ data: [{

@@ -368,12 +368,17 @@ async function expandProgrammeRow(page, row) {
   if (await toggle.isVisible() && await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
 }
 
+const journeyFilters = (process.env.ORGANIZER_JOURNEY_FILTER ?? "")
+  .split(",")
+  .map((item) => item.trim())
+  .filter(Boolean);
+
 async function journey(
   name,
   run,
   { role = "organizer", date = "2026-09-26T12:00:00Z", useFakeClock = false } = {},
 ) {
-  if (process.env.ORGANIZER_JOURNEY_FILTER && !name.includes(process.env.ORGANIZER_JOURNEY_FILTER)) return;
+  if (journeyFilters.length && !journeyFilters.some((pattern) => name.includes(pattern))) return;
 
   const started = Date.now();
   let status = "failed";
@@ -6598,6 +6603,23 @@ try {
         summary: { queued: 0, sending: 0, accepted: 0, delivered: 0, failed: 0 },
       } });
     }
+    const referralPath = "/api/annual-conference/2026/ticketing/referral-coupons";
+    const referralId = "aaaaaaaa-9999-4000-8000-000000000001";
+    const referralCreated = "2026-12-06T10:00:00Z";
+
+    responses.set(referralPath, { body: { total: 1, batches: [{
+      id: referralId, referrer: "Example partner", discount_percent: 40, seats_per_code: 1, code_count: 20,
+      redeemed_codes: 1, tickets_issued: 1, revenue_minor: 9000, expires_at: null, created_at: referralCreated,
+    }] } });
+    responses.set(referralPath + "/" + referralId + "/codes", { body: {
+      id: referralId, codes: ["ABCDEF-123456-ABCDEF-123456", "123456-ABCDEF-123456-ABCDEF"],
+    } });
+    responses.set(referralPath + "/" + referralId + "/redemptions", { body: { total: 1, redemptions: [{
+      id: referralId, buyer_name: "Order contact", buyer_email: "buyer@example.test", code_hint: "ABCDEF",
+      state: "paid", ticket_amount_minor: 9000, attendees: [{ name: "Named attendee", email: "attendee@example.test" }],
+      created_at: referralCreated,
+    }] } });
+
     responses.set("/api/annual-conference/2026/ticketing/test-coupons", { body: {
       coupons: [{
         id: "coupon-1", code: "TEST-ABCD-EFGH", discount_type: "fixed_minor", discount_value: 500,
@@ -6731,34 +6753,74 @@ try {
     assert.equal(await page.evaluate(() => document.body.style.overflow), "");
     assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest('[aria-labelledby="ticket-orders-title"]'))), false, "Back never focuses the hidden order panel");
     await nav.getByRole("link", { name: "Coupons", exact: true }).click();
-    await page.getByRole("cell", { name: "TEST-ABCD-EFGH", exact: true }).waitFor();
-    await page.getByRole("button", { name: "Create test coupon", exact: true }).click();
-    await page.locator("#test-coupon-discount").fill("12.50");
+    assert.equal(await page.getByRole("heading", { name: "Test checkout coupons", exact: true }).count(), 0, "Test checkout coupons is removed");
+    const referralBatches = page.getByRole("table", { name: "Referral batches" });
+
+    await referralBatches.getByRole("rowheader", { name: /^Example partner/ }).waitFor();
+    await page.locator('[aria-labelledby="referral-title"]').screenshot({ path: `${artifacts}/referral-tables-desktop.png` });
+    await page.getByRole("button", { name: "Create batch", exact: true }).click();
+    const createDrawer = page.getByRole("dialog", { name: "Create a referral batch", exact: true });
+
+    await createDrawer.waitFor();
+    await createDrawer.locator("#referral-referrer").fill("Partner Draft");
+    await createDrawer.getByRole("button", { name: "Close create batch drawer", exact: true }).click();
+    await createDrawer.waitFor({ state: "detached" });
+    await referralBatches.getByRole("rowheader", { name: /^Example partner/ }).click();
+    const referralDrawer = page.getByRole("dialog", { name: "Example partner", exact: true });
+
+    await referralDrawer.waitFor();
+    const referralCodes = referralDrawer.getByRole("table", { name: "Referral codes" });
+
+    await referralCodes.getByRole("textbox", { name: "Referral code ABCDEF-123456-ABCDEF-123456" }).waitFor();
+    assert.equal(await referralCodes.getByRole("textbox").count(), 2);
+    await referralCodes.getByRole("textbox").first().focus();
+    assert.equal(await referralCodes.getByRole("textbox").first().evaluate(input => input.selectionEnd - input.selectionStart), 27, "Focusing a code selects it for copying");
+    await referralDrawer.getByText("Named attendee · attendee@example.test", { exact: true }).waitFor();
+    await page.screenshot({ path: `${artifacts}/referral-drawer-desktop.png` });
+    await referralDrawer.getByRole("button", { name: "Close referral batch details", exact: true }).click();
+    await referralDrawer.waitFor({ state: "detached" });
+    await referralBatches.getByRole("button", { name: "Remove referral batch for Example partner", exact: true }).click();
+    const removeDialog = page.getByRole("alertdialog", { name: "Remove referral batch?", exact: true });
+
+    await removeDialog.waitFor();
+    await removeDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await removeDialog.waitFor({ state: "detached" });
     await nav.getByRole("link", { name: "Overview", exact: true }).click();
     await page.getByRole("heading", { name: "Every reserved seat accounted for", exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest('[aria-labelledby="referral-title"]'))), false, "Leaving Coupons never focuses its hidden controls");
     await nav.getByRole("link", { name: "Coupons", exact: true }).click();
-    assert.equal(await page.locator("#test-coupon-discount").inputValue(), "12.50", "Visited Coupons controls keep their unsaved draft");
-    await page.getByRole("button", { name: "Test checkout activity", exact: true }).click();
-    const activityBreadcrumb = page.getByRole("navigation", { name: "Breadcrumb" }).filter({ hasText: "Test checkout activity" });
-
-    await activityBreadcrumb.getByText("Test checkout activity", { exact: true }).waitFor();
-    assert.equal(await activityBreadcrumb.getByText("Test checkout activity", { exact: true }).getAttribute("aria-current"), "page");
-    await page.getByRole("button", { name: /^Open private sandbox checkout details/ }).click();
-    const sandboxDrawer = page.getByRole("dialog", { name: "Private checkout details", exact: true });
-
-    await sandboxDrawer.waitFor();
+    await page.getByRole("button", { name: "Create batch", exact: true }).click();
+    await createDrawer.waitFor();
+    assert.equal(await createDrawer.locator("#referral-referrer").inputValue(), "Partner Draft", "Visited Coupons controls keep their unsaved draft");
+    await createDrawer.getByRole("button", { name: "Close create batch drawer", exact: true }).click();
+    await createDrawer.waitFor({ state: "detached" });
+    await referralBatches.getByRole("button", { name: "Open referral batch details for Example partner" }).click();
+    await referralDrawer.waitFor();
     await page.goBack();
     await page.getByRole("heading", { name: "Every reserved seat accounted for", exact: true }).waitFor();
-    await sandboxDrawer.waitFor({ state: "detached" });
+    await referralDrawer.waitFor({ state: "detached" });
     assert.equal(await page.locator("#app").getAttribute("inert"), null);
     assert.equal(await page.evaluate(() => document.body.style.overflow), "");
-    assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest('[aria-labelledby="test-coupons-title"]'))), false, "Leaving Coupons never focuses its hidden controls");
     await nav.getByRole("link", { name: "Coupons", exact: true }).click();
-    await activityBreadcrumb.getByRole("button", { name: "Coupons", exact: true }).click();
-    assert.equal(await page.locator("#test-coupon-discount").inputValue(), "12.50");
     await page.setViewportSize({ width: 320, height: 844 });
     await nav.locator('.app-dropdown-trigger').waitFor();
     await assertWorkspaceSection(nav, "Coupons");
+    const phoneReferralBatches = page.getByRole("list", { name: "Referral batches" });
+    const phoneReferralDetails = phoneReferralBatches.getByRole("button", { name: "Open referral batch details for Example partner" });
+
+    await phoneReferralDetails.waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "Referral tables fit the phone viewport");
+    const referralAction = await phoneReferralDetails.boundingBox();
+
+    assert.ok(referralAction && referralAction.height >= 44);
+    await phoneReferralDetails.click();
+    await referralDrawer.waitFor();
+    const closeReferralDrawer = referralDrawer.getByRole("button", { name: "Close referral batch details", exact: true });
+    const closeReferralBounds = await closeReferralDrawer.boundingBox();
+
+    assert.ok(closeReferralBounds && closeReferralBounds.width >= 44 && closeReferralBounds.height >= 44);
+    await closeReferralDrawer.click();
+    await referralDrawer.waitFor({ state: "detached" });
     await page.setViewportSize({ width: 390, height: 844 });
     await chooseWorkspaceSection(page, nav, "Orders");
     const phoneOrders = page.getByRole("list", { name: "Ticket orders", exact: true });

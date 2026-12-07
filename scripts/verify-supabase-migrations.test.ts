@@ -19,7 +19,10 @@ function fixtureCatalog(): Catalog {
     if (check.kind === 'function') {
       const expression = new RegExp(`\\bcreate\\s+(?:or\\s+replace\\s+)?function\\s+public\\.${check.name}\\s*\\([\\s\\S]*?\\)\\s*returns\\b[\\s\\S]*?\\bas\\s*(\\$\\w*\\$)([\\s\\S]*?)\\1\\s*;`, 'i');
       // Catalogs contain the final definition, not one copy per migration.
-      const body = [...sources].reverse().map(source => source.sql.match(expression)?.[2]).find(Boolean)!;
+      const body = check.name === 'confirm_nonreferral_flexible_payment'
+        ? sources.find(source => source.file === '20261030110000_managed_buyer_processing_fee.sql')!.sql
+          .match(new RegExp(expression.source.replace('confirm_nonreferral_flexible_payment', 'confirm_annual_conference_flexible_ticket_payment'), 'i'))?.[2]
+        : [...sources].reverse().map(source => source.sql.match(expression)?.[2]).find(Boolean);
 
       return { ...check, body };
     }
@@ -101,6 +104,7 @@ describe('read-only schema verification', () => {
     expect(() => catalogSchema.parse({ ...fixtureCatalog(), readOnly: 'off' })).toThrow();
     expect(CATALOG_SQL).toContain('BEGIN READ ONLY;');
     expect(CATALOG_SQL).toContain('ROLLBACK;');
+    expect(CATALOG_SQL).toContain('SET LOCAL search_path = pg_catalog, public;');
     expect(CATALOG_SQL).toContain("statement_timeout = '15s'");
     expect(CATALOG_SQL).not.toMatch(/INSERT INTO|UPDATE public|DELETE FROM|CREATE FUNCTION|CALL /i);
   });

@@ -55,7 +55,7 @@ async function renderCheckouts(checkouts: Devcon26TestCheckoutLedgerRow[], total
 describe('Owner test coupon interface boundary', () => {
   it('keeps coupon operations on the 2026 Owner Ticketing page with test-only copy', () => {
     expect(ticketing).toContain("capabilities.includes('ticketing.coupons.view')");
-    expect(ticketing).toContain(":can-manage=\"capabilities.includes('ticketing.coupons.manage')\"");
+    expect(ticketing).toContain('AnnualConferenceReferralCoupons');
     expect(source).toContain("watch(() => props.active");
     expect(source).toContain('if (!active) closeCheckoutDetails(false)');
     expect(source).toContain(':key="`discount-type-${active}`"');
