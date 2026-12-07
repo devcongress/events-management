@@ -368,12 +368,17 @@ async function expandProgrammeRow(page, row) {
   if (await toggle.isVisible() && await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
 }
 
+const journeyFilters = (process.env.ORGANIZER_JOURNEY_FILTER ?? "")
+  .split(",")
+  .map((item) => item.trim())
+  .filter(Boolean);
+
 async function journey(
   name,
   run,
   { role = "organizer", date = "2026-09-26T12:00:00Z", useFakeClock = false } = {},
 ) {
-  if (process.env.ORGANIZER_JOURNEY_FILTER && !name.includes(process.env.ORGANIZER_JOURNEY_FILTER)) return;
+  if (journeyFilters.length && !journeyFilters.some((pattern) => name.includes(pattern))) return;
 
   const started = Date.now();
   let status = "failed";

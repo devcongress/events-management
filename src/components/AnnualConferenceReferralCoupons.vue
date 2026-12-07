@@ -262,9 +262,10 @@ async function showCodes(batch: ReferralBatch) {
   }
 }
 
-async function selectBatch(batch: ReferralBatch, preloadedCodes?: ReferralBatchCodes) {
+async function selectBatch(batch: ReferralBatch, preloadedCodes?: ReferralBatchCodes, trigger: HTMLElement | null = null) {
   clearPrivateDetails();
   selectedBatch.value = batch;
+  drawerTrigger = trigger;
   lockOverlayPage();
 
   if (preloadedCodes) {
@@ -290,8 +291,7 @@ async function openBatchDrawer(batch: ReferralBatch, event?: Event) {
     ? event.currentTarget.closest('tr')?.querySelector<HTMLElement>('button[data-batch-details]') ?? event.currentTarget
     : null;
 
-  await selectBatch(batch);
-  drawerTrigger = trigger;
+  await selectBatch(batch, undefined, trigger);
 }
 
 async function openCreateDrawer(event?: Event) {
@@ -345,6 +345,7 @@ async function createBatch() {
     }));
 
     if (mounted && props.active) {
+      const savedTrigger = drawerTrigger;
       const changedPage = page.value !== 1;
 
       if (changedPage) {
@@ -371,10 +372,8 @@ async function createBatch() {
         tickets_issued: 0,
         revenue_minor: 0,
       };
-      const savedTrigger = drawerTrigger;
 
-      await selectBatch(createdBatch, result);
-      drawerTrigger = savedTrigger;
+      await selectBatch(createdBatch, result, savedTrigger);
     }
   } catch (failure) {
     if (mounted && props.active) createError.value = failure instanceof Error ? failure.message : 'Creation could not be confirmed. Retry with the same details.';

@@ -85,8 +85,22 @@ jobs:
       - name: Build
         run: pnpm build
 
+      - name: Select organizer browser journeys
+        id: select-journeys
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ -n "${{ github.event.pull_request.base.sha }}" ]; then
+            git fetch --no-tags --depth=1 origin "${{ github.event.pull_request.base.sha }}" || true
+            node scripts/select-organizer-journeys.mjs --base "${{ github.event.pull_request.base.sha }}"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "filter=" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Organizer browser journeys
+        if: steps.select-journeys.outputs.run == 'true'
         timeout-minutes: 5
+        env:
+          ORGANIZER_JOURNEY_FILTER: ${{ steps.select-journeys.outputs.filter }}
         run: pnpm test:journeys
 
       - name: Upload journey evidence
