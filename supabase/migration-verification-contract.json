@@ -6824,7 +6824,10 @@
           "schema": "public",
           "table": "annual_conference_ticket_payment_attempts",
           "name": "annual_conference_payment_diagnostics_due_idx",
-          "contains": ["diagnostic_next_at", "paystack_status"]
+          "contains": [
+            "diagnostic_next_at",
+            "paystack_status"
+          ]
         },
         {
           "kind": "function",
@@ -6853,52 +6856,116 @@
           "private": true
         },
         {
-          "kind": "index", "schema": "public", "table": "devcon26_telegram_purchase_outbox",
-          "name": "devcon26_telegram_purchase_due_idx", "contains": ["next_attempt_at", "created_at", "pending", "claimed"]
+          "kind": "index",
+          "schema": "public",
+          "table": "devcon26_telegram_purchase_outbox",
+          "name": "devcon26_telegram_purchase_due_idx",
+          "contains": [
+            "next_attempt_at",
+            "created_at",
+            "pending",
+            "claimed"
+          ]
         },
         {
-          "kind": "index", "schema": "public", "table": "annual_conference_ticket_orders",
-          "name": "devcon26_telegram_expired_checkout_idx", "contains": ["expires_at", "edition_id", "pending_payment", "expired"]
+          "kind": "index",
+          "schema": "public",
+          "table": "annual_conference_ticket_orders",
+          "name": "devcon26_telegram_expired_checkout_idx",
+          "contains": [
+            "expires_at",
+            "edition_id",
+            "pending_payment",
+            "expired"
+          ]
         },
         {
-          "kind": "function", "schema": "public", "name": "enqueue_devcon26_telegram_purchase",
-          "argumentTypes": "", "result": "trigger", "language": "plpgsql",
+          "kind": "function",
+          "schema": "public",
+          "name": "enqueue_devcon26_telegram_purchase",
+          "argumentTypes": "",
+          "result": "trigger",
+          "language": "plpgsql",
           "bodySha256": "3e40a41b002dd37fc93b1d0fe7f39e7c43f77f8cc1e0511ba60d738ddd1d18c8",
-          "securityDefiner": true, "searchPath": "public", "private": true, "serviceExecute": false
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": false
         },
         {
-          "kind": "constraint", "schema": "public", "table": "devcon26_telegram_purchase_outbox",
-          "name": "devcon26_telegram_paid_ticket_count_valid", "contains": ["payment_succeeded", "paid_ticket_count"]
+          "kind": "constraint",
+          "schema": "public",
+          "table": "devcon26_telegram_purchase_outbox",
+          "name": "devcon26_telegram_paid_ticket_count_valid",
+          "contains": [
+            "payment_succeeded",
+            "paid_ticket_count"
+          ]
         },
         {
-          "kind": "function", "schema": "public", "name": "claim_devcon26_telegram_purchases",
-          "argumentTypes": "uuid, timestamp with time zone", "result": "SETOF devcon26_telegram_purchase_outbox", "language": "plpgsql",
+          "kind": "function",
+          "schema": "public",
+          "name": "claim_devcon26_telegram_purchases",
+          "argumentTypes": "uuid, timestamp with time zone",
+          "result": "SETOF devcon26_telegram_purchase_outbox",
+          "language": "plpgsql",
           "bodySha256": "23c144f2bdd76d68cdb502b995829b038c77941cc8dc72b30fed42e50d9d5913",
-          "securityDefiner": true, "searchPath": "public", "private": true, "serviceExecute": true
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": true
         },
         {
-          "kind": "function", "schema": "public", "name": "begin_devcon26_telegram_purchase",
-          "argumentTypes": "uuid, uuid", "result": "boolean", "language": "plpgsql",
+          "kind": "function",
+          "schema": "public",
+          "name": "begin_devcon26_telegram_purchase",
+          "argumentTypes": "uuid, uuid",
+          "result": "boolean",
+          "language": "plpgsql",
           "bodySha256": "463f4a4bbf9d8775423c6d15efbe4368e9bb331c35c11848f80c2b8b5f834329",
-          "securityDefiner": true, "searchPath": "public", "private": true, "serviceExecute": true
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": true
         },
         {
-          "kind": "function", "schema": "public", "name": "finish_devcon26_telegram_purchase",
-          "argumentTypes": "uuid, uuid, text, integer", "result": "boolean", "language": "plpgsql",
+          "kind": "function",
+          "schema": "public",
+          "name": "finish_devcon26_telegram_purchase",
+          "argumentTypes": "uuid, uuid, text, integer",
+          "result": "boolean",
+          "language": "plpgsql",
           "bodySha256": "e559ad05fd248ca4f557f5d156ae252bd9e2744bb7092ffabebb581ddfc3c987",
-          "securityDefiner": true, "searchPath": "public", "private": true, "serviceExecute": true
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": true
         },
         {
-          "kind": "function", "schema": "public", "name": "enqueue_devcon26_telegram_observation",
-          "argumentTypes": "", "result": "trigger", "language": "plpgsql",
+          "kind": "function",
+          "schema": "public",
+          "name": "enqueue_devcon26_telegram_observation",
+          "argumentTypes": "",
+          "result": "trigger",
+          "language": "plpgsql",
           "bodySha256": "c44b9fd56bf70e94e10a24fe21a85f12908ab9b4931b78b78e6335d221d7465f",
-          "securityDefiner": true, "searchPath": "public", "private": true, "serviceExecute": false
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": false
         },
         {
-          "kind": "function", "schema": "public", "name": "enqueue_devcon26_telegram_refund",
-          "argumentTypes": "", "result": "trigger", "language": "plpgsql",
+          "kind": "function",
+          "schema": "public",
+          "name": "enqueue_devcon26_telegram_refund",
+          "argumentTypes": "",
+          "result": "trigger",
+          "language": "plpgsql",
           "bodySha256": "638143307146391bd371799caa084adb28c57685675e3c2d645bc2a86501c576",
-          "securityDefiner": true, "searchPath": "public", "private": true, "serviceExecute": false
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": false
         },
         {
           "kind": "trigger",
@@ -6907,22 +6974,42 @@
           "name": "enqueue_devcon26_telegram_purchase",
           "function": "enqueue_devcon26_telegram_purchase",
           "functionSchema": "public",
-          "contains": ["AFTER UPDATE OF status"]
+          "contains": [
+            "AFTER UPDATE OF status"
+          ]
         },
         {
-          "kind": "trigger", "schema": "public", "table": "annual_conference_ticket_payment_attempts",
-          "name": "enqueue_devcon26_telegram_observation", "function": "enqueue_devcon26_telegram_observation", "functionSchema": "public",
-          "contains": ["AFTER UPDATE OF paystack_status"]
+          "kind": "trigger",
+          "schema": "public",
+          "table": "annual_conference_ticket_payment_attempts",
+          "name": "enqueue_devcon26_telegram_observation",
+          "function": "enqueue_devcon26_telegram_observation",
+          "functionSchema": "public",
+          "contains": [
+            "AFTER UPDATE OF paystack_status"
+          ]
         },
         {
-          "kind": "trigger", "schema": "public", "table": "annual_conference_ticket_refunds",
-          "name": "enqueue_devcon26_telegram_refund", "function": "enqueue_devcon26_telegram_refund", "functionSchema": "public",
-          "contains": ["AFTER INSERT OR UPDATE OF status"]
+          "kind": "trigger",
+          "schema": "public",
+          "table": "annual_conference_ticket_refunds",
+          "name": "enqueue_devcon26_telegram_refund",
+          "function": "enqueue_devcon26_telegram_refund",
+          "functionSchema": "public",
+          "contains": [
+            "AFTER INSERT OR UPDATE OF status"
+          ]
         },
         {
-          "kind": "trigger", "schema": "public", "table": "annual_conference_flexible_ticket_refunds",
-          "name": "enqueue_devcon26_telegram_seat_refund", "function": "enqueue_devcon26_telegram_refund", "functionSchema": "public",
-          "contains": ["AFTER INSERT OR UPDATE OF status"]
+          "kind": "trigger",
+          "schema": "public",
+          "table": "annual_conference_flexible_ticket_refunds",
+          "name": "enqueue_devcon26_telegram_seat_refund",
+          "function": "enqueue_devcon26_telegram_refund",
+          "functionSchema": "public",
+          "contains": [
+            "AFTER INSERT OR UPDATE OF status"
+          ]
         }
       ]
     },
@@ -6957,7 +7044,7 @@
         }
       ]
     },
-{
+    {
       "file": "20261113130000_telegram_activation.sql",
       "sha256": "4a9208a9fb9012d794387087c82bc113883fc4ac3f0fee522515d737e6040a55",
       "checks": [
@@ -7435,7 +7522,11 @@
           "schema": "public",
           "table": "community_events",
           "name": "community_events_cfp_allowed_kinds_check",
-          "contains": ["cfp_allowed_kinds", "product_demo", "talk"]
+          "contains": [
+            "cfp_allowed_kinds",
+            "product_demo",
+            "talk"
+          ]
         }
       ]
     },
@@ -7484,638 +7575,673 @@
           "schema": "public",
           "table": "annual_conference_sessions",
           "name": "annual_conference_sessions_website_role_length",
-          "contains": ["website_role", "120"]
+          "contains": [
+            "website_role",
+            "120"
+          ]
         },
         {
           "kind": "constraint",
           "schema": "public",
           "table": "annual_conference_sessions",
           "name": "annual_conference_sessions_website_org_length",
-          "contains": ["website_organization", "120"]
+          "contains": [
+            "website_organization",
+            "120"
+          ]
         },
         {
           "kind": "index",
           "schema": "public",
           "table": "annual_conference_sessions",
           "name": "annual_conference_sessions_website_featured_idx",
-          "contains": ["edition_id", "website_featured_at", "website_featured"]
+          "contains": [
+            "edition_id",
+            "website_featured_at",
+            "website_featured"
+          ]
         }
       ]
     },
-      {
-        "file": "20261206120000_referral_coupon_batches.sql",
-        "sha256": "bcc07c7162a1bf0e1ca73430ceb054fd7282dfb5df77b5e865f14149c5c14fa5",
-        "checks": [
-          {
-            "kind": "table",
-            "schema": "public",
-            "name": "conference_referral_batches",
-            "rls": true,
-            "private": true
-          },
-          {
-            "kind": "table",
-            "schema": "public",
-            "name": "conference_referral_codes",
-            "rls": true,
-            "private": true
-          },
-          {
-            "kind": "table",
-            "schema": "public",
-            "name": "conference_referral_redemptions",
-            "rls": true,
-            "private": true
-          },
-          {
-            "kind": "column",
-            "schema": "public",
-            "table": "conference_referral_batches",
-            "name": "code_seed",
-            "type": "bytea",
-            "notNull": true,
-            "defaultExpression": "extensions.gen_random_bytes(32)"
-          },
-          {
-            "kind": "column",
-            "schema": "public",
-            "table": "conference_referral_batches",
-            "name": "discount_percent",
-            "type": "integer",
-            "notNull": true,
-            "defaultExpression": null
-          },
-          {
-            "kind": "column",
-            "schema": "public",
-            "table": "conference_referral_batches",
-            "name": "seats_per_code",
-            "type": "integer",
-            "notNull": true,
-            "defaultExpression": null
-          },
-          {
-            "kind": "column",
-            "schema": "public",
-            "table": "conference_referral_batches",
-            "name": "code_count",
-            "type": "integer",
-            "notNull": true,
-            "defaultExpression": null
-          },
-          {
-            "kind": "column",
-            "schema": "public",
-            "table": "conference_referral_batches",
-            "name": "request_key",
-            "type": "uuid",
-            "notNull": true,
-            "defaultExpression": null
-          },
-          {
-            "kind": "column",
-            "schema": "public",
-            "table": "conference_referral_codes",
-            "name": "batch_id",
-            "type": "uuid",
-            "notNull": true,
-            "defaultExpression": null
-          },
-          {
-            "kind": "column",
-            "schema": "public",
-            "table": "conference_referral_codes",
-            "name": "code_hash",
-            "type": "bytea",
-            "notNull": true,
-            "defaultExpression": null
-          },
-          {
-            "kind": "column",
-            "schema": "public",
-            "table": "conference_referral_codes",
-            "name": "position",
-            "type": "integer",
-            "notNull": true,
-            "defaultExpression": null
-          },
-          {
-            "kind": "column",
-            "schema": "public",
-            "table": "conference_referral_redemptions",
-            "name": "code_id",
-            "type": "uuid",
-            "notNull": true,
-            "defaultExpression": null
-          },
-          {
-            "kind": "column",
-            "schema": "public",
-            "table": "conference_referral_redemptions",
-            "name": "request_key",
-            "type": "uuid",
-            "notNull": true,
-            "defaultExpression": null
-          },
-          {
-            "kind": "column",
-            "schema": "public",
-            "table": "conference_referral_redemptions",
-            "name": "attendees",
-            "type": "jsonb",
-            "notNull": true,
-            "defaultExpression": null
-          },
-          {
-            "kind": "column",
-            "schema": "public",
-            "table": "conference_referral_redemptions",
-            "name": "state",
-            "type": "text",
-            "notNull": true,
-            "defaultExpression": null
-          },
-          {
-            "kind": "column",
-            "schema": "public",
-            "table": "conference_referral_redemptions",
-            "name": "order_id",
-            "type": "uuid",
-            "notNull": false,
-            "defaultExpression": null
-          },
-          {
-            "kind": "column",
-            "schema": "public",
-            "table": "conference_referral_redemptions",
-            "name": "complimentary_batch_id",
-            "type": "uuid",
-            "notNull": false,
-            "defaultExpression": null
-          },
-          {
-            "kind": "column",
-            "schema": "public",
-            "table": "conference_referral_redemptions",
-            "name": "base_amount_minor",
-            "type": "integer",
-            "notNull": true,
-            "defaultExpression": null
-          },
-          {
-            "kind": "column",
-            "schema": "public",
-            "table": "conference_referral_redemptions",
-            "name": "discount_amount_minor",
-            "type": "integer",
-            "notNull": true,
-            "defaultExpression": null
-          },
-          {
-            "kind": "column",
-            "schema": "public",
-            "table": "conference_referral_redemptions",
-            "name": "ticket_amount_minor",
-            "type": "integer",
-            "notNull": true,
-            "defaultExpression": null
-          },
-          {
-            "kind": "column",
-            "schema": "public",
-            "table": "conference_referral_redemptions",
-            "name": "processing_fee_minor",
-            "type": "integer",
-            "notNull": true,
-            "defaultExpression": null
-          },
-          {
-            "kind": "column",
-            "schema": "public",
-            "table": "conference_referral_redemptions",
-            "name": "gross_amount_minor",
-            "type": "integer",
-            "notNull": true,
-            "defaultExpression": null
-          },
-          {
-            "kind": "constraint",
-            "schema": "public",
-            "table": "conference_referral_batches",
-            "name": "conference_referral_batches_edition_id_fkey",
-            "contains": [
-              "FOREIGN KEY (edition_id) REFERENCES annual_conference_editions(id)"
-            ]
-          },
-          {
-            "kind": "constraint",
-            "schema": "public",
-            "table": "conference_referral_batches",
-            "name": "conference_referral_batches_discount_percent_check",
-            "contains": [
-              "CHECK (((discount_percent >= 1) AND (discount_percent <= 100)))"
-            ]
-          },
-          {
-            "kind": "constraint",
-            "schema": "public",
-            "table": "conference_referral_batches",
-            "name": "conference_referral_batches_seats_per_code_check",
-            "contains": [
-              "CHECK (((seats_per_code >= 1) AND (seats_per_code <= 100)))"
-            ]
-          },
-          {
-            "kind": "constraint",
-            "schema": "public",
-            "table": "conference_referral_batches",
-            "name": "conference_referral_batches_code_count_check",
-            "contains": [
-              "CHECK (((code_count >= 1) AND (code_count <= 500)))"
-            ]
-          },
-          {
-            "kind": "constraint",
-            "schema": "public",
-            "table": "conference_referral_codes",
-            "name": "conference_referral_codes_batch_id_fkey",
-            "contains": [
-              "FOREIGN KEY (batch_id) REFERENCES conference_referral_batches(id)"
-            ]
-          },
-          {
-            "kind": "constraint",
-            "schema": "public",
-            "table": "conference_referral_codes",
-            "name": "conference_referral_codes_code_hash_key",
-            "contains": [
-              "UNIQUE (code_hash)"
-            ]
-          },
-          {
-            "kind": "constraint",
-            "schema": "public",
-            "table": "conference_referral_codes",
-            "name": "conference_referral_codes_batch_id_position_key",
-            "contains": [
-              "UNIQUE (batch_id, \"position\")"
-            ]
-          },
-          {
-            "kind": "constraint",
-            "schema": "public",
-            "table": "conference_referral_redemptions",
-            "name": "conference_referral_redemptions_code_id_fkey",
-            "contains": [
-              "FOREIGN KEY (code_id) REFERENCES conference_referral_codes(id)"
-            ]
-          },
-          {
-            "kind": "constraint",
-            "schema": "public",
-            "table": "conference_referral_redemptions",
-            "name": "conference_referral_redemptions_order_id_fkey",
-            "contains": [
-              "FOREIGN KEY (order_id) REFERENCES annual_conference_ticket_orders(id)"
-            ]
-          },
-          {
-            "kind": "constraint",
-            "schema": "public",
-            "table": "conference_referral_redemptions",
-            "name": "conference_referral_redemptions_complimentary_batch_id_fkey",
-            "contains": [
-              "FOREIGN KEY (complimentary_batch_id) REFERENCES annual_conference_complimentary_batches(id)"
-            ]
-          },
-          {
-            "kind": "constraint",
-            "schema": "public",
-            "table": "conference_referral_redemptions",
-            "name": "conference_referral_redemptions_check",
-            "contains": [
-              "CHECK ((base_amount_minor = (discount_amount_minor + ticket_amount_minor)))"
-            ]
-          },
-          {
-            "kind": "constraint",
-            "schema": "public",
-            "table": "conference_referral_redemptions",
-            "name": "conference_referral_redemptions_check1",
-            "contains": [
-              "CHECK ((gross_amount_minor = (ticket_amount_minor + processing_fee_minor)))"
-            ]
-          },
-          {
-            "kind": "constraint",
-            "schema": "public",
-            "table": "conference_referral_redemptions",
-            "name": "conference_referral_redemptions_state_check",
-            "contains": [
-              "CHECK ((state = ANY (ARRAY['pending'::text, 'paid'::text, 'issued_free'::text, 'expired'::text, 'failed'::text, 'refund_required'::text, 'refunded'::text])))"
-            ]
-          },
-          {
-            "kind": "index",
-            "schema": "public",
-            "table": "conference_referral_redemptions",
-            "name": "conference_referral_code_in_use",
-            "contains": [
-              "CREATE UNIQUE INDEX conference_referral_code_in_use ON public.conference_referral_redemptions USING btree (code_id) WHERE (state = ANY (ARRAY['pending'::text, 'paid'::text, 'issued_free'::text]))"
-            ]
-          },
-          {
-            "kind": "index",
-            "schema": "public",
-            "table": "conference_referral_redemptions",
-            "name": "conference_referral_redemptions_request_key_key",
-            "contains": [
-              "CREATE UNIQUE INDEX conference_referral_redemptions_request_key_key ON public.conference_referral_redemptions USING btree (request_key)"
-            ]
-          },
-          {
-            "kind": "index",
-            "schema": "public",
-            "table": "conference_referral_batches",
-            "name": "conference_referral_batches_request_key_key",
-            "contains": [
-              "CREATE UNIQUE INDEX conference_referral_batches_request_key_key ON public.conference_referral_batches USING btree (request_key)"
-            ]
-          },
-          {
-            "kind": "function",
-            "schema": "public",
-            "name": "conference_referral_code_text",
-            "argumentTypes": "bytea, integer",
-            "result": "text",
-            "language": "sql",
-            "bodySha256": "cc2e65e70bfa0f5efbfe066a5cd00f1d167ad598d08b762c0467fe29cf09f300",
-            "securityDefiner": false,
-            "searchPath": "public",
-            "private": true,
-            "serviceExecute": false
-          },
-          {
-            "kind": "function",
-            "schema": "public",
-            "name": "lookup_conference_referral_code",
-            "argumentTypes": "uuid, text",
-            "result": "uuid",
-            "language": "sql",
-            "bodySha256": "ff56cb5d065edff04bf6541af1a8e7f3eeb7132c8f0e2bf059c8ed970c3debb1",
-            "securityDefiner": true,
-            "searchPath": "public",
-            "private": true,
-            "serviceExecute": false
-          },
-          {
-            "kind": "function",
-            "schema": "public",
-            "name": "conference_referral_batch_codes",
-            "argumentTypes": "uuid, uuid",
-            "result": "jsonb",
-            "language": "sql",
-            "bodySha256": "e6fe2c5238f838942009ad2e8c6904d182d2ee5c8eb6b1ccc6575001e70595b3",
-            "securityDefiner": true,
-            "searchPath": "public",
-            "private": true,
-            "serviceExecute": true
-          },
-          {
-            "kind": "function",
-            "schema": "public",
-            "name": "create_conference_referral_batch",
-            "argumentTypes": "uuid, text, integer, integer, integer, timestamp with time zone, uuid, text",
-            "result": "jsonb",
-            "language": "plpgsql",
-            "bodySha256": "721d228c0420b516fb7baf3276525529a40c9f642e6ffa253f4c1892bbdfa4ec",
-            "securityDefiner": true,
-            "searchPath": "public",
-            "private": true,
-            "serviceExecute": true
-          },
-          {
-            "kind": "function",
-            "schema": "public",
-            "name": "get_conference_referral_coupon_quote",
-            "argumentTypes": "uuid, text, bigint",
-            "result": "jsonb",
-            "language": "plpgsql",
-            "bodySha256": "8cf55663f2aeb9dbb8fbe6899bc530c0e72ac546610edba08e15bd5414001473",
-            "securityDefiner": true,
-            "searchPath": "public",
-            "private": true,
-            "serviceExecute": true
-          },
-          {
-            "kind": "function",
-            "schema": "public",
-            "name": "list_conference_referral_batches",
-            "argumentTypes": "uuid, integer, integer",
-            "result": "jsonb",
-            "language": "sql",
-            "bodySha256": "9e93059b16a1ac9a1f6ad4978b66eef722d8e7dfec6b57219db82858cb23e0cc",
-            "securityDefiner": true,
-            "searchPath": "public",
-            "private": true,
-            "serviceExecute": true
-          },
-          {
-            "kind": "function",
-            "schema": "public",
-            "name": "get_conference_referral_batch_report",
-            "argumentTypes": "uuid, uuid, integer, integer",
-            "result": "jsonb",
-            "language": "sql",
-            "bodySha256": "b000d913452ae34c99fb3689210e8e87cd29f79d04117b97b3d8307f67805c65",
-            "securityDefiner": true,
-            "searchPath": "public",
-            "private": true,
-            "serviceExecute": true
-          }
-        ]
-      },
-      {
-        "file": "20261206121000_referral_coupon_checkout.sql",
-        "sha256": "ae764893dda897428818f418b13b28f7472aa853247f57e81fed7bd6ed70a071",
-        "checks": [
-          {
-            "kind": "constraint",
-            "schema": "public",
-            "table": "annual_conference_flexible_ticket_allocations",
-            "name": "annual_conference_flexible_ticket_allocations_kind",
-            "contains": [
-              "CHECK ((allocation_kind = ANY (ARRAY['self'::text, 'gift'::text, 'buyer_managed'::text, 'community_managed'::text, 'community_shareable'::text, 'referral_named'::text])))"
-            ]
-          },
-          {
-            "kind": "constraint",
-            "schema": "public",
-            "table": "annual_conference_flexible_ticket_allocations",
-            "name": "annual_conference_flexible_ticket_allocations_identity",
-            "contains": [
-              "CHECK ((((allocation_kind = ANY (ARRAY['self'::text, 'referral_named'::text])) AND (recipient_name IS NOT NULL) AND (recipient_email IS NOT NULL)) OR ((allocation_kind = 'gift'::text) AND (recipient_name IS NULL) AND (recipient_email IS NOT NULL)) OR ((allocation_kind = ANY (ARRAY['buyer_managed'::text, 'community_managed'::text, 'community_shareable'::text])) AND (recipient_name IS NULL) AND (recipient_email IS NULL))))"
-            ]
-          },
-          {
-            "kind": "function",
-            "schema": "public",
-            "name": "create_conference_referral_checkout",
-            "argumentTypes": "uuid, text, text, text, jsonb, uuid, text, bigint, text",
-            "result": "jsonb",
-            "language": "plpgsql",
-            "bodySha256": "dac3497746465f910944eec1c3b65b44cc605f4234e582848b7a7be69a32d36e",
-            "securityDefiner": true,
-            "searchPath": "public",
-            "private": true,
-            "serviceExecute": true
-          }
-        ]
-      },
-      {
-        "file": "20261206122000_referral_coupon_settlement.sql",
-        "sha256": "d6e66da2d2a1e415a75a68e62e37fbf4ce2c3c8462be4d1b8ea56219c2df4d90",
-        "checks": [
-          {
-            "kind": "function",
-            "schema": "public",
-            "name": "reject_referral_fixed_seat_refund",
-            "argumentTypes": "",
-            "result": "trigger",
-            "language": "plpgsql",
-            "bodySha256": "a4169ac6281422fa3480c83d97fe8301b50b2d1e4c50321389a80395070108bb",
-            "securityDefiner": true,
-            "searchPath": "public",
-            "private": true,
-            "serviceExecute": false
-          },
-          {
-            "kind": "function",
-            "schema": "public",
-            "name": "confirm_referral_flexible_payment_merchant_absorbed",
-            "argumentTypes": "uuid, text, text, text, text, integer, text, text, jsonb",
-            "result": "annual_conference_ticket_orders",
-            "language": "plpgsql",
-            "bodySha256": "39461916763f84d011732e9b5978121083eb22efbcdd4bf138dcf5485796f09d",
-            "securityDefiner": true,
-            "searchPath": "public",
-            "private": true,
-            "serviceExecute": false
-          },
-          {
-            "kind": "function",
-            "schema": "public",
-            "name": "confirm_referral_flexible_payment",
-            "argumentTypes": "uuid, text, text, text, text, integer, text, text, jsonb",
-            "result": "annual_conference_ticket_orders",
-            "language": "plpgsql",
-            "bodySha256": "8809c7c4d64d6bd166215c7e7ebc0dfa608cedd12d421f977da1a6724d4b71c1",
-            "securityDefiner": true,
-            "searchPath": "public",
-            "private": true,
-            "serviceExecute": false
-          },
-          {
-            "kind": "function",
-            "schema": "public",
-            "name": "confirm_nonreferral_flexible_payment",
-            "argumentTypes": "uuid, text, text, text, text, integer, text, text, jsonb",
-            "result": "annual_conference_ticket_orders",
-            "language": "plpgsql",
-            "bodySha256": "594967eb31f518459e43d72c2c3a46e2e4e6ce2be1e82cd42ada01cd9a7c0039",
-            "securityDefiner": true,
-            "searchPath": "public",
-            "private": true,
-            "serviceExecute": false
-          },
-          {
-            "kind": "function",
-            "schema": "public",
-            "name": "confirm_annual_conference_flexible_ticket_payment",
-            "argumentTypes": "uuid, text, text, text, text, integer, text, text, jsonb",
-            "result": "annual_conference_ticket_orders",
-            "language": "plpgsql",
-            "bodySha256": "44d2ef62404a041eccf0d4de1ce60159a6d9912770a9b480a77646dda730fdc2",
-            "securityDefiner": true,
-            "searchPath": "public",
-            "private": true,
-            "serviceExecute": true
-          },
-          {
-            "kind": "function",
-            "schema": "public",
-            "name": "get_managed_conference_checkout_settings",
-            "argumentTypes": "integer",
-            "result": "jsonb",
-            "language": "sql",
-            "bodySha256": "ccf6b39aeb4c19d31acc3380d1c133b4f75db0c455bfaaa6951333f35b2328d1",
-            "securityDefiner": true,
-            "searchPath": "public",
-            "private": true,
-            "serviceExecute": true
-          },
-          {
-            "kind": "trigger",
-            "schema": "public",
-            "table": "annual_conference_flexible_ticket_refunds",
-            "name": "reject_referral_fixed_seat_refund",
-            "function": "reject_referral_fixed_seat_refund",
-            "functionSchema": "public",
-            "contains": [
-              "CREATE TRIGGER reject_referral_fixed_seat_refund BEFORE INSERT OR UPDATE ON public.annual_conference_flexible_ticket_refunds FOR EACH ROW EXECUTE FUNCTION reject_referral_fixed_seat_refund()"
-            ]
-          }
-        ]
-      },
-      {
-        "file": "20261207120000_referral_coupon_batch_controls.sql",
-        "sha256": "aaf976a85bd694b6bfcdc1c45120cf936c7035e0262a58035c959119c2f6e3d7",
-        "checks": [
-          {
-            "kind": "column",
-            "schema": "public",
-            "table": "conference_referral_batches",
-            "name": "paused",
-            "type": "boolean",
-            "notNull": true,
-            "defaultExpression": "false"
-          },
-          {
-            "kind": "column",
-            "schema": "public",
-            "table": "conference_referral_batches",
-            "name": "deleted_at",
-            "type": "timestamp with time zone",
-            "notNull": false,
-            "defaultExpression": null
-          },
-          {
-            "kind": "function",
-            "schema": "public",
-            "name": "set_conference_referral_batch_paused",
-            "argumentTypes": "uuid, uuid, boolean",
-            "result": "jsonb",
-            "language": "sql",
-            "bodySha256": "f40f8f4c100b13220a8d662c2744947ca07178ba1fd9dbf969fdb1317172ce25",
-            "securityDefiner": true,
-            "searchPath": "public",
-            "private": true,
-            "serviceExecute": true
-          },
-          {
-            "kind": "function",
-            "schema": "public",
-            "name": "remove_conference_referral_batch",
-            "argumentTypes": "uuid, uuid",
-            "result": "jsonb",
-            "language": "sql",
-            "bodySha256": "f9df22289237a02476e823dd673355e540b36296d100b8f373c8f35e041e15e5",
-            "securityDefiner": true,
-            "searchPath": "public",
-            "private": true,
-            "serviceExecute": true
-          }
-        ]
-      }
+    {
+      "file": "20261206120000_referral_coupon_batches.sql",
+      "sha256": "bcc07c7162a1bf0e1ca73430ceb054fd7282dfb5df77b5e865f14149c5c14fa5",
+      "checks": [
+        {
+          "kind": "table",
+          "schema": "public",
+          "name": "conference_referral_batches",
+          "rls": true,
+          "private": true
+        },
+        {
+          "kind": "table",
+          "schema": "public",
+          "name": "conference_referral_codes",
+          "rls": true,
+          "private": true
+        },
+        {
+          "kind": "table",
+          "schema": "public",
+          "name": "conference_referral_redemptions",
+          "rls": true,
+          "private": true
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "conference_referral_batches",
+          "name": "code_seed",
+          "type": "bytea",
+          "notNull": true,
+          "defaultExpression": "extensions.gen_random_bytes(32)"
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "conference_referral_batches",
+          "name": "discount_percent",
+          "type": "integer",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "conference_referral_batches",
+          "name": "seats_per_code",
+          "type": "integer",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "conference_referral_batches",
+          "name": "code_count",
+          "type": "integer",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "conference_referral_batches",
+          "name": "request_key",
+          "type": "uuid",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "conference_referral_codes",
+          "name": "batch_id",
+          "type": "uuid",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "conference_referral_codes",
+          "name": "code_hash",
+          "type": "bytea",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "conference_referral_codes",
+          "name": "position",
+          "type": "integer",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "conference_referral_redemptions",
+          "name": "code_id",
+          "type": "uuid",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "conference_referral_redemptions",
+          "name": "request_key",
+          "type": "uuid",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "conference_referral_redemptions",
+          "name": "attendees",
+          "type": "jsonb",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "conference_referral_redemptions",
+          "name": "state",
+          "type": "text",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "conference_referral_redemptions",
+          "name": "order_id",
+          "type": "uuid",
+          "notNull": false,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "conference_referral_redemptions",
+          "name": "complimentary_batch_id",
+          "type": "uuid",
+          "notNull": false,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "conference_referral_redemptions",
+          "name": "base_amount_minor",
+          "type": "integer",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "conference_referral_redemptions",
+          "name": "discount_amount_minor",
+          "type": "integer",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "conference_referral_redemptions",
+          "name": "ticket_amount_minor",
+          "type": "integer",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "conference_referral_redemptions",
+          "name": "processing_fee_minor",
+          "type": "integer",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "conference_referral_redemptions",
+          "name": "gross_amount_minor",
+          "type": "integer",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "constraint",
+          "schema": "public",
+          "table": "conference_referral_batches",
+          "name": "conference_referral_batches_edition_id_fkey",
+          "contains": [
+            "FOREIGN KEY (edition_id) REFERENCES annual_conference_editions(id)"
+          ]
+        },
+        {
+          "kind": "constraint",
+          "schema": "public",
+          "table": "conference_referral_batches",
+          "name": "conference_referral_batches_discount_percent_check",
+          "contains": [
+            "CHECK (((discount_percent >= 1) AND (discount_percent <= 100)))"
+          ]
+        },
+        {
+          "kind": "constraint",
+          "schema": "public",
+          "table": "conference_referral_batches",
+          "name": "conference_referral_batches_seats_per_code_check",
+          "contains": [
+            "CHECK (((seats_per_code >= 1) AND (seats_per_code <= 100)))"
+          ]
+        },
+        {
+          "kind": "constraint",
+          "schema": "public",
+          "table": "conference_referral_batches",
+          "name": "conference_referral_batches_code_count_check",
+          "contains": [
+            "CHECK (((code_count >= 1) AND (code_count <= 500)))"
+          ]
+        },
+        {
+          "kind": "constraint",
+          "schema": "public",
+          "table": "conference_referral_codes",
+          "name": "conference_referral_codes_batch_id_fkey",
+          "contains": [
+            "FOREIGN KEY (batch_id) REFERENCES conference_referral_batches(id)"
+          ]
+        },
+        {
+          "kind": "constraint",
+          "schema": "public",
+          "table": "conference_referral_codes",
+          "name": "conference_referral_codes_code_hash_key",
+          "contains": [
+            "UNIQUE (code_hash)"
+          ]
+        },
+        {
+          "kind": "constraint",
+          "schema": "public",
+          "table": "conference_referral_codes",
+          "name": "conference_referral_codes_batch_id_position_key",
+          "contains": [
+            "UNIQUE (batch_id, \"position\")"
+          ]
+        },
+        {
+          "kind": "constraint",
+          "schema": "public",
+          "table": "conference_referral_redemptions",
+          "name": "conference_referral_redemptions_code_id_fkey",
+          "contains": [
+            "FOREIGN KEY (code_id) REFERENCES conference_referral_codes(id)"
+          ]
+        },
+        {
+          "kind": "constraint",
+          "schema": "public",
+          "table": "conference_referral_redemptions",
+          "name": "conference_referral_redemptions_order_id_fkey",
+          "contains": [
+            "FOREIGN KEY (order_id) REFERENCES annual_conference_ticket_orders(id)"
+          ]
+        },
+        {
+          "kind": "constraint",
+          "schema": "public",
+          "table": "conference_referral_redemptions",
+          "name": "conference_referral_redemptions_complimentary_batch_id_fkey",
+          "contains": [
+            "FOREIGN KEY (complimentary_batch_id) REFERENCES annual_conference_complimentary_batches(id)"
+          ]
+        },
+        {
+          "kind": "constraint",
+          "schema": "public",
+          "table": "conference_referral_redemptions",
+          "name": "conference_referral_redemptions_check",
+          "contains": [
+            "CHECK ((base_amount_minor = (discount_amount_minor + ticket_amount_minor)))"
+          ]
+        },
+        {
+          "kind": "constraint",
+          "schema": "public",
+          "table": "conference_referral_redemptions",
+          "name": "conference_referral_redemptions_check1",
+          "contains": [
+            "CHECK ((gross_amount_minor = (ticket_amount_minor + processing_fee_minor)))"
+          ]
+        },
+        {
+          "kind": "constraint",
+          "schema": "public",
+          "table": "conference_referral_redemptions",
+          "name": "conference_referral_redemptions_state_check",
+          "contains": [
+            "CHECK ((state = ANY (ARRAY['pending'::text, 'paid'::text, 'issued_free'::text, 'expired'::text, 'failed'::text, 'refund_required'::text, 'refunded'::text])))"
+          ]
+        },
+        {
+          "kind": "index",
+          "schema": "public",
+          "table": "conference_referral_redemptions",
+          "name": "conference_referral_code_in_use",
+          "contains": [
+            "CREATE UNIQUE INDEX conference_referral_code_in_use ON public.conference_referral_redemptions USING btree (code_id) WHERE (state = ANY (ARRAY['pending'::text, 'paid'::text, 'issued_free'::text]))"
+          ]
+        },
+        {
+          "kind": "index",
+          "schema": "public",
+          "table": "conference_referral_redemptions",
+          "name": "conference_referral_redemptions_request_key_key",
+          "contains": [
+            "CREATE UNIQUE INDEX conference_referral_redemptions_request_key_key ON public.conference_referral_redemptions USING btree (request_key)"
+          ]
+        },
+        {
+          "kind": "index",
+          "schema": "public",
+          "table": "conference_referral_batches",
+          "name": "conference_referral_batches_request_key_key",
+          "contains": [
+            "CREATE UNIQUE INDEX conference_referral_batches_request_key_key ON public.conference_referral_batches USING btree (request_key)"
+          ]
+        },
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "conference_referral_code_text",
+          "argumentTypes": "bytea, integer",
+          "result": "text",
+          "language": "sql",
+          "bodySha256": "cc2e65e70bfa0f5efbfe066a5cd00f1d167ad598d08b762c0467fe29cf09f300",
+          "securityDefiner": false,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": false
+        },
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "lookup_conference_referral_code",
+          "argumentTypes": "uuid, text",
+          "result": "uuid",
+          "language": "sql",
+          "bodySha256": "ff56cb5d065edff04bf6541af1a8e7f3eeb7132c8f0e2bf059c8ed970c3debb1",
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": false
+        },
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "get_conference_referral_coupon_quote",
+          "argumentTypes": "uuid, text, bigint",
+          "result": "jsonb",
+          "language": "plpgsql",
+          "bodySha256": "8cf55663f2aeb9dbb8fbe6899bc530c0e72ac546610edba08e15bd5414001473",
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": true
+        },
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "list_conference_referral_batches",
+          "argumentTypes": "uuid, integer, integer",
+          "result": "jsonb",
+          "language": "sql",
+          "bodySha256": "9e93059b16a1ac9a1f6ad4978b66eef722d8e7dfec6b57219db82858cb23e0cc",
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": true
+        },
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "get_conference_referral_batch_report",
+          "argumentTypes": "uuid, uuid, integer, integer",
+          "result": "jsonb",
+          "language": "sql",
+          "bodySha256": "b000d913452ae34c99fb3689210e8e87cd29f79d04117b97b3d8307f67805c65",
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": true
+        }
+      ]
+    },
+    {
+      "file": "20261206121000_referral_coupon_checkout.sql",
+      "sha256": "ae764893dda897428818f418b13b28f7472aa853247f57e81fed7bd6ed70a071",
+      "checks": [
+        {
+          "kind": "constraint",
+          "schema": "public",
+          "table": "annual_conference_flexible_ticket_allocations",
+          "name": "annual_conference_flexible_ticket_allocations_kind",
+          "contains": [
+            "CHECK ((allocation_kind = ANY (ARRAY['self'::text, 'gift'::text, 'buyer_managed'::text, 'community_managed'::text, 'community_shareable'::text, 'referral_named'::text])))"
+          ]
+        },
+        {
+          "kind": "constraint",
+          "schema": "public",
+          "table": "annual_conference_flexible_ticket_allocations",
+          "name": "annual_conference_flexible_ticket_allocations_identity",
+          "contains": [
+            "CHECK ((((allocation_kind = ANY (ARRAY['self'::text, 'referral_named'::text])) AND (recipient_name IS NOT NULL) AND (recipient_email IS NOT NULL)) OR ((allocation_kind = 'gift'::text) AND (recipient_name IS NULL) AND (recipient_email IS NOT NULL)) OR ((allocation_kind = ANY (ARRAY['buyer_managed'::text, 'community_managed'::text, 'community_shareable'::text])) AND (recipient_name IS NULL) AND (recipient_email IS NULL))))"
+          ]
+        },
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "create_conference_referral_checkout",
+          "argumentTypes": "uuid, text, text, text, jsonb, uuid, text, bigint, text",
+          "result": "jsonb",
+          "language": "plpgsql",
+          "bodySha256": "dac3497746465f910944eec1c3b65b44cc605f4234e582848b7a7be69a32d36e",
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": true
+        }
+      ]
+    },
+    {
+      "file": "20261206122000_referral_coupon_settlement.sql",
+      "sha256": "d6e66da2d2a1e415a75a68e62e37fbf4ce2c3c8462be4d1b8ea56219c2df4d90",
+      "checks": [
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "reject_referral_fixed_seat_refund",
+          "argumentTypes": "",
+          "result": "trigger",
+          "language": "plpgsql",
+          "bodySha256": "a4169ac6281422fa3480c83d97fe8301b50b2d1e4c50321389a80395070108bb",
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": false
+        },
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "confirm_referral_flexible_payment_merchant_absorbed",
+          "argumentTypes": "uuid, text, text, text, text, integer, text, text, jsonb",
+          "result": "annual_conference_ticket_orders",
+          "language": "plpgsql",
+          "bodySha256": "39461916763f84d011732e9b5978121083eb22efbcdd4bf138dcf5485796f09d",
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": false
+        },
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "confirm_referral_flexible_payment",
+          "argumentTypes": "uuid, text, text, text, text, integer, text, text, jsonb",
+          "result": "annual_conference_ticket_orders",
+          "language": "plpgsql",
+          "bodySha256": "8809c7c4d64d6bd166215c7e7ebc0dfa608cedd12d421f977da1a6724d4b71c1",
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": false
+        },
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "confirm_nonreferral_flexible_payment",
+          "argumentTypes": "uuid, text, text, text, text, integer, text, text, jsonb",
+          "result": "annual_conference_ticket_orders",
+          "language": "plpgsql",
+          "bodySha256": "594967eb31f518459e43d72c2c3a46e2e4e6ce2be1e82cd42ada01cd9a7c0039",
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": false
+        },
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "confirm_annual_conference_flexible_ticket_payment",
+          "argumentTypes": "uuid, text, text, text, text, integer, text, text, jsonb",
+          "result": "annual_conference_ticket_orders",
+          "language": "plpgsql",
+          "bodySha256": "44d2ef62404a041eccf0d4de1ce60159a6d9912770a9b480a77646dda730fdc2",
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": true
+        },
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "get_managed_conference_checkout_settings",
+          "argumentTypes": "integer",
+          "result": "jsonb",
+          "language": "sql",
+          "bodySha256": "ccf6b39aeb4c19d31acc3380d1c133b4f75db0c455bfaaa6951333f35b2328d1",
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": true
+        },
+        {
+          "kind": "trigger",
+          "schema": "public",
+          "table": "annual_conference_flexible_ticket_refunds",
+          "name": "reject_referral_fixed_seat_refund",
+          "function": "reject_referral_fixed_seat_refund",
+          "functionSchema": "public",
+          "contains": [
+            "CREATE TRIGGER reject_referral_fixed_seat_refund BEFORE INSERT OR UPDATE ON public.annual_conference_flexible_ticket_refunds FOR EACH ROW EXECUTE FUNCTION reject_referral_fixed_seat_refund()"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "20261207120000_referral_coupon_batch_controls.sql",
+      "sha256": "aaf976a85bd694b6bfcdc1c45120cf936c7035e0262a58035c959119c2f6e3d7",
+      "checks": [
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "conference_referral_batches",
+          "name": "paused",
+          "type": "boolean",
+          "notNull": true,
+          "defaultExpression": "false"
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "conference_referral_batches",
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "notNull": false,
+          "defaultExpression": null
+        },
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "set_conference_referral_batch_paused",
+          "argumentTypes": "uuid, uuid, boolean",
+          "result": "jsonb",
+          "language": "sql",
+          "bodySha256": "f40f8f4c100b13220a8d662c2744947ca07178ba1fd9dbf969fdb1317172ce25",
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": true
+        },
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "remove_conference_referral_batch",
+          "argumentTypes": "uuid, uuid",
+          "result": "jsonb",
+          "language": "sql",
+          "bodySha256": "f9df22289237a02476e823dd673355e540b36296d100b8f373c8f35e041e15e5",
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": true
+        }
+      ]
+    },
+    {
+      "file": "20261209160000_referral_coupon_custom_code.sql",
+      "sha256": "d1da0a9f661f7f055f0410915e2272eddfeb31581985debe392653276a5ba41d",
+      "checks": [
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "conference_referral_batches",
+          "name": "custom_codes",
+          "type": "text[]",
+          "notNull": false,
+          "defaultExpression": null
+        },
+        {
+          "kind": "constraint",
+          "schema": "public",
+          "table": "conference_referral_batches",
+          "name": "conference_referral_batches_custom_codes_check",
+          "contains": [
+            "custom_codes",
+            "code_count"
+          ]
+        },
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "conference_referral_batch_codes",
+          "argumentTypes": "uuid, uuid",
+          "result": "jsonb",
+          "language": "sql",
+          "bodySha256": "137b45eae9edab84d419be51ba88f3b5459d6808617465bc3bb955889c859821",
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": true
+        },
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "create_conference_referral_batch",
+          "argumentTypes": "uuid, text, integer, integer, integer, timestamp with time zone, uuid, text, text[]",
+          "result": "jsonb",
+          "language": "plpgsql",
+          "bodySha256": "40d40319055191e44d3eb90734cd10bfe56d74aca238c26ca1c9f50ea5a3177d",
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": true
+        }
+      ]
+    }
   ]
 }

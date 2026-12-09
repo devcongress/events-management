@@ -56,16 +56,26 @@ export function registerConferenceReferralBatches(app: Hono<AppBindings>) {
         p_edition_id: await editionId(c), p_referrer: batch.referrer, p_actor: actor.email,
         p_discount_percent: batch.discount_percent, p_seats_per_code: batch.seats_per_code,
         p_code_count: batch.code_count, p_expires_at: batch.expires_at, p_request_key: batch.request_key,
+        p_custom_codes: batch.custom_codes ?? null,
       }));
 
       await recordProtectedMutationAudit(c, {
         action: 'annual_conference.referral_batch.create', targetType: 'referral_batch', targetId: result.id,
-        metadata: { edition_year: 2026, code_count: batch.code_count, seats_per_code: batch.seats_per_code, discount_percent: batch.discount_percent },
+        metadata: {
+          edition_year: 2026,
+          code_count: batch.code_count,
+          seats_per_code: batch.seats_per_code,
+          discount_percent: batch.discount_percent,
+          custom_code_count: batch.custom_codes?.length ?? 0,
+        },
       });
 
       return c.json(result, 201);
     } catch (error) {
       if (error instanceof Error && error.message.includes('referral_expiry_invalid')) return c.json({ error: 'Choose a future expiry.' }, 400);
+      if (error instanceof Error && error.message.includes('referral_custom_code_invalid')) return c.json({ error: 'Use 3 to 64 letters, numbers, or hyphens for every custom coupon code.' }, 400);
+      if (error instanceof Error && error.message.includes('referral_custom_code_duplicate')) return c.json({ error: 'Each custom coupon code in the batch must be unique.' }, 400);
+      if (error instanceof Error && error.message.includes('referral_custom_code_exists')) return c.json({ error: 'One of these coupon codes already exists. Choose different codes.' }, 409);
       if (error instanceof Error && error.message.includes('referral_request_conflict')) return c.json({ error: 'This request was already used for a different batch.' }, 409);
 
       return c.json({ error: 'Batch creation could not be confirmed. Retry with the same details.' }, 503);

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import {
+  isValidCustomReferralCode,
+  normalizeCustomReferralCode,
   referralBatchCodes,
   referralBatchList,
   referralBatchPauseResult,
@@ -24,7 +26,24 @@ const isBrowser = typeof document !== 'undefined';
 const endpoint = '/api/annual-conference/2026/ticketing/referral-coupons';
 const pageSize = 5;
 const activityPageSize = 10;
-const form = reactive({ referrer: '', discount_percent: 100, seats_per_code: 1, code_count: 1, expires_at: '' });
+const form = reactive({
+  referrer: '',
+  code_mode: 'generate' as 'generate' | 'custom',
+  custom_codes: [''],
+  discount_percent: 100,
+  seats_per_code: 1,
+  code_count: 1,
+  expires_at: '',
+});
+const customCodeCount = computed(() => (
+  Number.isInteger(form.code_count) && form.code_count >= 1 ? Math.min(form.code_count, 500) : 1
+));
+
+watch(customCodeCount, (count) => {
+  while (form.custom_codes.length < count) {
+    form.custom_codes.push('');
+  }
+}, { immediate: true });
 const page = ref(1);
 const activityPage = ref(1);
 const batches = ref<ReferralBatchList | null>(null);
@@ -309,10 +328,37 @@ async function openCreateDrawer(event?: Event) {
 async function createBatch() {
   if (creating.value || !props.active) return;
   const expiry = form.expires_at ? new Date(form.expires_at) : null;
+  const isCustom = form.code_mode === 'custom';
+  const codeCount = form.code_count;
+  const customCodes = isCustom
+    ? form.custom_codes.slice(0, Number.isInteger(codeCount) && codeCount > 0 ? codeCount : 0).map(normalizeCustomReferralCode)
+    : null;
+
+  if (customCodes) {
+    if (customCodes.length !== codeCount || customCodes.some((code) => !isValidCustomReferralCode(code))) {
+      createError.value = 'Enter 3 to 64 letters, numbers, or hyphens for every custom coupon code.';
+
+      return;
+    }
+
+    const seen = new Set<string>();
+
+    for (const code of customCodes) {
+      const normalizedKey = code.replaceAll('-', '');
+
+      if (seen.has(normalizedKey)) {
+        createError.value = 'Each custom coupon code in the batch must be unique.';
+
+        return;
+      }
+
+      seen.add(normalizedKey);
+    }
+  }
 
   if (!form.referrer.trim() || !Number.isInteger(form.discount_percent) || form.discount_percent < 1 || form.discount_percent > 100
     || !Number.isInteger(form.seats_per_code) || form.seats_per_code < 1 || form.seats_per_code > 100
-    || !Number.isInteger(form.code_count) || form.code_count < 1 || form.code_count > 500
+    || !Number.isInteger(codeCount) || codeCount < 1 || codeCount > 500
     || (expiry && (!Number.isFinite(expiry.getTime()) || expiry.getTime() <= Date.now()))) {
     createError.value = 'Check the referrer, numbers and future expiry before creating the batch.';
 
@@ -322,7 +368,8 @@ async function createBatch() {
     referrer: form.referrer.trim(),
     discount_percent: form.discount_percent,
     seats_per_code: form.seats_per_code,
-    code_count: form.code_count,
+    code_count: codeCount,
+    custom_codes: customCodes,
     expires_at: expiry?.toISOString() ?? null,
   };
   const fingerprint = JSON.stringify(input);
@@ -355,6 +402,7 @@ async function createBatch() {
       if (!mounted || !props.active) return;
       feedback.value = `Created batch for ${input.referrer}.`;
       form.referrer = '';
+      form.custom_codes = Array.from({ length: customCodeCount.value }, () => '');
       form.expires_at = '';
       requestFingerprint = '';
       requestKey = '';
@@ -671,11 +719,11 @@ onBeforeUnmount(() => {
   <Teleport to="body" :disabled="!isBrowser">
     <Transition name="referral-drawer" :css="isBrowser">
       <div v-if="drawerOpen" class="referral-drawer-backdrop fixed inset-0 z-[110] flex justify-end" role="presentation" @click.self="closeDrawer()">
-        <aside ref="drawerPanel" class="referral-drawer flex h-full w-full max-w-xl flex-col border-l border-dc-border bg-dc-paper shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="referral-drawer-title" aria-describedby="referral-drawer-description" tabindex="-1" @keydown="handleDrawerKeydown">
-          <header class="flex shrink-0 items-start justify-between gap-5 border-b border-dc-border px-5 py-5 sm:px-6">
+        <aside ref="drawerPanel" class="referral-drawer flex h-full w-full max-w-xl flex-col bg-dc-paper shadow-2xl sm:border-l sm:border-dc-border" role="dialog" aria-modal="true" aria-labelledby="referral-drawer-title" aria-describedby="referral-drawer-description" tabindex="-1" @keydown="handleDrawerKeydown">
+          <header class="flex shrink-0 items-start justify-between gap-3 border-b border-dc-border px-4 py-4 sm:gap-5 sm:px-6 sm:py-5">
             <div class="min-w-0">
               <p class="editorial-eyebrow">{{ createDrawerOpen ? 'Live checkout · New batch' : 'Live checkout · Referral batch' }}</p>
-              <h2 id="referral-drawer-title" class="mt-1 break-words text-2xl font-semibold text-dc-ink">{{ createDrawerOpen ? 'Create a referral batch' : selectedBatch?.referrer }}</h2>
+              <h2 id="referral-drawer-title" class="mt-1 break-words text-xl font-semibold text-dc-ink sm:text-2xl">{{ createDrawerOpen ? 'Create a referral batch' : selectedBatch?.referrer }}</h2>
               <p id="referral-drawer-description" class="mt-2 text-sm leading-6 text-dc-gray">
                 <template v-if="createDrawerOpen">Generate single-use codes with a fixed discount and seat count.</template>
                 <template v-else-if="selectedBatch">Created {{ date(selectedBatch.created_at) }} · {{ selectedBatch.expires_at ? `Expires ${date(selectedBatch.expires_at)}` : 'No expiry' }}</template>
@@ -686,26 +734,83 @@ onBeforeUnmount(() => {
             </button>
           </header>
 
-          <div v-if="createDrawerOpen" class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
+          <div v-if="createDrawerOpen" class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5">
             <form class="space-y-4" @submit.prevent="createBatch">
-              <fieldset :disabled="creating" class="space-y-4">
-                <label class="block">
+              <fieldset :disabled="creating" class="min-w-0 space-y-4">
+                <label class="block min-w-0">
                   <span class="editorial-label">Referrer</span>
-                  <input id="referral-referrer" v-model="form.referrer" class="editorial-input mt-2 block" type="text" maxlength="120" required autocomplete="off" placeholder="e.g. KwekuTech">
+                  <input id="referral-referrer" v-model="form.referrer" class="editorial-input mt-2 block w-full min-w-0" type="text" maxlength="120" required autocomplete="off" placeholder="e.g. KwekuTech">
                 </label>
-                <div class="grid gap-4 sm:grid-cols-3">
-                  <label class="block">
+                <div>
+                  <span class="editorial-label">Coupon code</span>
+                  <div class="relative mt-2 grid grid-cols-2 rounded-md border border-dc-border bg-dc-canvas/70 p-1" role="group" aria-label="Coupon code mode">
+                    <span
+                      aria-hidden="true"
+                      class="referral-code-mode-thumb pointer-events-none absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded border border-dc-ink/25 bg-dc-yellow shadow-[0_1px_0_rgba(17,17,17,0.14)]"
+                      :class="form.code_mode === 'custom' ? 'translate-x-full' : 'translate-x-0'"
+                    />
+                    <button
+                      type="button"
+                      class="motion-press relative z-10 min-h-11 rounded px-2 text-center text-xs font-semibold leading-tight transition-colors duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-dc-pink sm:px-3 sm:text-sm"
+                      :class="form.code_mode === 'generate' ? 'text-dc-ink' : 'text-dc-gray hover:text-dc-ink'"
+                      :aria-pressed="form.code_mode === 'generate'"
+                      @click="form.code_mode = 'generate'"
+                    >
+                      Generate codes
+                    </button>
+                    <button
+                      type="button"
+                      class="motion-press relative z-10 min-h-11 rounded px-2 text-center text-xs font-semibold leading-tight transition-colors duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-dc-pink sm:px-3 sm:text-sm"
+                      :class="form.code_mode === 'custom' ? 'text-dc-ink' : 'text-dc-gray hover:text-dc-ink'"
+                      :aria-pressed="form.code_mode === 'custom'"
+                      @click="form.code_mode = 'custom'"
+                    >
+                      Enter custom codes
+                    </button>
+                  </div>
+                </div>
+                <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <label class="block min-w-0">
                     <span class="editorial-label">Discount (%)</span>
-                    <input v-model.number="form.discount_percent" class="editorial-input mt-2 block" type="number" min="1" max="100" step="1" required>
+                    <input v-model.number="form.discount_percent" class="editorial-input mt-2 block w-full min-w-0" type="number" inputmode="numeric" min="1" max="100" step="1" required>
                   </label>
-                  <label class="block">
+                  <label class="block min-w-0">
                     <span class="editorial-label">Seats per code</span>
-                    <input v-model.number="form.seats_per_code" class="editorial-input mt-2 block" type="number" min="1" max="100" step="1" required>
+                    <input v-model.number="form.seats_per_code" class="editorial-input mt-2 block w-full min-w-0" type="number" inputmode="numeric" min="1" max="100" step="1" required>
                   </label>
-                  <label class="block">
+                  <label class="block min-w-0">
                     <span class="editorial-label">Codes in batch</span>
-                    <input v-model.number="form.code_count" class="editorial-input mt-2 block" type="number" min="1" max="500" step="1" required>
+                    <input v-model.number="form.code_count" class="editorial-input mt-2 block w-full min-w-0" type="number" inputmode="numeric" min="1" max="500" step="1" required>
                   </label>
+                </div>
+                <div v-if="form.code_mode === 'custom'" class="space-y-2.5">
+                  <div class="flex flex-wrap items-baseline justify-between gap-2">
+                    <span class="editorial-label">{{ customCodeCount === 1 ? 'Custom code' : 'Custom codes' }}</span>
+                    <span class="text-xs text-dc-gray">3 to 64 letters, numbers, or hyphens</span>
+                  </div>
+                  <div class="max-h-64 space-y-2 overflow-y-auto pr-1">
+                    <label
+                      v-for="(_, index) in customCodeCount"
+                      :key="index"
+                      :for="`referral-custom-code-${index + 1}`"
+                      class="flex items-center gap-2.5"
+                    >
+                      <span class="w-14 shrink-0 font-mono text-xs font-semibold text-dc-gray">Code {{ index + 1 }}</span>
+                      <input
+                        :id="`referral-custom-code-${index + 1}`"
+                        v-model="form.custom_codes[index]"
+                        class="editorial-input block w-full min-w-0 font-mono uppercase"
+                        type="text"
+                        minlength="3"
+                        maxlength="64"
+                        required
+                        autocomplete="off"
+                        autocapitalize="characters"
+                        spellcheck="false"
+                        :placeholder="customCodeCount === 1 ? 'e.g. KWEKUTECH20' : `e.g. DEVCON-${index + 1}`"
+                      >
+                    </label>
+                  </div>
                 </div>
                 <AppDatePicker :key="`referral-expiry-${active}`" v-model="form.expires_at" label="Expiry (optional)" mode="datetime" density="field" :disabled="creating" />
               </fieldset>
@@ -828,6 +933,11 @@ onBeforeUnmount(() => {
   scrollbar-gutter: stable;
 }
 
+.referral-code-mode-thumb {
+  transition: transform 220ms var(--motion-smooth);
+  will-change: transform;
+}
+
 .referral-batch-row {
   transition: background-color 150ms cubic-bezier(0.4, 0, 0.2, 1);
 }
@@ -864,6 +974,7 @@ onBeforeUnmount(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .referral-code-mode-thumb,
   .referral-batch-row,
   .referral-drawer-enter-active,
   .referral-drawer-leave-active,

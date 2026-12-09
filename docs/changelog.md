@@ -1,7 +1,13 @@
 # Changelog
 
+## 2026-12-09
+
+- Allowed **Ticketing → Coupons** custom-code batches to accept one custom coupon code per slot based on **Codes in batch**, so organizers can issue a distinct custom code per recipient in a single batch.
+- Added a **Paid total** summary card to the Annual Conference Ticketing inventory ledger (`AdminAnnualConferenceTicketingView.vue`) showing the net GHS total collected from confirmed live paid ticket orders (after discounts and finalized partial seat refunds), excluding 100% off referral coupons, complimentary and sponsor allocations, pending holds, test orders, and refunded orders.
+
 ## 2026-12-07
 
+- Hid descriptions under break titles in the conference programme outline and cleared break descriptions in the public programme API projection.
 - Redesigned **Ticketing → Coupons** to be table-first with 5-row in-app pagination, a top-right **Create batch** button opening a right-side drawer, clearer batch columns (`Status`, `Tickets issued`, `Sales`), batch pause/resume controls, and batch removal behind a confirmation dialog.
 
 ## 2026-12-06

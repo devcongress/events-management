@@ -78,6 +78,7 @@ describe('annual conference ticketing operations UI', () => {
     expect(ticketingSource).toContain("['Capacity', ticketing.inventory.public_capacity");
     expect(ticketingSource).toContain("['Reserved', ticketing.inventory.reduction_floor");
     expect(ticketingSource).toContain("['Available', ticketing.inventory.remaining_public_seats");
+    expect(ticketingSource).toContain("['Paid total', formatTicketMoney(ticketing.inventory.paid_ticket_amount_minor ?? 0, ticketing.settings.currency)");
     expect(ticketingSource).toContain("['Active checkout holds', ticketing.value.inventory.checkout_seats_held]");
   });
 

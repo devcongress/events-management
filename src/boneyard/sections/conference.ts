@@ -773,13 +773,15 @@ export const conferenceSections: SkeletonSection[] = [
             "labels": [
               "Capacity",
               "Reserved",
-              "Available"
+              "Available",
+              "Paid total"
             ],
-            "columns": 3,
+            "columns": 4,
             "details": [
               "Total seats available to this edition",
               "Paid, sponsor-held, and active checkout holds",
-              "Seats not yet committed"
+              "Seats not yet committed",
+              "Confirmed live paid tickets, excluding 100% off"
             ]
           },
           {

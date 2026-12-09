@@ -1484,7 +1484,7 @@ async function save() {
                           @input="onTitleInput(slot.cells[room]!, $event)"
                         />
 
-                        <div v-if="slot.cells[room]!.speakerProposalIds.length || slot.cells[room]!.description || slot.cells[room]!.resourceUrl" class="programme-cell-live-meta">
+                        <div v-if="slot.cells[room]!.speakerProposalIds.length || (slot.cells[room]!.description && slot.cells[room]!.type !== 'break') || slot.cells[room]!.resourceUrl" class="programme-cell-live-meta">
                           <div v-if="slot.cells[room]!.speakerProposalIds.length" class="programme-display-speakers">
                             <template v-for="item in sessionProposals(slot.cells[room]!)" :key="item.id">
                               <span v-if="item.proposal" class="programme-display-speaker">
@@ -1493,7 +1493,7 @@ async function save() {
                               </span>
                             </template>
                           </div>
-                          <p v-if="slot.cells[room]!.description" class="programme-cell-snippet">{{ slot.cells[room]!.description }}</p>
+                          <p v-if="slot.cells[room]!.description && slot.cells[room]!.type !== 'break'" class="programme-cell-snippet">{{ slot.cells[room]!.description }}</p>
                         </div>
                       </div>
                     </fieldset>
@@ -1572,7 +1572,7 @@ async function save() {
                     <div class="programme-copy">
                       <p v-if="slot.allRow.speaker" class="programme-cell-speaker">{{ slot.allRow.speaker }}</p>
                       <h2>{{ slot.allRow.title }}</h2>
-                      <p v-if="slot.allRow.description" class="programme-cell-desc">{{ slot.allRow.description }}</p>
+                      <p v-if="slot.allRow.description && slot.allRow.type !== 'break'" class="programme-cell-desc">{{ slot.allRow.description }}</p>
                       <a v-if="slot.allRow.resourceUrl" :href="slot.allRow.resourceUrl" target="_blank" rel="noopener noreferrer">{{ slot.allRow.resourceTitle || 'Open resource' }}</a>
                     </div>
                     <div class="programme-span-badges">
@@ -1595,7 +1595,7 @@ async function save() {
                     <span class="programme-type">{{ typeLabel(slot.cells[room]!.type) }}</span>
                     <p v-if="slot.cells[room]!.speaker" class="programme-cell-speaker">{{ slot.cells[room]!.speaker }}</p>
                     <h2>{{ slot.cells[room]!.title }}</h2>
-                    <p v-if="slot.cells[room]!.description" class="programme-cell-desc">{{ slot.cells[room]!.description }}</p>
+                    <p v-if="slot.cells[room]!.description && slot.cells[room]!.type !== 'break'" class="programme-cell-desc">{{ slot.cells[room]!.description }}</p>
                     <div v-if="slot.cells[room]!.speakerProposalIds?.length" class="programme-display-speakers">
                       <template v-for="item in sessionProposals(slot.cells[room]!)" :key="item.id">
                         <span v-if="item.proposal" class="programme-display-speaker">

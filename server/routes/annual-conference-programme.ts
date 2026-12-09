@@ -201,7 +201,7 @@ export function registerAnnualConferenceProgrammeRoutes(app: Hono<AppBindings>) 
           ...(row.room ? { room: row.room } : {}),
           ...(row.speaker ? { speaker: row.speaker } : {}),
           title: row.title,
-          description: row.description,
+          description: row.type === 'break' ? '' : row.description,
           type: row.type,
           speakers,
         };

@@ -41,6 +41,7 @@ export interface AnnualConferenceTicketPrices {
 export interface AnnualConferenceTicketingInventory {
   public_capacity: number;
   paid_seats: number;
+  paid_ticket_amount_minor: number;
   confirmed_registrations?: number;
   sponsor_seats_held: number;
   checkout_seats_held: number;
@@ -108,11 +109,13 @@ export function formatTicketMoney(amountMinor: number, currency = ANNUAL_CONFERE
 export function summarizeAnnualConferenceTicketingInventory(input: {
   settings: Pick<AnnualConferenceTicketingSettings, 'public_capacity'>;
   paidSeats: number;
+  paidTicketAmountMinor?: number;
   sponsorSeatsHeld: number;
   checkoutSeatsHeld?: number;
   confirmedRegistrations?: number;
 }): AnnualConferenceTicketingInventory {
   const paidSeats = Math.max(0, input.paidSeats);
+  const paidTicketAmountMinor = Math.max(0, input.paidTicketAmountMinor ?? 0);
   const sponsorSeatsHeld = Math.max(0, input.sponsorSeatsHeld);
   const checkoutSeatsHeld = Math.max(0, input.checkoutSeatsHeld ?? 0);
   const confirmedRegistrations = Math.max(0, input.confirmedRegistrations ?? 0);
@@ -121,6 +124,7 @@ export function summarizeAnnualConferenceTicketingInventory(input: {
   return {
     public_capacity: input.settings.public_capacity,
     paid_seats: paidSeats,
+    paid_ticket_amount_minor: paidTicketAmountMinor,
     confirmed_registrations: confirmedRegistrations,
     sponsor_seats_held: sponsorSeatsHeld,
     checkout_seats_held: checkoutSeatsHeld,
