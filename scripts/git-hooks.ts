@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { selectOrganizerJourneys } from './select-organizer-journeys.mjs';
 
 const zeroSha = '0'.repeat(40);
 
@@ -154,9 +155,19 @@ export function runHook(name: 'pre-commit' | 'pre-push', args: string[]) {
   const changedPaths = changedPathsForPush(root, updates, args[0] ?? 'origin');
 
   if (hasJourneySensitiveChanges(changedPaths)) {
+    const selection = selectOrganizerJourneys(changedPaths);
+
+    if (!selection.run) return;
+
     assertCleanJourneyInputs(root);
     execFileSync('pnpm', ['build'], { cwd: root, stdio: 'inherit' });
-    execFileSync('pnpm', ['test:journeys'], { cwd: root, stdio: 'inherit' });
+    execFileSync('pnpm', ['test:journeys'], {
+      cwd: root,
+      stdio: 'inherit',
+      env: selection.filter
+        ? { ...process.env, ORGANIZER_JOURNEY_FILTER: selection.filter }
+        : process.env,
+    });
   }
 
   for (const commit of commits) {
