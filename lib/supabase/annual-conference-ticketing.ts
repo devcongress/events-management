@@ -9,6 +9,19 @@ import { getSupabaseAdminClient, isSupabaseRuntimeEnabled } from '@/lib/supabase
 import { devcon26CartAllocationsForStorage, type Devcon26TicketCart } from '@/lib/devcon26-ticket-cart';
 
 const INVENTORY_PAGE_SIZE = 1_000;
+const REFUND_LOOKUP_CHUNK_SIZE = 100;
+
+interface LivePaidTicketOrderRow {
+  id?: string | null;
+  quantity: number;
+  ticket_amount_minor?: number | null;
+  amount_minor?: number | null;
+}
+
+interface FlexibleTicketRefundRow {
+  order_id: string;
+  amount_minor: number;
+}
 
 async function sumTicketingQuantities(input: {
   fetchPage: (from: number, to: number) => Promise<{ data: Array<{ quantity: number }> | null; error: { message: string } | null }>;
@@ -27,6 +40,85 @@ async function sumTicketingQuantities(input: {
 
     from += INVENTORY_PAGE_SIZE;
   }
+}
+
+async function summarizeLivePaidTicketOrders(
+  client: ReturnType<typeof getSupabaseAdminClient>,
+  editionId: string,
+): Promise<{ paidSeats: number; paidTicketAmountMinor: number }> {
+  let from = 0;
+  let paidSeats = 0;
+  let unindexedAmountMinor = 0;
+  const orderAmounts = new Map<string, number>();
+
+  while (true) {
+    const page = await client.from('annual_conference_ticket_orders')
+      .select('id, quantity, ticket_amount_minor, amount_minor')
+      .eq('edition_id', editionId)
+      .eq('status', 'paid')
+      .eq('payment_mode', 'live')
+      .range(from, from + INVENTORY_PAGE_SIZE - 1);
+
+    if (page.error) throw new Error(page.error.message);
+    const rows = (page.data ?? []) as unknown as LivePaidTicketOrderRow[];
+
+    for (const row of rows) {
+      const amountMinor = Math.max(
+        0,
+        typeof row.ticket_amount_minor === 'number'
+          ? row.ticket_amount_minor
+          : typeof row.amount_minor === 'number'
+            ? row.amount_minor
+            : 0,
+      );
+
+      paidSeats += row.quantity;
+      if (typeof row.id === 'string' && row.id.length > 0) {
+        orderAmounts.set(row.id, amountMinor);
+      } else {
+        unindexedAmountMinor += amountMinor;
+      }
+    }
+
+    if (rows.length < INVENTORY_PAGE_SIZE) break;
+    from += INVENTORY_PAGE_SIZE;
+  }
+
+  const orderIds = Array.from(orderAmounts.keys());
+  const refundedByOrder = new Map<string, number>();
+
+  for (let start = 0; start < orderIds.length; start += REFUND_LOOKUP_CHUNK_SIZE) {
+    const chunk = orderIds.slice(start, start + REFUND_LOOKUP_CHUNK_SIZE);
+    let refundFrom = 0;
+
+    while (true) {
+      const refundPage = await client.from('annual_conference_flexible_ticket_refunds')
+        .select('order_id, amount_minor')
+        .in('order_id', chunk)
+        .eq('status', 'refunded')
+        .range(refundFrom, refundFrom + INVENTORY_PAGE_SIZE - 1);
+
+      if (refundPage.error) throw new Error(refundPage.error.message);
+      const refundRows = (refundPage.data ?? []) as unknown as FlexibleTicketRefundRow[];
+
+      for (const refund of refundRows) {
+        const current = refundedByOrder.get(refund.order_id) ?? 0;
+
+        refundedByOrder.set(refund.order_id, current + Math.max(0, refund.amount_minor));
+      }
+
+      if (refundRows.length < INVENTORY_PAGE_SIZE) break;
+      refundFrom += INVENTORY_PAGE_SIZE;
+    }
+  }
+
+  let paidTicketAmountMinor = unindexedAmountMinor;
+
+  for (const [orderId, ticketAmountMinor] of orderAmounts.entries()) {
+    paidTicketAmountMinor += Math.max(0, ticketAmountMinor - (refundedByOrder.get(orderId) ?? 0));
+  }
+
+  return { paidSeats, paidTicketAmountMinor };
 }
 
 export async function getSupabaseAnnualConferenceTicketing(year: number, c?: Context) {
@@ -68,15 +160,8 @@ export async function getSupabaseAnnualConferenceTicketing(year: number, c?: Con
         .filter((tier) => year !== 2026 || tier.key === 'regular'),
     };
 
-  const [paidSeats, sponsorSeatsHeld, checkoutSeatsHeld] = await Promise.all([
-    sumTicketingQuantities({
-      fetchPage: async (from, to) => client.from('annual_conference_ticket_orders')
-        .select('quantity')
-        .eq('edition_id', editionId)
-        .eq('status', 'paid')
-        .eq('payment_mode', 'live')
-        .range(from, to),
-    }),
+  const [paidSummary, sponsorSeatsHeld, checkoutSeatsHeld] = await Promise.all([
+    summarizeLivePaidTicketOrders(client, editionId),
     sumTicketingQuantities({
       fetchPage: async (from, to) => client.from('annual_conference_sponsor_ticket_allocations')
         .select('quantity')
@@ -103,7 +188,8 @@ export async function getSupabaseAnnualConferenceTicketing(year: number, c?: Con
     settings,
     inventory: summarizeAnnualConferenceTicketingInventory({
       settings,
-      paidSeats,
+      paidSeats: paidSummary.paidSeats,
+      paidTicketAmountMinor: paidSummary.paidTicketAmountMinor,
       sponsorSeatsHeld,
       checkoutSeatsHeld,
       confirmedRegistrations,

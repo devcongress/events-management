@@ -36,12 +36,14 @@ describe('annual conference ticketing policy', () => {
     const inventory = summarizeAnnualConferenceTicketingInventory({
       settings,
       paidSeats: 23,
+      paidTicketAmountMinor: 345_000,
       sponsorSeatsHeld: 15,
       checkoutSeatsHeld: 2,
     });
 
     expect(inventory).toMatchObject({
       public_capacity: 200,
+      paid_ticket_amount_minor: 345_000,
       remaining_public_seats: 160,
       reduction_floor: 40,
     });

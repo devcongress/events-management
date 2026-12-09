@@ -98,7 +98,14 @@ function textContent(root: TestNode): string {
 }
 
 interface ReferralState {
-  form: { referrer: string; discount_percent: number; seats_per_code: number };
+  form: {
+    referrer: string;
+    code_mode: 'generate' | 'custom';
+    custom_codes: string[];
+    discount_percent: number;
+    seats_per_code: number;
+    code_count: number;
+  };
   error: string;
   createError: string;
   page: number;
@@ -216,6 +223,47 @@ describe('Referral coupon owner UI', () => {
     await pending;
     expect(state.codes).toBeNull();
     expect(state.batches).toBeNull();
+    app.unmount();
+  });
+
+  it('supports entering multiple custom coupon codes in one batch and rejects duplicates', async () => {
+    const mock = vi.mocked(fetchJson);
+    const postedBodies: Array<Record<string, unknown>> = [];
+
+    mock.mockImplementation(async (_input, options) => {
+      if (options?.body) {
+        const body = JSON.parse(String(options.body)) as Record<string, unknown>;
+
+        postedBodies.push(body);
+
+        return { id: batch.id, codes: body.custom_codes };
+      }
+
+      return { total: 1, batches: [batch] };
+    });
+
+    const app = renderer.createApp(mountedComponent, { active: true });
+    const root = node('root');
+
+    app.provide(ssrContextKey, {});
+    const instance = app.mount(root);
+    const state = (instance.$ as unknown as { setupState: ReferralState }).setupState;
+
+    await settle();
+    state.form.referrer = 'DevCon Students';
+    state.form.code_mode = 'custom';
+    state.form.code_count = 3;
+    await nextTick();
+    state.form.custom_codes = ['devcon-ada', 'devcon-ada', 'devcon-kwame'];
+    await state.createBatch();
+    expect(state.createError).toContain('unique');
+    expect(postedBodies).toHaveLength(0);
+
+    state.form.custom_codes = [' devcon-ada ', 'devcon-kofi', 'devcon-kwame'];
+    await state.createBatch();
+    expect(postedBodies).toHaveLength(1);
+    expect(postedBodies[0].code_count).toBe(3);
+    expect(postedBodies[0].custom_codes).toEqual(['DEVCON-ADA', 'DEVCON-KOFI', 'DEVCON-KWAME']);
     app.unmount();
   });
 });

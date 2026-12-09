@@ -29,7 +29,7 @@ async function renderOrders(renderedOrder = order) {
   queryClient.setQueryData(queryKeys.annualConferenceWorkPlan('2026'), { edition, permissions: { capabilities: ['ticketing.orders.view', 'ticketing.orders.manage'] } });
   queryClient.setQueryData(queryKeys.annualConferenceTicketing('2026'), {
     settings: defaultAnnualConferenceTicketingSettings('edition'),
-    inventory: { public_capacity: 200, paid_seats: 1, sponsor_seats_held: 2, checkout_seats_held: 3, remaining_public_seats: 194, reduction_floor: 6 },
+    inventory: { public_capacity: 200, paid_seats: 1, paid_ticket_amount_minor: 15_000, sponsor_seats_held: 2, checkout_seats_held: 3, remaining_public_seats: 194, reduction_floor: 6 },
   });
   queryClient.setQueryData(queryKeys.annualConferenceTicketOrders('2026', 1, 'paid'), { orders: [renderedOrder], total: 1, page: 1, page_size: 5 });
   await router.push(`/organizer-console/annual-conference/2026/ticketing?section=orders`);
@@ -176,6 +176,37 @@ describe('Ticket orders on phones', () => {
     expect(styles).toMatch(/\.ticket-order-card__open\s*\{[^}]*min-height: 44px;/s);
     expect(styles).toContain('overflow-wrap: anywhere');
     expect(html).not.toContain('avatar');
+  });
+
+  it('renders the paid total card in the overview inventory ledger using net paid ticket amounts', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, gcTime: Infinity } } });
+    const edition = { year: 2026, label: 'December 2026' };
+    const router = createRouter({ history: createMemoryHistory(), routes: [
+      { path: '/organizer-console/annual-conference/:year/ticketing', component: {} },
+      { path: '/:pathMatch(.*)*', component: {} },
+    ] });
+
+    queryClient.setQueryData(queryKeys.adminSession, { authenticated: true, user: { role: 'owner' } });
+    queryClient.setQueryData(queryKeys.annualConferenceEditions, { editions: [edition] });
+    queryClient.setQueryData(queryKeys.annualConferenceWorkPlan('2026'), { edition, permissions: { capabilities: ['ticketing.overview.view', 'ticketing.overview.manage'] } });
+    queryClient.setQueryData(queryKeys.annualConferenceTicketing('2026'), {
+      settings: defaultAnnualConferenceTicketingSettings('edition'),
+      inventory: { public_capacity: 900, paid_seats: 3, paid_ticket_amount_minor: 37_500, sponsor_seats_held: 46, checkout_seats_held: 0, remaining_public_seats: 851, reduction_floor: 49 },
+    });
+    await router.push('/organizer-console/annual-conference/2026/ticketing?section=overview');
+    const app = createSSRApp(TicketingView, { class: 'page-view' });
+
+    app.use(router);
+    app.use(VueQueryPlugin, { queryClient });
+    try {
+      const html = await renderToString(app);
+
+      expect(html).toContain('Paid total');
+      expect(html).toContain('375.00');
+      expect(html).toContain('Confirmed live paid tickets, excluding 100% off');
+    } finally {
+      queryClient.clear();
+    }
   });
 });
 

@@ -711,14 +711,15 @@ onUnmounted(() => {
             <p class="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-dc-gray">Live capacity accounting</p>
           </div>
 
-          <div class="inventory-summary mt-3 grid gap-3 md:grid-cols-3">
+          <div class="inventory-summary mt-3 grid gap-3 md:grid-cols-2 lg:grid-cols-4">
             <article v-for="item in [
               ['Capacity', ticketing.inventory.public_capacity, 'Total seats available to this edition'],
               ['Reserved', ticketing.inventory.reduction_floor, 'Paid, sponsor-held, and active checkout holds'],
               ['Available', ticketing.inventory.remaining_public_seats, 'Seats not yet committed'],
+              ['Paid total', formatTicketMoney(ticketing.inventory.paid_ticket_amount_minor ?? 0, ticketing.settings.currency), 'Confirmed live paid tickets, excluding 100% off'],
             ]" :key="item[0]" class="rounded-lg border-2 border-dc-ink bg-dc-paper p-4">
               <p class="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-dc-gray">{{ item[0] }}</p>
-              <strong class="mt-2 block font-mono text-3xl tracking-tight text-dc-ink">{{ item[1] }}</strong>
+              <strong class="mt-2 block font-mono text-2xl tracking-tight text-dc-ink tabular-nums xl:text-3xl">{{ item[1] }}</strong>
               <p class="mt-2 text-xs leading-5 text-dc-gray">{{ item[2] }}</p>
             </article>
           </div>
@@ -1107,7 +1108,7 @@ onUnmounted(() => {
 
 @media (max-width: 767px) {
   .inventory-summary {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0;
     overflow: hidden;
     border: 1px solid #e0ddd4;
@@ -1120,12 +1121,16 @@ onUnmounted(() => {
     border-radius: 0;
     padding: 12px 10px;
   }
-  .inventory-summary article + article {
+  .inventory-summary article:nth-child(even) {
     border-left: 1px solid #e0ddd4;
+  }
+  .inventory-summary article:nth-child(n + 3) {
+    border-top: 1px solid #e0ddd4;
   }
   .inventory-summary article strong {
     margin-top: 4px;
-    font-size: 1.35rem;
+    font-size: 1.25rem;
+    line-height: 1.3;
   }
   .inventory-summary article > p:last-child {
     display: none;

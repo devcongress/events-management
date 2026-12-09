@@ -2371,7 +2371,7 @@
     },
     "annual-conference-ticketing": {
       "status": "completed",
-      "inputFingerprint": "66691ef1267e9d3d0033e6bc384f253f8897a411ab5372aa691a27f5bf841a18",
+      "inputFingerprint": "3f1ad460f7b9062ae293ba7751adb46b2795fff52c7f9ebd2b982abc20227089",
       "sourcePaths": [
         "lib/annual-conference-owner-avatar.ts",
         "lib/annual-conference-task-board-order.ts",
@@ -2391,6 +2391,7 @@
         "src/components/AppDropdown.vue",
         "src/components/NaviiAvatar.vue",
         "src/components/PublicFormRouteFrame.vue",
+        "src/components/ui/BoneyardComplimentaryTicketsFixture.vue",
         "src/components/ui/BoneyardConferenceIntakeFixture.vue",
         "src/components/ui/BoneyardFormBoardFixture.vue",
         "src/components/ui/BoneyardLearningLobbyFixture.vue",
@@ -2422,7 +2423,7 @@
         "src/bones/annual-conference-ticketing.bones.json"
       ],
       "artifactHashes": {
-        "src/bones/annual-conference-ticketing.bones.json": "5c229fa9bd799beb07ee66bddc4b000350b6a381b792da32a31660c382ab65dd"
+        "src/bones/annual-conference-ticketing.bones.json": "dd56c5a1899aca12b266d8a3a7541e822f9ac94de98cd34b76a9415026a96601"
       },
       "captureConfig": {
         "breakpoints": [
@@ -2445,59 +2446,7 @@
         "generatorVersion": "boneyard-js@1.9.0",
         "fonts": "src/main.ts"
       },
-      "verification": "Isolated fixture and runtime loading overlay verified at 390, 640, 768, 960, 1024, 1280px after fonts, images, and bounds settled; natural height matched without vertical scaling at the captured 1000px viewport height.",
-      "phoneRefresh": {
-        "breakpoints": [
-          390,
-          640
-        ],
-        "inputFingerprint": "3bd7aa4f579fd4a6c2c4bfe5d8131d1b8de126dec75f6794e6702084bdafed68",
-        "sourcePaths": [
-          "lib/annual-conference-owner-avatar.ts",
-          "lib/annual-conference-task-board-order.ts",
-          "lib/annual-conference-task-card.ts",
-          "lib/annual-conference-task-details.ts",
-          "lib/annual-conference-work-plan.ts",
-          "lib/design-system.ts",
-          "package.json",
-          "pnpm-lock.yaml",
-          "postcss.config.mjs",
-          "src/boneyard/capture.ts",
-          "src/boneyard/sections/conference.ts",
-          "src/boneyard/sections/general.ts",
-          "src/boneyard/sections/index.ts",
-          "src/boneyard/sections/types.ts",
-          "src/components/AnnualConferenceTaskBoard.vue",
-          "src/components/AppDropdown.vue",
-          "src/components/NaviiAvatar.vue",
-          "src/components/PublicFormRouteFrame.vue",
-          "src/components/ui/BoneyardConferenceIntakeFixture.vue",
-          "src/components/ui/BoneyardFormBoardFixture.vue",
-          "src/components/ui/BoneyardLearningLobbyFixture.vue",
-          "src/components/ui/BoneyardOperationsFixture.vue",
-          "src/components/ui/BoneyardPageSkeleton.vue",
-          "src/components/ui/BoneyardPageSkeletonFixture.vue",
-          "src/components/ui/BoneyardRegistrationSummaryFixture.vue",
-          "src/components/ui/BoneyardSkeletonBlocks.vue",
-          "src/components/ui/BoneyardTicketOrdersFixture.vue",
-          "src/components/ui/BoneyardWorkPlanFixture.vue",
-          "src/components/ui/boneyard-skeleton-blocks.css",
-          "src/lib/dropdown-keyboard.ts",
-          "src/lib/floating-placement.ts",
-          "src/main.ts",
-          "src/styles.css",
-          "src/styles/forms.css",
-          "src/styles/registration-workspace.css",
-          "src/styles/ticket-order-cards.css",
-          "src/styles/underline-section-nav.css",
-          "src/views/admin/AdminAnnualConferenceTicketingView.vue",
-          "tailwind.config.ts",
-          "tools/boneyard.vite.config.ts",
-          "tools/capture-boneyard.mjs",
-          "tools/rebuild-boneyard-registry.mjs"
-        ],
-        "verification": "Isolated phone fixture and runtime overlay verified; existing desktop breakpoint snapshots preserved."
-      }
+      "verification": "Isolated fixture and runtime loading overlay verified at 390, 640, 768, 960, 1024, 1280px after fonts, images, and bounds settled; natural height matched without vertical scaling at the captured 1000px viewport height."
     },
     "organizer-mobile-next-actions": {
       "status": "completed",

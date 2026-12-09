@@ -361,9 +361,9 @@ function updatePlacement() {
   const position = calculateFloatingPosition({
     anchor: triggerButton.value.getBoundingClientRect(),
     viewport: viewportBounds(),
-    panelHeight: calendarPanel.value?.scrollHeight ?? (props.mode === 'datetime' ? 410 : 338),
-    preferredWidth: props.mode === 'datetime' ? 336 : 320,
-    maxWidth: 344,
+    panelHeight: calendarPanel.value?.scrollHeight ?? (props.mode === 'datetime' ? 350 : 290),
+    preferredWidth: props.mode === 'datetime' ? 296 : 284,
+    maxWidth: 304,
   });
 
   placement.value = position.placement;
@@ -583,8 +583,8 @@ watch(open, async (isOpen) => {
           :aria-label="mode === 'datetime' ? 'Choose date and time' : 'Choose date'"
           @keydown="handleCalendarKeydown"
         >
-          <div class="sticky top-0 z-10 border-b border-dc-border bg-dc-paper px-3 py-2.5">
-            <div class="flex items-center justify-between gap-3">
+          <div class="sticky top-0 z-10 border-b border-dc-border bg-dc-paper px-3 py-2">
+            <div class="flex items-center justify-between gap-2">
               <p class="text-sm font-semibold tracking-[-0.01em] text-dc-ink">{{ monthLabel }}</p>
               <div class="flex items-center gap-1">
                 <button type="button" class="motion-press grid size-7 place-items-center rounded-md text-dc-gray hover:bg-dc-paper-warm hover:text-dc-ink" aria-label="Previous month" @click="previousMonth">
@@ -601,14 +601,14 @@ watch(open, async (isOpen) => {
             </div>
           </div>
 
-          <div class="p-3">
-            <div v-if="mode === 'datetime'" class="mb-2.5 border-b border-dc-border pb-2.5">
-              <div class="flex items-end justify-between gap-3">
+          <div class="p-2.5">
+            <div v-if="mode === 'datetime'" class="mb-2 border-b border-dc-border pb-2">
+              <div class="flex items-center justify-between gap-2">
                 <div>
                   <p class="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-dc-gray">Time · 24 hour</p>
-                  <p class="mt-0.5 text-xs text-dc-gray">Hour and minute</p>
+                  <p class="text-[11px] text-dc-gray">Hour and minute</p>
                 </div>
-                <div class="flex items-center gap-1.5">
+                <div class="flex items-center gap-1">
                   <label>
                     <span class="sr-only">Hour</span>
                     <input
@@ -616,7 +616,7 @@ watch(open, async (isOpen) => {
                       type="text"
                       inputmode="numeric"
                       maxlength="2"
-                      class="h-9 w-11 rounded-md border border-dc-border bg-white text-center font-mono text-sm font-semibold text-dc-ink outline-none focus:border-dc-pink focus:shadow-[0_0_0_2px_rgba(232,17,127,0.2)]"
+                      class="h-8 w-10 rounded-md border border-dc-border bg-white text-center font-mono text-xs font-semibold text-dc-ink outline-none focus:border-dc-pink focus:shadow-[0_0_0_2px_rgba(232,17,127,0.2)]"
                       aria-label="Hour, 00 to 23"
                       @input="updateDraftTime($event, 'hour')"
                       @blur="normalizeDraftTime"
@@ -631,7 +631,7 @@ watch(open, async (isOpen) => {
                       type="text"
                       inputmode="numeric"
                       maxlength="2"
-                      class="h-9 w-11 rounded-md border border-dc-border bg-white text-center font-mono text-sm font-semibold text-dc-ink outline-none focus:border-dc-pink focus:shadow-[0_0_0_2px_rgba(232,17,127,0.2)]"
+                      class="h-8 w-10 rounded-md border border-dc-border bg-white text-center font-mono text-xs font-semibold text-dc-ink outline-none focus:border-dc-pink focus:shadow-[0_0_0_2px_rgba(232,17,127,0.2)]"
                       aria-label="Minute, 00 to 59"
                       @input="updateDraftTime($event, 'minute')"
                       @blur="normalizeDraftTime"
@@ -642,18 +642,18 @@ watch(open, async (isOpen) => {
               </div>
             </div>
 
-            <div class="mb-1 grid grid-cols-7 gap-1">
-              <span v-for="(weekday, index) in weekdayLabels" :key="`${weekday}-${index}`" class="grid h-6 place-items-center font-mono text-[10px] font-semibold uppercase tracking-wide text-dc-gray">
+            <div class="mb-0.5 grid grid-cols-7 gap-0.5">
+              <span v-for="(weekday, index) in weekdayLabels" :key="`${weekday}-${index}`" class="grid h-5 place-items-center font-mono text-[10px] font-semibold uppercase tracking-wide text-dc-gray">
                 {{ weekday }}
               </span>
             </div>
 
-            <div class="grid grid-cols-7 gap-1">
+            <div class="grid grid-cols-7 gap-0.5">
               <button
                 v-for="day in calendarDays"
                 :key="toDateValue(day.date)"
                 type="button"
-                class="motion-press relative grid h-9 place-items-center rounded-md border text-sm font-medium outline-none focus-visible:border-dc-pink focus-visible:shadow-[0_0_0_2px_rgba(232,17,127,0.35)]"
+                class="motion-press relative grid h-8 place-items-center rounded-md border text-[13px] font-medium outline-none focus-visible:border-dc-pink focus-visible:shadow-[0_0_0_2px_rgba(232,17,127,0.35)]"
                 :data-date="toDateValue(day.date)"
                 :tabindex="isSameDay(day.date, activeDate) ? 0 : -1"
                 :aria-label="dateAriaLabel(day.date)"
@@ -668,7 +668,7 @@ watch(open, async (isOpen) => {
               </button>
             </div>
 
-            <div class="sticky bottom-0 z-10 mt-3 flex items-center justify-between border-t border-dc-border bg-dc-paper pt-3">
+            <div class="sticky bottom-0 z-10 mt-2 flex items-center justify-between border-t border-dc-border bg-dc-paper pt-2">
               <button type="button" class="motion-press rounded-md px-1 py-1 text-xs font-semibold text-dc-gray hover:bg-dc-paper-warm hover:text-dc-ink" @click="clearDate">
                 Clear
               </button>
@@ -678,7 +678,7 @@ watch(open, async (isOpen) => {
               <button
                 v-if="mode === 'datetime'"
                 type="button"
-                class="motion-press rounded-md border border-dc-ink bg-dc-pink px-3 py-2 font-mono text-[10px] font-semibold uppercase tracking-wide text-white shadow-[2px_2px_0_#111111] disabled:cursor-not-allowed disabled:opacity-50"
+                class="motion-press rounded-md border border-dc-ink bg-dc-pink px-2.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-white shadow-[2px_2px_0_#111111] disabled:cursor-not-allowed disabled:opacity-50"
                 :disabled="!draftDate"
                 @click="applyDateTime"
               >
