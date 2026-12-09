@@ -148,6 +148,18 @@ async function assign() {
   }
 }
 
+function assignedCapacity(item: Pick<CommunityPurchase, 'total' | 'cancelled'>) {
+  return Math.max(0, item.total - item.cancelled);
+}
+
+function progressPercent(item: Pick<CommunityPurchase, 'assigned' | 'total' | 'cancelled'>) {
+  const capacity = assignedCapacity(item);
+
+  if (capacity <= 0) return 0;
+
+  return Math.min(100, Math.round((item.assigned / capacity) * 100));
+}
+
 watch(() => selected.value?.status, (status) => {
   if (seatId.value && status !== 'pending') resetAssignment();
 });
@@ -199,8 +211,24 @@ onBeforeUnmount(unlock);
             <td data-label="Supporter"><strong>{{ item.supporter_name }}</strong><span class="supporter-email">{{ item.supporter_email }}</span></td>
             <td data-label="Purchase"><span>{{ item.total }} community {{ item.total === 1 ? 'ticket' : 'tickets' }}</span><small>{{ item.order_id.slice(0, 8).toUpperCase() }} · {{ item.payment_mode === 'test' ? 'Test' : 'Live' }}</small></td>
             <td data-label="Progress">
-              <span>{{ item.assigned }} of {{ item.total - item.cancelled }} assigned</span>
-              <progress :value="item.assigned" :max="Math.max(1, item.total - item.cancelled)" :aria-label="`Assignment progress for ${item.supporter_name}`" />
+              <div class="progress-header">
+                <span class="progress-count">{{ item.assigned }} of {{ assignedCapacity(item) }} assigned</span>
+                <span class="progress-percent" :class="{ 'is-complete': item.assigned > 0 && item.available === 0 }">{{ progressPercent(item) }}%</span>
+              </div>
+              <div
+                class="progress-track"
+                role="progressbar"
+                :aria-valuenow="item.assigned"
+                :aria-valuemin="0"
+                :aria-valuemax="Math.max(1, assignedCapacity(item))"
+                :aria-label="`Assignment progress for ${item.supporter_name}`"
+              >
+                <div
+                  class="progress-fill"
+                  :class="{ 'is-started': item.assigned > 0, 'is-complete': item.assigned > 0 && item.available === 0 }"
+                  :style="{ width: `${progressPercent(item)}%` }"
+                />
+              </div>
               <small>{{ item.available }} awaiting assignment<span v-if="item.cancelled"> · {{ item.cancelled }} cancelled</span></small>
             </td>
             <td class="purchase-action"><button type="button" class="editorial-action" :aria-label="`View tickets supported by ${item.supporter_name}`" @click.stop="openPurchase(item)">View tickets <span aria-hidden="true">→</span></button></td>
@@ -220,7 +248,27 @@ onBeforeUnmount(unlock);
           <template v-if="purchase">
             <p class="supporter-email">{{ purchase.supporter_email }}</p>
             <p class="purchase-meta">Order {{ purchase.order_id.slice(0, 8).toUpperCase() }} · {{ purchase.payment_mode === 'test' ? 'Test payment' : 'Live payment' }}</p>
-            <div class="assignment-summary"><strong>{{ purchase.assigned }} of {{ purchase.total - purchase.cancelled }} assigned</strong><span>{{ purchase.available }} awaiting assignment<span v-if="purchase.cancelled"> · {{ purchase.cancelled }} cancelled</span></span></div>
+            <div class="assignment-summary">
+              <div class="progress-header">
+                <strong>{{ purchase.assigned }} of {{ assignedCapacity(purchase) }} assigned</strong>
+                <span class="progress-percent" :class="{ 'is-complete': purchase.assigned > 0 && purchase.available === 0 }">{{ progressPercent(purchase) }}%</span>
+              </div>
+              <div
+                class="progress-track progress-track--drawer"
+                role="progressbar"
+                :aria-valuenow="purchase.assigned"
+                :aria-valuemin="0"
+                :aria-valuemax="Math.max(1, assignedCapacity(purchase))"
+                :aria-label="`Assignment progress for ${purchase.supporter_name}`"
+              >
+                <div
+                  class="progress-fill"
+                  :class="{ 'is-started': purchase.assigned > 0, 'is-complete': purchase.assigned > 0 && purchase.available === 0 }"
+                  :style="{ width: `${progressPercent(purchase)}%` }"
+                />
+              </div>
+              <span>{{ purchase.available }} awaiting assignment<span v-if="purchase.cancelled"> · {{ purchase.cancelled }} cancelled</span></span>
+            </div>
             <p v-if="success" class="assignment-success" role="status">{{ success }}</p>
             <ul class="community-seats" aria-label="Community tickets in this purchase">
               <li v-for="seat in purchase.seats" :key="seat.allocation_id">
@@ -305,12 +353,58 @@ onBeforeUnmount(unlock);
   overflow-wrap: anywhere;
 }
 
-.community-table progress {
-  display: block;
-  width: min(100%, 180px);
+.progress-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .75rem;
+  width: min(100%, 210px);
+}
+
+.assignment-summary .progress-header {
+  width: 100%;
+}
+
+.progress-count, .progress-percent {
+  font-variant-numeric: tabular-nums;
+}
+
+.progress-percent {
+  font-size: .8125rem;
+  font-weight: 600;
+  color: var(--dc-pink, #e8117f);
+}
+
+.progress-percent.is-complete {
+  color: #227744;
+}
+
+.progress-track {
+  width: min(100%, 210px);
   height: 8px;
-  margin: .5rem 0;
-  accent-color: var(--dc-pink, #d83280);
+  margin: .45rem 0;
+  border-radius: 999px;
+  background: #e6e2d8;
+  box-shadow: inset 0 1px 2px rgb(17 17 17 / 7%);
+  overflow: hidden;
+}
+
+.progress-track--drawer {
+  width: 100%;
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--dc-pink, #e8117f) 0%, #f45b9a 100%);
+}
+
+.progress-fill.is-started {
+  min-width: 8px;
+}
+
+.progress-fill.is-complete {
+  background: #227744;
 }
 
 .community-drawer {
@@ -454,6 +548,10 @@ onBeforeUnmount(unlock);
 @media (prefers-reduced-motion: no-preference) {
   .editorial-action {
     transition: transform 120ms cubic-bezier(.4, 0, .2, 1);
+  }
+
+  .progress-fill {
+    transition: width 240ms var(--motion-smooth, cubic-bezier(.16, 1, .3, 1));
   }
 
   .editorial-action:not(:disabled):active {

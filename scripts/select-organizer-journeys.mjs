@@ -6,13 +6,16 @@ const NON_UI_PATTERNS = [
   /^docs\//,
   /^supabase\//,
   /^server\//,
+  /^lib\/supabase\//,
+  /^\.auto-skeleton\//,
+  /^src\/boneyard\//,
   /\.md$/,
   /\.test\.[cm]?[jt]sx?$/,
 ];
 
 const FEATURE_RULES = [
   {
-    match: /^(src\/views\/admin\/AdminAnnualConferenceTicketingView\.vue|src\/components\/(AnnualConferenceReferralCoupons|AnnualConferenceComplimentaryTickets|Devcon26TestCoupons|TicketPurchaseLinkPanel)\.vue|src\/ticketing-navigation\.ts|src\/lib\/ticket-|lib\/(conference-referral-batches|annual-conference-ticketing)\.ts)/,
+    match: /^(src\/views\/admin\/AdminAnnualConferenceTicketingView\.vue|src\/components\/(AnnualConferenceReferralCoupons|AnnualConferenceComplimentaryTickets|Devcon26TestCoupons|TicketPurchaseLinkPanel)\.vue|src\/ticketing-navigation\.ts|src\/lib\/ticket-|src\/bones\/annual-conference-ticketing\.bones\.json|lib\/(conference-referral-batches|annual-conference-ticketing)\.ts)/,
     journeys: ['annual-ticketing-sections', 'annual-paid-payment-mode'],
   },
   {

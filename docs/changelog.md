@@ -2,6 +2,7 @@
 
 ## 2026-12-09
 
+- Replaced the browser-default `<progress>` bar in **Registration → Community seats** (`AnnualConferenceCommunityTickets.vue`) with a custom accessible progress bar using the in-app pink accent, tabular-numeral percentage, and semantic green completion state, and updated `select-organizer-journeys` / `git-hooks` to filter pre-push organizer journeys by changed files.
 - Allowed **Ticketing → Coupons** custom-code batches to accept one custom coupon code per slot based on **Codes in batch**, so organizers can issue a distinct custom code per recipient in a single batch.
 - Added a **Paid total** summary card to the Annual Conference Ticketing inventory ledger (`AdminAnnualConferenceTicketingView.vue`) showing the net GHS total collected from confirmed live paid ticket orders (after discounts and finalized partial seat refunds), excluding 100% off referral coupons, complimentary and sponsor allocations, pending holds, test orders, and refunded orders.
 
