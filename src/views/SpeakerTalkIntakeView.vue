@@ -210,6 +210,7 @@ async function submitTalkDetails() {
       technical_requirements: form.technical_requirements,
       accessibility_requirements: form.accessibility_requirements,
       social_handle: form.social_handle,
+      bio: form.bio,
       workshop_prerequisites: form.workshop_prerequisites,
       required_software_equipment: form.required_software_equipment,
       participants_need_laptops: form.participants_need_laptops === '' ? null : form.participants_need_laptops === 'yes',
@@ -397,11 +398,17 @@ function formatEventDay(): string {
             </div>
             <div class="grid min-w-0 gap-6 lg:grid-cols-2">
               <SpeakerHeadshotEditor ref="headshotEditor" :year="Number(route.params.year)" :token="String(route.params.token)" @changed="badgeEditor?.refresh()" />
-              <label class="block min-w-0">
-                <span class="editorial-label">Social handles</span>
-                <textarea v-model="form.social_handle" maxlength="200" rows="3" class="editorial-input resize-y" placeholder="e.g. LinkedIn: yourname, X: @yourname" />
-                <span class="mt-2 block text-sm text-dc-gray">Add your platforms and handles. Save them with Save Details below.</span>
-              </label>
+              <div class="min-w-0 space-y-5">
+                <label class="block min-w-0">
+                  <span class="editorial-label">Speaker bio</span>
+                  <textarea v-model="form.bio" maxlength="4000" rows="4" class="editorial-input resize-y" placeholder="A short bio for speaker publicity and the website." />
+                </label>
+                <label class="block min-w-0">
+                  <span class="editorial-label">Social handles</span>
+                  <textarea v-model="form.social_handle" maxlength="200" rows="3" class="editorial-input resize-y" placeholder="e.g. LinkedIn: yourname, X: @yourname" />
+                  <span class="mt-2 block text-sm text-dc-gray">Add your platforms and handles. Save them with Save Details below.</span>
+                </label>
+              </div>
             </div>
           </section>
 

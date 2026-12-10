@@ -359,6 +359,7 @@ describe('AnnualConferenceSpeakerDrawer website lineup permissions', () => {
       featured: false,
       role: 'Engineer',
       organization: 'DevCo',
+      bio: 'Bio',
     });
   });
 });

@@ -34,6 +34,7 @@ type AnnualConferenceSpeakerSubmissionWithLogistics = AnnualConferenceSpeakerSub
     featured: boolean;
     role: string | null;
     organization: string | null;
+    bio?: string | null;
     featured_at: string | null;
   } | null;
 };
@@ -64,7 +65,7 @@ const emit = defineEmits<{
   retryDecisionEmail: [submission: AnnualConferenceSpeakerSubmissionWithLogistics];
   replaceWorkspaceEmail: [submission: AnnualConferenceSpeakerSubmissionWithLogistics];
   correctDecisionEmail: [submission: AnnualConferenceSpeakerSubmissionWithLogistics, email: string];
-  updateWebsiteLineup: [submission: AnnualConferenceSpeakerSubmissionWithLogistics, payload: { featured: boolean; role: string | null; organization: string | null }];
+  updateWebsiteLineup: [submission: AnnualConferenceSpeakerSubmissionWithLogistics, payload: { featured: boolean; role: string | null; organization: string | null; bio: string | null }];
 }>();
 
 const panelRef = ref<HTMLElement | null>(null);
@@ -75,6 +76,7 @@ const contentRef = ref<HTMLElement | null>(null);
 const websiteFeaturedDraft = ref(false);
 const websiteRoleDraft = ref('');
 const websiteOrgDraft = ref('');
+const websiteBioDraft = ref('');
 
 const annualSubmission = computed(() => props.submission && 'proposal_schema_version' in props.submission
   ? props.submission as AnnualConferenceSpeakerSubmissionWithLogistics
@@ -88,11 +90,16 @@ watch(
     annualSubmission.value?.website_lineup?.featured,
     annualSubmission.value?.website_lineup?.role,
     annualSubmission.value?.website_lineup?.organization,
+    annualSubmission.value?.website_lineup?.bio,
+    annualSubmission.value?.bio,
   ],
   () => {
-    websiteFeaturedDraft.value = Boolean(annualSubmission.value?.website_lineup?.featured);
-    websiteRoleDraft.value = annualSubmission.value?.website_lineup?.role ?? '';
-    websiteOrgDraft.value = annualSubmission.value?.website_lineup?.organization ?? '';
+    const lineup = annualSubmission.value?.website_lineup;
+
+    websiteFeaturedDraft.value = Boolean(lineup?.featured);
+    websiteRoleDraft.value = lineup?.role ?? '';
+    websiteOrgDraft.value = lineup?.organization ?? '';
+    websiteBioDraft.value = lineup && lineup.bio !== undefined ? (lineup.bio ?? '') : (annualSubmission.value?.bio ?? '');
   },
   { immediate: true },
 );
@@ -101,10 +108,12 @@ const websiteLineupDirty = computed(() => {
   const current = annualSubmission.value?.website_lineup;
 
   if (!current) return false;
+  const savedBio = (current.bio !== undefined ? (current.bio ?? '') : (annualSubmission.value?.bio ?? '')).trim();
 
   return websiteFeaturedDraft.value !== Boolean(current.featured)
     || websiteRoleDraft.value.trim() !== (current.role ?? '').trim()
-    || websiteOrgDraft.value.trim() !== (current.organization ?? '').trim();
+    || websiteOrgDraft.value.trim() !== (current.organization ?? '').trim()
+    || websiteBioDraft.value.trim() !== savedBio;
 });
 
 function toggleWebsiteFeatured() {
@@ -116,6 +125,7 @@ function toggleWebsiteFeatured() {
     featured: websiteFeaturedDraft.value,
     role: websiteRoleDraft.value.trim() || null,
     organization: websiteOrgDraft.value.trim() || null,
+    bio: websiteBioDraft.value.trim() || null,
   });
 }
 
@@ -127,6 +137,7 @@ function saveWebsiteLineup() {
     featured: websiteFeaturedDraft.value,
     role: websiteRoleDraft.value.trim() || null,
     organization: websiteOrgDraft.value.trim() || null,
+    bio: websiteBioDraft.value.trim() || null,
   });
 }
 
@@ -355,9 +366,9 @@ onUnmounted(() => {
                 </ol>
               </section>
 
-              <section v-if="submission.bio" class="mt-6 rounded-md border border-dc-border bg-dc-paper p-4">
+              <section v-if="annualSubmission?.website_lineup ? annualSubmission.website_lineup.bio : submission.bio" class="mt-6 rounded-md border border-dc-border bg-dc-paper p-4">
                 <p class="font-mono text-[9px] font-semibold uppercase tracking-[0.1em] text-dc-gray">Speaker bio</p>
-                <p class="mt-2 whitespace-pre-line text-sm leading-6 text-dc-gray">{{ submission.bio }}</p>
+                <p class="mt-2 whitespace-pre-line text-sm leading-6 text-dc-gray">{{ annualSubmission?.website_lineup ? annualSubmission.website_lineup.bio : submission.bio }}</p>
               </section>
 
               <section v-if="!('session_type' in submission)" class="mt-6 rounded-md border border-dc-border bg-dc-paper p-4">
@@ -428,6 +439,17 @@ onUnmounted(() => {
                         >
                       </label>
                     </div>
+                    <label class="block text-xs font-semibold text-dc-gray">
+                      Speaker bio
+                      <textarea
+                        v-model="websiteBioDraft"
+                        rows="4"
+                        maxlength="4000"
+                        placeholder="Short speaker bio for the /devcon26 Speakers section"
+                        :disabled="!canManageWebsiteLineup || submitting"
+                        class="app-form-control mt-1 w-full px-3 py-2 text-base sm:text-sm"
+                      />
+                    </label>
                     <div v-if="canManageWebsiteLineup" class="flex items-center justify-between gap-3">
                       <span class="text-xs text-dc-gray">{{ websiteFeaturedDraft ? 'Currently listed on /devcon26' : 'Hidden from /devcon26' }}</span>
                       <button
@@ -435,7 +457,7 @@ onUnmounted(() => {
                         :disabled="submitting || !websiteLineupDirty"
                         class="motion-press min-h-11 rounded-md border border-dc-border bg-dc-paper px-4 text-sm font-semibold text-dc-ink hover:bg-dc-paper-warm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dc-pink disabled:opacity-50"
                       >
-                        {{ submitting ? 'Saving…' : 'Save role & org' }}
+                        {{ submitting ? 'Saving…' : 'Save website details' }}
                       </button>
                     </div>
                   </form>

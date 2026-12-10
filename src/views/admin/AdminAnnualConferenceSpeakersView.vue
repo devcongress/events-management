@@ -49,6 +49,7 @@ type ConferenceSubmission = AnnualConferenceSpeakerSubmission & {
     featured: boolean;
     role: string | null;
     organization: string | null;
+    bio?: string | null;
     featured_at: string | null;
   } | null;
 };
@@ -340,14 +341,14 @@ const revokeWorkspaceMutation = useMutation({
 });
 
 const websiteLineupMutation = useMutation({
-  mutationFn: ({ sessionId, featured, role, organization }: { sessionId: string; featured: boolean; role: string | null; organization: string | null }) =>
-    fetchJson<{ website_lineup: { featured: boolean; role: string | null; organization: string | null; featured_at: string | null } }>(
+  mutationFn: ({ sessionId, featured, role, organization, bio }: { sessionId: string; featured: boolean; role: string | null; organization: string | null; bio: string | null }) =>
+    fetchJson<{ website_lineup: { featured: boolean; role: string | null; organization: string | null; bio: string | null; featured_at: string | null } }>(
       `/api/annual-conference/${year.value}/speaker-sessions/${sessionId}/website-lineup`,
       {
         method: 'PATCH',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ featured, role, organization }),
+        body: JSON.stringify({ featured, role, organization, bio }),
       },
     ),
   onSuccess: async (result) => {
