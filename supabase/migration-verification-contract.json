@@ -7848,15 +7848,6 @@
           "kind": "constraint",
           "schema": "public",
           "table": "conference_referral_codes",
-          "name": "conference_referral_codes_code_hash_key",
-          "contains": [
-            "UNIQUE (code_hash)"
-          ]
-        },
-        {
-          "kind": "constraint",
-          "schema": "public",
-          "table": "conference_referral_codes",
           "name": "conference_referral_codes_batch_id_position_key",
           "contains": [
             "UNIQUE (batch_id, \"position\")"
