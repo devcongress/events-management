@@ -15,7 +15,7 @@ import { pendingDraftMatches, pendingMatches, pendingServerMatches, readOutlineD
 import { notify } from '@/src/lib/notify';
 import { suggestProgrammeSummary } from '@/src/lib/programme-summary';
 import { TRACK_ROOMS, buildProgrammeTableSlots, parseProgrammeTable, programmeRoomTracks, reorderProgrammeSlots, rowsFromProgrammeSlots, roomConflictsWithSlot, roomLabel, rowRoom, type ProgrammeTableSlot, type TrackRoom } from '@/src/lib/programme-schedule';
-import { programmePartners, programmeRoomLabels, programmeRooms, programmeSaveSchema, programmeTypes, type ProgrammePartnerId, type ProgrammeRoom, type ProgrammeRow, type ProgrammeSnapshot } from '@/lib/annual-conference-programme';
+import { programmePartnerIds, programmePartners, programmeRoomLabels, programmeRooms, programmeSaveSchema, programmeTypes, type ProgrammePartnerId, type ProgrammeRoom, type ProgrammeRow, type ProgrammeSnapshot } from '@/lib/annual-conference-programme';
 
 const options = [
   { value: 'keynote', label: 'Keynote' },
@@ -81,6 +81,7 @@ const rowSchema = z.object({
   resourceTitle: z.string(),
   resourceUrl: z.string(),
   speakerProposalIds: z.array(z.string()),
+  sponsorIds: z.array(z.enum(programmePartnerIds)).optional(),
 }).strict();
 const draftSchema = z.array(rowSchema).max(100);
 const lastPersisted = new Map<string, string>();
