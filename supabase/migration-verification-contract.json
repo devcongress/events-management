@@ -7920,15 +7920,6 @@
           "kind": "index",
           "schema": "public",
           "table": "conference_referral_redemptions",
-          "name": "conference_referral_code_in_use",
-          "contains": [
-            "CREATE UNIQUE INDEX conference_referral_code_in_use ON public.conference_referral_redemptions USING btree (code_id) WHERE (state = ANY (ARRAY['pending'::text, 'paid'::text, 'issued_free'::text]))"
-          ]
-        },
-        {
-          "kind": "index",
-          "schema": "public",
-          "table": "conference_referral_redemptions",
           "name": "conference_referral_redemptions_request_key_key",
           "contains": [
             "CREATE UNIQUE INDEX conference_referral_redemptions_request_key_key ON public.conference_referral_redemptions USING btree (request_key)"
@@ -7972,32 +7963,6 @@
         {
           "kind": "function",
           "schema": "public",
-          "name": "get_conference_referral_coupon_quote",
-          "argumentTypes": "uuid, text, bigint",
-          "result": "jsonb",
-          "language": "plpgsql",
-          "bodySha256": "8cf55663f2aeb9dbb8fbe6899bc530c0e72ac546610edba08e15bd5414001473",
-          "securityDefiner": true,
-          "searchPath": "public",
-          "private": true,
-          "serviceExecute": true
-        },
-        {
-          "kind": "function",
-          "schema": "public",
-          "name": "list_conference_referral_batches",
-          "argumentTypes": "uuid, integer, integer",
-          "result": "jsonb",
-          "language": "sql",
-          "bodySha256": "9e93059b16a1ac9a1f6ad4978b66eef722d8e7dfec6b57219db82858cb23e0cc",
-          "securityDefiner": true,
-          "searchPath": "public",
-          "private": true,
-          "serviceExecute": true
-        },
-        {
-          "kind": "function",
-          "schema": "public",
           "name": "get_conference_referral_batch_report",
           "argumentTypes": "uuid, uuid, integer, integer",
           "result": "jsonb",
@@ -8031,19 +7996,6 @@
           "contains": [
             "CHECK ((((allocation_kind = ANY (ARRAY['self'::text, 'referral_named'::text])) AND (recipient_name IS NOT NULL) AND (recipient_email IS NOT NULL)) OR ((allocation_kind = 'gift'::text) AND (recipient_name IS NULL) AND (recipient_email IS NOT NULL)) OR ((allocation_kind = ANY (ARRAY['buyer_managed'::text, 'community_managed'::text, 'community_shareable'::text])) AND (recipient_name IS NULL) AND (recipient_email IS NULL))))"
           ]
-        },
-        {
-          "kind": "function",
-          "schema": "public",
-          "name": "create_conference_referral_checkout",
-          "argumentTypes": "uuid, text, text, text, jsonb, uuid, text, bigint, text",
-          "result": "jsonb",
-          "language": "plpgsql",
-          "bodySha256": "dac3497746465f910944eec1c3b65b44cc605f4234e582848b7a7be69a32d36e",
-          "securityDefiner": true,
-          "searchPath": "public",
-          "private": true,
-          "serviceExecute": true
         }
       ]
     },
@@ -8214,6 +8166,31 @@
             "custom_codes",
             "code_count"
           ]
+        }
+      ]
+    },
+    {
+      "file": "20261210100000_referral_shared_code_and_code_statuses.sql",
+      "sha256": "65368297bc56b837f9dbd81a17e8447634ea6e0ec95c8c4ac82a593c01ad97ff",
+      "checks": [
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "conference_referral_batches",
+          "name": "max_uses_per_code",
+          "type": "integer",
+          "notNull": true,
+          "defaultExpression": "1"
+        },
+        {
+          "kind": "constraint",
+          "schema": "public",
+          "table": "conference_referral_batches",
+          "name": "conference_referral_batches_max_uses_per_code_check",
+          "contains": [
+            "max_uses_per_code",
+            "code_count"
+          ]
         },
         {
           "kind": "function",
@@ -8222,7 +8199,7 @@
           "argumentTypes": "uuid, uuid",
           "result": "jsonb",
           "language": "sql",
-          "bodySha256": "137b45eae9edab84d419be51ba88f3b5459d6808617465bc3bb955889c859821",
+          "bodySha256": "4f1d2f6c10c5a32e60db31a83a4e358537eaf0be1f06d28f6a11a9fbcd01a9fc",
           "securityDefiner": true,
           "searchPath": "public",
           "private": true,
@@ -8232,10 +8209,49 @@
           "kind": "function",
           "schema": "public",
           "name": "create_conference_referral_batch",
-          "argumentTypes": "uuid, text, integer, integer, integer, timestamp with time zone, uuid, text, text[]",
+          "argumentTypes": "uuid, text, integer, integer, integer, timestamp with time zone, uuid, text, text[], integer",
           "result": "jsonb",
           "language": "plpgsql",
-          "bodySha256": "40d40319055191e44d3eb90734cd10bfe56d74aca238c26ca1c9f50ea5a3177d",
+          "bodySha256": "5a08f87f5bf4e7807f22c30c91ed1f9c44781f63f6a6a1b03867dfe740588827",
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": true
+        },
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "get_conference_referral_coupon_quote",
+          "argumentTypes": "uuid, text, bigint",
+          "result": "jsonb",
+          "language": "plpgsql",
+          "bodySha256": "30e51f3500c00fe4ff3894072ee7bc9074419933ec1d949f1d12da44fd76db67",
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": true
+        },
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "create_conference_referral_checkout",
+          "argumentTypes": "uuid, text, text, text, jsonb, uuid, text, bigint, text",
+          "result": "jsonb",
+          "language": "plpgsql",
+          "bodySha256": "aad6019bee63dfd32e2c947ff09256741937c4d65a573503c261fcaeb7105a7a",
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": true
+        },
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "list_conference_referral_batches",
+          "argumentTypes": "uuid, integer, integer",
+          "result": "jsonb",
+          "language": "sql",
+          "bodySha256": "918df88af97041d3289974c3d48b1f09b95ccee6f6277f6d45715de393e1237f",
           "securityDefiner": true,
           "searchPath": "public",
           "private": true,

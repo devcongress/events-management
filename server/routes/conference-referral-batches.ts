@@ -57,6 +57,7 @@ export function registerConferenceReferralBatches(app: Hono<AppBindings>) {
         p_discount_percent: batch.discount_percent, p_seats_per_code: batch.seats_per_code,
         p_code_count: batch.code_count, p_expires_at: batch.expires_at, p_request_key: batch.request_key,
         p_custom_codes: batch.custom_codes ?? null,
+        p_max_uses_per_code: batch.max_uses_per_code,
       }));
 
       await recordProtectedMutationAudit(c, {
@@ -64,6 +65,7 @@ export function registerConferenceReferralBatches(app: Hono<AppBindings>) {
         metadata: {
           edition_year: 2026,
           code_count: batch.code_count,
+          max_uses_per_code: batch.max_uses_per_code,
           seats_per_code: batch.seats_per_code,
           discount_percent: batch.discount_percent,
           custom_code_count: batch.custom_codes?.length ?? 0,

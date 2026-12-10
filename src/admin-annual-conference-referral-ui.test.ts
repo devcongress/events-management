@@ -101,11 +101,16 @@ interface ReferralState {
   form: {
     referrer: string;
     code_mode: 'generate' | 'custom';
+    custom_distribution: 'shared' | 'unique';
+    shared_custom_code: string;
     custom_codes: string[];
     discount_percent: number;
     seats_per_code: number;
     code_count: number;
+    expires_at: string;
   };
+  createDrawerOpen: boolean;
+  openCreateDrawer: () => Promise<void>;
   error: string;
   createError: string;
   page: number;
@@ -252,6 +257,7 @@ describe('Referral coupon owner UI', () => {
     await settle();
     state.form.referrer = 'DevCon Students';
     state.form.code_mode = 'custom';
+    state.form.custom_distribution = 'unique';
     state.form.code_count = 3;
     await nextTick();
     state.form.custom_codes = ['devcon-ada', 'devcon-ada', 'devcon-kwame'];
@@ -263,7 +269,60 @@ describe('Referral coupon owner UI', () => {
     await state.createBatch();
     expect(postedBodies).toHaveLength(1);
     expect(postedBodies[0].code_count).toBe(3);
+    expect(postedBodies[0].max_uses_per_code).toBe(1);
     expect(postedBodies[0].custom_codes).toEqual(['DEVCON-ADA', 'DEVCON-KOFI', 'DEVCON-KWAME']);
+    app.unmount();
+  });
+
+  it('supports one shared multi-use custom code and resets form on cancel', async () => {
+    const mock = vi.mocked(fetchJson);
+    const postedBodies: Array<Record<string, unknown>> = [];
+
+    mock.mockImplementation(async (_input, options) => {
+      if (options?.body) {
+        const body = JSON.parse(String(options.body)) as Record<string, unknown>;
+
+        postedBodies.push(body);
+
+        return { id: batch.id, max_uses_per_code: 100, codes: body.custom_codes };
+      }
+
+      return { total: 1, batches: [batch] };
+    });
+
+    const app = renderer.createApp(mountedComponent, { active: true });
+    const root = node('root');
+
+    app.provide(ssrContextKey, {});
+    const instance = app.mount(root);
+    const state = (instance.$ as unknown as { setupState: ReferralState }).setupState;
+
+    await settle();
+    await state.openCreateDrawer();
+    state.form.referrer = 'Sedem - Code&Cocktails';
+    state.form.code_mode = 'custom';
+    state.form.custom_distribution = 'shared';
+    state.form.discount_percent = 20;
+    state.form.code_count = 100;
+    state.form.shared_custom_code = ' sedem20 ';
+    state.clearPrivateDetails();
+    await nextTick();
+    expect(state.form.referrer).toBe('');
+    expect(state.form.shared_custom_code).toBe('');
+    expect(state.form.code_count).toBe(1);
+
+    await state.openCreateDrawer();
+    state.form.referrer = 'Sedem - Code&Cocktails';
+    state.form.code_mode = 'custom';
+    state.form.custom_distribution = 'shared';
+    state.form.discount_percent = 20;
+    state.form.code_count = 100;
+    state.form.shared_custom_code = ' sedem20 ';
+    await state.createBatch();
+    expect(postedBodies).toHaveLength(1);
+    expect(postedBodies[0].code_count).toBe(1);
+    expect(postedBodies[0].max_uses_per_code).toBe(100);
+    expect(postedBodies[0].custom_codes).toEqual(['SEDEM20']);
     app.unmount();
   });
 });

@@ -29,6 +29,8 @@ const activityPageSize = 10;
 const form = reactive({
   referrer: '',
   code_mode: 'generate' as 'generate' | 'custom',
+  custom_distribution: 'shared' as 'shared' | 'unique',
+  shared_custom_code: '',
   custom_codes: [''],
   discount_percent: 100,
   seats_per_code: 1,
@@ -72,7 +74,6 @@ const drawerCloseButton = ref<HTMLButtonElement | null>(null);
 const confirmDialogPanel = ref<HTMLElement | null>(null);
 const confirmCancelButton = ref<HTMLButtonElement | null>(null);
 const batchPageCount = computed(() => Math.max(1, Math.ceil((batches.value?.total ?? 0) / pageSize)));
-const activityPageCount = computed(() => Math.max(1, Math.ceil((activity.value?.total ?? 0) / activityPageSize)));
 const drawerOpen = computed(() => createDrawerOpen.value || Boolean(selectedBatch.value));
 let listOperation = 0;
 let activityOperation = 0;
@@ -120,12 +121,29 @@ function restoreFocus(target: HTMLElement | null) {
   }
 }
 
+function resetCreateForm() {
+  form.referrer = '';
+  form.code_mode = 'generate';
+  form.custom_distribution = 'shared';
+  form.shared_custom_code = '';
+  form.custom_codes = [''];
+  form.discount_percent = 100;
+  form.seats_per_code = 1;
+  form.code_count = 1;
+  form.expires_at = '';
+  requestFingerprint = '';
+  requestKey = '';
+  createError.value = '';
+}
+
 function clearPrivateDetails(shouldRestoreFocus = false) {
-  const hadSelection = Boolean(selectedBatch.value) || createDrawerOpen.value;
+  const wasCreateOpen = createDrawerOpen.value;
+  const hadSelection = Boolean(selectedBatch.value) || wasCreateOpen;
 
   activityOperation += 1;
   codesOperation += 1;
   createDrawerOpen.value = false;
+  if (wasCreateOpen) resetCreateForm();
   selectedBatch.value = null;
   activity.value = null;
   codes.value = null;
@@ -199,13 +217,41 @@ function handleConfirmKeydown(event: KeyboardEvent) {
   trapFocus(confirmDialogPanel.value, event, () => cancelRemoveBatch());
 }
 
+function batchTotalUses(batch: ReferralBatch) {
+  return batch.code_count * (batch.max_uses_per_code ?? 1);
+}
+
 function batchStatus(batch: ReferralBatch): { label: string; tone: 'active' | 'paused' | 'muted' } {
   if (batch.paused) return { label: 'Paused', tone: 'paused' };
   if (batch.expires_at && Date.parse(batch.expires_at) <= Date.now()) return { label: 'Expired', tone: 'muted' };
-  if (batch.redeemed_codes >= batch.code_count) return { label: 'All used', tone: 'muted' };
+  if (batch.redeemed_codes >= batchTotalUses(batch)) return { label: 'All used', tone: 'muted' };
 
   return { label: 'Active', tone: 'active' };
 }
+
+const unifiedCodeItems = computed(() => {
+  if (!codes.value) return [];
+  if (codes.value.items?.length) return codes.value.items;
+
+  const fallbackRedemptions = activity.value?.redemptions ?? [];
+  const maxUses = codes.value.max_uses_per_code ?? 1;
+
+  return codes.value.codes.map((code, index) => {
+    const normalizedHint = code.replaceAll('-', '').slice(-6);
+    const matching = fallbackRedemptions.filter((item) => item.code_hint === normalizedHint);
+    const redeemedCount = matching.filter((item) => ['paid', 'issued_free', 'refunded'].includes(item.state)).length;
+    const pendingCount = matching.filter((item) => item.state === 'pending').length;
+
+    return {
+      code,
+      position: index + 1,
+      max_uses: maxUses,
+      redeemed_count: redeemedCount,
+      pending_count: pendingCount,
+      redemptions: matching,
+    };
+  });
+});
 
 async function loadBatches() {
   if (!props.active) return;
@@ -318,6 +364,7 @@ async function openCreateDrawer(event?: Event) {
   const trigger = isBrowser && event?.currentTarget instanceof HTMLElement ? event.currentTarget : null;
 
   clearPrivateDetails();
+  resetCreateForm();
   createDrawerOpen.value = true;
   lockOverlayPage();
   drawerTrigger = trigger;
@@ -329,9 +376,14 @@ async function createBatch() {
   if (creating.value || !props.active) return;
   const expiry = form.expires_at ? new Date(form.expires_at) : null;
   const isCustom = form.code_mode === 'custom';
-  const codeCount = form.code_count;
+  const requestedCount = form.code_count;
+  const isSharedCustom = isCustom && (form.custom_distribution === 'shared' || requestedCount === 1);
+  const codeCount = isSharedCustom ? 1 : requestedCount;
+  const maxUsesPerCode = isSharedCustom ? requestedCount : 1;
   const customCodes = isCustom
-    ? form.custom_codes.slice(0, Number.isInteger(codeCount) && codeCount > 0 ? codeCount : 0).map(normalizeCustomReferralCode)
+    ? (isSharedCustom
+      ? [normalizeCustomReferralCode(form.shared_custom_code)]
+      : form.custom_codes.slice(0, Number.isInteger(codeCount) && codeCount > 0 ? codeCount : 0).map(normalizeCustomReferralCode))
     : null;
 
   if (customCodes) {
@@ -358,7 +410,7 @@ async function createBatch() {
 
   if (!form.referrer.trim() || !Number.isInteger(form.discount_percent) || form.discount_percent < 1 || form.discount_percent > 100
     || !Number.isInteger(form.seats_per_code) || form.seats_per_code < 1 || form.seats_per_code > 100
-    || !Number.isInteger(codeCount) || codeCount < 1 || codeCount > 500
+    || !Number.isInteger(requestedCount) || requestedCount < 1 || requestedCount > 500
     || (expiry && (!Number.isFinite(expiry.getTime()) || expiry.getTime() <= Date.now()))) {
     createError.value = 'Check the referrer, numbers and future expiry before creating the batch.';
 
@@ -369,6 +421,7 @@ async function createBatch() {
     discount_percent: form.discount_percent,
     seats_per_code: form.seats_per_code,
     code_count: codeCount,
+    max_uses_per_code: maxUsesPerCode,
     custom_codes: customCodes,
     expires_at: expiry?.toISOString() ?? null,
   };
@@ -401,17 +454,14 @@ async function createBatch() {
       }
       if (!mounted || !props.active) return;
       feedback.value = `Created batch for ${input.referrer}.`;
-      form.referrer = '';
-      form.custom_codes = Array.from({ length: customCodeCount.value }, () => '');
-      form.expires_at = '';
-      requestFingerprint = '';
-      requestKey = '';
+      resetCreateForm();
       if (!changedPage) await loadBatches();
       const createdBatch = batches.value?.batches.find((item) => item.id === result.id) ?? {
         id: result.id,
         referrer: input.referrer,
         discount_percent: input.discount_percent,
         code_count: input.code_count,
+        max_uses_per_code: input.max_uses_per_code,
         seats_per_code: input.seats_per_code,
         expires_at: input.expires_at,
         created_at: new Date().toISOString(),
@@ -562,10 +612,6 @@ async function copySingleCode(code: string) {
     singleCopyStates[code] = 'idle';
     codeError.value = 'Could not copy. Select and copy the code manually.';
   }
-}
-
-function selectCode(event: FocusEvent) {
-  if (event.target instanceof HTMLInputElement) event.target.select();
 }
 
 function date(value: string | null) {
@@ -734,9 +780,9 @@ onBeforeUnmount(() => {
             </button>
           </header>
 
-          <div v-if="createDrawerOpen" class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5">
-            <form class="space-y-4" @submit.prevent="createBatch">
-              <fieldset :disabled="creating" class="min-w-0 space-y-4">
+          <div v-if="createDrawerOpen" class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6 sm:py-6">
+            <form class="space-y-6" @submit.prevent="createBatch">
+              <fieldset :disabled="creating" class="min-w-0 space-y-6">
                 <label class="block min-w-0">
                   <span class="editorial-label">Referrer</span>
                   <input id="referral-referrer" v-model="form.referrer" class="editorial-input mt-2 block w-full min-w-0" type="text" maxlength="120" required autocomplete="off" placeholder="e.g. KwekuTech">
@@ -783,12 +829,59 @@ onBeforeUnmount(() => {
                     <input v-model.number="form.code_count" class="editorial-input mt-2 block w-full min-w-0" type="number" inputmode="numeric" min="1" max="500" step="1" required>
                   </label>
                 </div>
-                <div v-if="form.code_mode === 'custom'" class="space-y-2.5">
-                  <div class="flex flex-wrap items-baseline justify-between gap-2">
-                    <span class="editorial-label">{{ customCodeCount === 1 ? 'Custom code' : 'Custom codes' }}</span>
-                    <span class="text-xs text-dc-gray">3 to 64 letters, numbers, or hyphens</span>
+                <div v-if="form.code_mode === 'custom'" class="space-y-5">
+                  <div v-if="customCodeCount > 1">
+                    <span class="editorial-label">Custom code distribution</span>
+                    <div class="relative mt-2 grid grid-cols-2 rounded-md border border-dc-border bg-dc-canvas/70 p-1" role="group" aria-label="Custom code distribution">
+                      <span
+                        aria-hidden="true"
+                        class="referral-code-mode-thumb pointer-events-none absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded border border-dc-ink/25 bg-dc-yellow shadow-[0_1px_0_rgba(17,17,17,0.14)]"
+                        :class="form.custom_distribution === 'unique' ? 'translate-x-full' : 'translate-x-0'"
+                      />
+                      <button
+                        type="button"
+                        class="motion-press relative z-10 min-h-11 rounded px-2 text-center text-xs font-semibold leading-tight transition-colors duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-dc-pink sm:px-3 sm:text-sm"
+                        :class="form.custom_distribution === 'shared' ? 'text-dc-ink' : 'text-dc-gray hover:text-dc-ink'"
+                        :aria-pressed="form.custom_distribution === 'shared'"
+                        @click="form.custom_distribution = 'shared'"
+                      >
+                        One shared code
+                      </button>
+                      <button
+                        type="button"
+                        class="motion-press relative z-10 min-h-11 rounded px-2 text-center text-xs font-semibold leading-tight transition-colors duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-dc-pink sm:px-3 sm:text-sm"
+                        :class="form.custom_distribution === 'unique' ? 'text-dc-ink' : 'text-dc-gray hover:text-dc-ink'"
+                        :aria-pressed="form.custom_distribution === 'unique'"
+                        @click="form.custom_distribution = 'unique'"
+                      >
+                        Unique code per slot
+                      </button>
+                    </div>
                   </div>
-                  <div class="max-h-64 space-y-2 overflow-y-auto pr-1">
+                  <div class="space-y-2">
+                    <div class="flex flex-wrap items-baseline justify-between gap-2">
+                      <span class="editorial-label">{{ form.custom_distribution === 'shared' || customCodeCount === 1 ? 'Custom code' : 'Custom codes' }}</span>
+                      <span class="text-xs text-dc-gray">3 to 64 letters, numbers, or hyphens</span>
+                    </div>
+                    <div v-if="form.custom_distribution === 'shared' || customCodeCount === 1" class="space-y-1.5">
+                    <input
+                      id="referral-shared-custom-code"
+                      v-model="form.shared_custom_code"
+                      class="editorial-input block w-full min-w-0 font-mono uppercase"
+                      type="text"
+                      minlength="3"
+                      maxlength="64"
+                      required
+                      autocomplete="off"
+                      autocapitalize="characters"
+                      spellcheck="false"
+                      placeholder="e.g. SEDEM20"
+                    >
+                    <p class="text-xs text-dc-gray">
+                      {{ customCodeCount === 1 ? 'Single-use code for one checkout.' : `One code usable up to ${customCodeCount} times across separate checkouts.` }}
+                    </p>
+                  </div>
+                  <div v-else class="max-h-64 space-y-2 overflow-y-auto pr-1">
                     <label
                       v-for="(_, index) in customCodeCount"
                       :key="index"
@@ -807,9 +900,10 @@ onBeforeUnmount(() => {
                         autocomplete="off"
                         autocapitalize="characters"
                         spellcheck="false"
-                        :placeholder="customCodeCount === 1 ? 'e.g. KWEKUTECH20' : `e.g. DEVCON-${index + 1}`"
+                        :placeholder="`e.g. DEVCON-${index + 1}`"
                       >
                     </label>
+                    </div>
                   </div>
                 </div>
                 <AppDatePicker :key="`referral-expiry-${active}`" v-model="form.expires_at" label="Expiry (optional)" mode="datetime" density="field" :disabled="creating" />
@@ -849,7 +943,7 @@ onBeforeUnmount(() => {
             <dl class="grid grid-cols-2 gap-4 rounded-lg border border-dc-border p-4 sm:grid-cols-3">
               <div><dt class="text-xs text-dc-gray">Discount</dt><dd class="mt-1 text-lg font-semibold tabular-nums text-dc-ink">{{ selectedBatch.discount_percent }}%</dd></div>
               <div><dt class="text-xs text-dc-gray">Seats per code</dt><dd class="mt-1 text-lg font-semibold tabular-nums text-dc-ink">{{ selectedBatch.seats_per_code }}</dd></div>
-              <div><dt class="text-xs text-dc-gray">Codes used</dt><dd class="mt-1 text-lg font-semibold tabular-nums text-dc-ink">{{ selectedBatch.redeemed_codes }} of {{ selectedBatch.code_count }}</dd></div>
+              <div><dt class="text-xs text-dc-gray">{{ (selectedBatch.max_uses_per_code ?? 1) > 1 ? 'Redemptions' : 'Codes used' }}</dt><dd class="mt-1 text-lg font-semibold tabular-nums text-dc-ink">{{ selectedBatch.redeemed_codes }} of {{ batchTotalUses(selectedBatch) }}</dd></div>
               <div><dt class="text-xs text-dc-gray">Tickets issued</dt><dd class="mt-1 text-lg font-semibold tabular-nums text-dc-ink">{{ selectedBatch.tickets_issued }}</dd></div>
               <div class="col-span-2 sm:col-span-2"><dt class="text-xs text-dc-gray">Sales before refunds</dt><dd class="mt-1 text-lg font-semibold tabular-nums text-dc-ink">{{ formatTicketMoney(selectedBatch.revenue_minor) }}</dd></div>
             </dl>
@@ -861,48 +955,50 @@ onBeforeUnmount(() => {
               </div>
               <p v-if="codesLoading" class="mt-2 text-sm text-dc-gray" role="status">Loading codes…</p>
               <p v-else-if="codeError" class="mt-2 text-sm text-dc-pink" role="alert">{{ codeError }} <button type="button" class="underline" @click="showCodes(selectedBatch)">Try again</button></p>
-              <div v-else-if="codes && codes.codes.length === 1" class="mt-3 flex items-center gap-2 rounded-md border border-dc-border bg-dc-paper p-2">
-                <input :value="codes.codes[0]" readonly :aria-label="`Referral code ${codes.codes[0]}`" class="editorial-input min-w-0 flex-1 border-0 py-1 font-mono text-sm shadow-none focus:ring-0" @focus="selectCode">
-                <AppCopyButton class="min-h-11 shrink-0 rounded-md border border-dc-border px-3 py-2 text-sm font-semibold text-dc-ink hover:border-dc-ink" :state="singleCopyStates[codes.codes[0]] ?? 'idle'" label="Copy" copied-label="Copied" @click="copySingleCode(codes.codes[0])" />
-              </div>
-              <div v-else-if="codes" class="referral-codes-scroll mt-3 max-h-56 overflow-auto border-y border-dc-border" role="region" aria-label="Scrollable referral codes" tabindex="0">
-                <table class="w-full text-left text-sm" aria-label="Referral codes">
-                  <thead class="bg-dc-paper text-dc-gray">
-                    <tr>
-                      <th scope="col" class="px-2 py-2 font-semibold">Code</th>
-                      <th scope="col" class="px-2 py-2 text-right font-semibold"><span class="sr-only">Copy</span></th>
-                    </tr>
-                  </thead>
-                  <tbody class="divide-y divide-dc-border">
-                    <tr v-for="code in codes.codes" :key="code">
-                      <td class="px-2 py-1"><input :value="code" readonly :aria-label="`Referral code ${code}`" class="editorial-input w-full py-1 font-mono text-sm" @focus="selectCode"></td>
-                      <td class="px-2 py-1 text-right">
-                        <AppCopyButton class="min-h-11 rounded-md border border-dc-border px-3 py-2 text-xs font-semibold text-dc-ink hover:border-dc-ink" :state="singleCopyStates[code] ?? 'idle'" label="Copy" copied-label="Copied" @click="copySingleCode(code)" />
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </section>
-
-            <section aria-labelledby="referral-activity-title">
-              <h3 id="referral-activity-title" class="text-base font-semibold text-dc-ink">Activity</h3>
-              <p v-if="activityLoading" class="mt-2 text-sm text-dc-gray" role="status">Loading activity…</p>
-              <p v-else-if="activityError" class="mt-2 text-sm text-dc-pink" role="alert">{{ activityError }} <button type="button" class="underline" @click="loadActivity">Try again</button></p>
-              <p v-else-if="activity && !activity.redemptions.length" class="mt-2 text-sm text-dc-gray">No activity yet.</p>
-              <div v-if="activity?.redemptions.length" class="mt-3 divide-y divide-dc-border border-y border-dc-border">
-                <article v-for="redemption in activity.redemptions" :key="redemption.id" class="py-4">
-                  <div class="flex flex-wrap justify-between gap-2">
-                    <h4 class="font-semibold text-dc-ink">{{ redemption.buyer_name }} · {{ redemption.code_hint }}</h4>
-                    <span class="rounded-md border border-dc-border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-dc-ink">{{ redemption.state.replaceAll('_', ' ') }}</span>
+              <ul v-else-if="unifiedCodeItems.length" class="referral-codes-scroll mt-3 max-h-96 divide-y divide-dc-border overflow-y-auto rounded-xl border border-dc-border bg-dc-paper" aria-label="Referral codes and redemptions">
+                <li v-for="item in unifiedCodeItems" :key="item.code" class="px-4 py-3.5">
+                  <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex min-w-0 flex-wrap items-center gap-2">
+                      <span
+                        class="select-all break-all font-mono text-sm font-semibold tracking-wide"
+                        :class="item.redeemed_count >= item.max_uses ? 'line-through text-dc-gray' : 'text-dc-ink'"
+                      >{{ item.code }}</span>
+                      <span
+                        v-if="item.max_uses > 1"
+                        class="inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide"
+                        :class="item.redeemed_count >= item.max_uses ? 'border-dc-border bg-dc-canvas/70 text-dc-gray' : 'border-emerald-200 bg-emerald-50 text-emerald-700'"
+                      >{{ item.redeemed_count }} / {{ item.max_uses }} used</span>
+                      <span
+                        v-else-if="item.redeemed_count >= 1"
+                        class="inline-flex items-center rounded-full border border-dc-border bg-dc-canvas/70 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-dc-gray"
+                      >Redeemed</span>
+                      <span
+                        v-else-if="item.pending_count > 0"
+                        class="inline-flex items-center rounded-full border border-dc-pink/30 bg-dc-pink/5 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-dc-pink"
+                      >Pending</span>
+                    </div>
+                    <AppCopyButton
+                      class="min-h-11 shrink-0 rounded-md border border-dc-border px-3 py-2 text-xs font-semibold text-dc-ink hover:border-dc-ink"
+                      :state="singleCopyStates[item.code] ?? 'idle'"
+                      label="Copy"
+                      copied-label="Copied"
+                      @click="copySingleCode(item.code)"
+                    />
                   </div>
-                  <p class="mt-1 break-all text-sm text-dc-gray">{{ redemption.buyer_email }} · {{ formatTicketMoney(redemption.ticket_amount_minor) }} · {{ date(redemption.created_at) }}</p>
-                  <ul class="mt-2 space-y-0.5 text-sm text-dc-gray">
-                    <li v-for="attendee in redemption.attendees" :key="attendee.email" class="break-words">{{ attendee.name }} · {{ attendee.email }}</li>
-                  </ul>
-                </article>
-              </div>
-              <AppPagination v-model:page="activityPage" :page-count="activityPageCount" :total="activity?.total ?? 0" :range-start="(activityPage - 1) * activityPageSize + 1" :range-end="Math.min(activityPage * activityPageSize, activity?.total ?? 0)" :disabled="activityLoading" item-label="redemptions" aria-label="Referral activity pagination" />
+                  <div v-if="item.redemptions.length" class="mt-2.5 space-y-2 border-l-2 border-dc-border pl-3">
+                    <div v-for="redemption in item.redemptions" :key="redemption.id" class="text-sm">
+                      <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="font-medium text-dc-ink">{{ redemption.buyer_name }}</span>
+                        <span class="rounded border border-dc-border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-dc-gray">{{ redemption.state.replaceAll('_', ' ') }}</span>
+                      </div>
+                      <p class="break-all text-xs text-dc-gray">{{ redemption.buyer_email }} · {{ formatTicketMoney(redemption.ticket_amount_minor) }} · {{ date(redemption.created_at) }}</p>
+                      <ul class="mt-1 space-y-0.5 text-xs text-dc-gray">
+                        <li v-for="attendee in redemption.attendees" :key="attendee.email" class="break-words">{{ attendee.name }} · {{ attendee.email }}</li>
+                      </ul>
+                    </div>
+                  </div>
+                </li>
+              </ul>
             </section>
           </div>
         </aside>

@@ -61,16 +61,16 @@ describe('live referral batches', () => {
 
     expect(result.status).toBe(201);
     expect(result.headers.get('cache-control')).toContain('no-store');
-    expect(await result.json()).toEqual(codes);
+    expect(await result.json()).toEqual({ ...codes, max_uses_per_code: 1 });
     expect(rpc).toHaveBeenCalledWith(expect.anything(), 'create_conference_referral_batch', expect.objectContaining({
       p_edition_id: 'edition', p_referrer: 'AmaliTech', p_actor: 'owner@example.test', p_seats_per_code: 3,
-      p_discount_percent: 40, p_code_count: 20, p_request_key: id, p_custom_codes: null,
+      p_discount_percent: 40, p_code_count: 20, p_max_uses_per_code: 1, p_request_key: id, p_custom_codes: null,
     }));
     expect(JSON.stringify(audit.mock.calls[0][1])).not.toContain(codes.codes[0]);
   });
 
   it('normalizes and creates a batch with multiple custom coupon codes without auditing the raw codes', async () => {
-    const customResult = { id, codes: ['DEVCON-ADA', 'DEVCON-KWAME'] };
+    const customResult = { id, max_uses_per_code: 1, codes: ['DEVCON-ADA', 'DEVCON-KWAME'] };
 
     rpc.mockResolvedValue(customResult);
     const result = await create({ ...input, code_count: 2, custom_codes: [' devcon-ada ', 'devcon-kwame'] });
@@ -78,10 +78,25 @@ describe('live referral batches', () => {
     expect(result.status).toBe(201);
     expect(await result.json()).toEqual(customResult);
     expect(rpc).toHaveBeenCalledWith(expect.anything(), 'create_conference_referral_batch', expect.objectContaining({
-      p_code_count: 2, p_custom_codes: ['DEVCON-ADA', 'DEVCON-KWAME'],
+      p_code_count: 2, p_max_uses_per_code: 1, p_custom_codes: ['DEVCON-ADA', 'DEVCON-KWAME'],
     }));
     expect(JSON.stringify(audit.mock.calls[0][1])).not.toContain('DEVCON-ADA');
     expect(JSON.stringify(audit.mock.calls[0][1])).not.toContain('DEVCON-KWAME');
+  });
+
+  it('creates a shared multi-use custom code batch and rejects invalid multi-use counts', async () => {
+    const sharedResult = { id, max_uses_per_code: 100, codes: ['SEDEM20'] };
+
+    rpc.mockResolvedValue(sharedResult);
+    expect((await create({ ...input, code_count: 2, max_uses_per_code: 100, custom_codes: ['SEDEM1', 'SEDEM2'] })).status).toBe(400);
+
+    const result = await create({ ...input, code_count: 1, max_uses_per_code: 100, custom_codes: [' sedem20 '] });
+
+    expect(result.status).toBe(201);
+    expect(await result.json()).toEqual(sharedResult);
+    expect(rpc).toHaveBeenCalledWith(expect.anything(), 'create_conference_referral_batch', expect.objectContaining({
+      p_code_count: 1, p_max_uses_per_code: 100, p_custom_codes: ['SEDEM20'],
+    }));
   });
 
   it('rejects invalid, mismatched, duplicate, or colliding custom coupon codes', async () => {

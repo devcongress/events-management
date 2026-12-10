@@ -23,6 +23,7 @@ export const referralBatchInput = z.object({
   discount_percent: count.max(100),
   seats_per_code: count.max(100),
   code_count: count.max(500),
+  max_uses_per_code: count.max(500).optional().default(1),
   custom_codes: z.array(
     z.string().trim().min(3).max(64).transform(normalizeCustomReferralCode)
       .refine(isValidCustomReferralCode, 'Use 3 to 64 letters, numbers, or hyphens for every custom coupon code.'),
@@ -30,6 +31,14 @@ export const referralBatchInput = z.object({
   expires_at: timestamp.nullable(),
   request_key: z.uuid(),
 }).strict().superRefine((value, context) => {
+  if (value.max_uses_per_code > 1 && value.code_count !== 1) {
+    context.addIssue({
+      code: 'custom',
+      path: ['max_uses_per_code'],
+      message: 'Shared multi-use batches use 1 code with up to 500 uses.',
+    });
+  }
+
   if (!value.custom_codes) return;
 
   if (value.custom_codes.length !== value.code_count) {
@@ -58,12 +67,35 @@ export const referralBatchInput = z.object({
   }
 });
 
+const referralCodeString = z.string().refine(
+  (code) => GENERATED_REFERRAL_CODE_PATTERN.test(code) || isValidCustomReferralCode(code),
+  'Invalid referral code format.',
+);
+
+const referralRedemptionState = z.enum(['pending', 'paid', 'issued_free', 'expired', 'failed', 'refund_required', 'refunded']);
+
+export const referralCodeRedemption = z.object({
+  id: z.uuid(),
+  buyer_name: z.string(),
+  buyer_email: z.string(),
+  attendees: z.array(z.object({ name: z.string(), email: z.string() })),
+  state: referralRedemptionState,
+  ticket_amount_minor: amount,
+  created_at: timestamp,
+});
+
 export const referralBatchCodes = z.object({
   id: z.uuid(),
-  codes: z.array(z.string().refine(
-    (code) => GENERATED_REFERRAL_CODE_PATTERN.test(code) || isValidCustomReferralCode(code),
-    'Invalid referral code format.',
-  )).min(1).max(500),
+  max_uses_per_code: count.optional().default(1),
+  codes: z.array(referralCodeString).min(1).max(500),
+  items: z.array(z.object({
+    code: referralCodeString,
+    position: count,
+    max_uses: count,
+    redeemed_count: amount,
+    pending_count: amount,
+    redemptions: z.array(referralCodeRedemption),
+  })).optional(),
 });
 
 export const referralBatchList = z.object({
@@ -73,6 +105,7 @@ export const referralBatchList = z.object({
     referrer: z.string(),
     discount_percent: count,
     code_count: count,
+    max_uses_per_code: count.optional().default(1),
     seats_per_code: count,
     expires_at: timestamp.nullable(),
     created_at: timestamp,

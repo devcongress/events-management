@@ -6769,12 +6769,10 @@ try {
     const referralDrawer = page.getByRole("dialog", { name: "Example partner", exact: true });
 
     await referralDrawer.waitFor();
-    const referralCodes = referralDrawer.getByRole("table", { name: "Referral codes" });
+    const referralCodes = referralDrawer.getByRole("list", { name: "Referral codes and redemptions" });
 
-    await referralCodes.getByRole("textbox", { name: "Referral code ABCDEF-123456-ABCDEF-123456" }).waitFor();
-    assert.equal(await referralCodes.getByRole("textbox").count(), 2);
-    await referralCodes.getByRole("textbox").first().focus();
-    assert.equal(await referralCodes.getByRole("textbox").first().evaluate(input => input.selectionEnd - input.selectionStart), 27, "Focusing a code selects it for copying");
+    await referralCodes.getByText("ABCDEF-123456-ABCDEF-123456", { exact: true }).waitFor();
+    assert.equal(await referralCodes.getByRole("button", { name: "Copy" }).count(), 2);
     await referralDrawer.getByText("Named attendee · attendee@example.test", { exact: true }).waitFor();
     await page.screenshot({ path: `${artifacts}/referral-drawer-desktop.png` });
     await referralDrawer.getByRole("button", { name: "Close referral batch details", exact: true }).click();
@@ -6791,7 +6789,7 @@ try {
     await nav.getByRole("link", { name: "Coupons", exact: true }).click();
     await page.getByRole("button", { name: "Create batch", exact: true }).click();
     await createDrawer.waitFor();
-    assert.equal(await createDrawer.locator("#referral-referrer").inputValue(), "Partner Draft", "Visited Coupons controls keep their unsaved draft");
+    assert.equal(await createDrawer.locator("#referral-referrer").inputValue(), "", "Reopening create batch drawer resets its unsaved draft");
     await createDrawer.getByRole("button", { name: "Close create batch drawer", exact: true }).click();
     await createDrawer.waitFor({ state: "detached" });
     await referralBatches.getByRole("button", { name: "Open referral batch details for Example partner" }).click();
