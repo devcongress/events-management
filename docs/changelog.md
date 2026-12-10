@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-10
+
+- Updated **Ticketing → Coupons** (`AnnualConferenceReferralCoupons.vue`, `conference-referral-batches.ts`, and `20261210100000_referral_shared_code_and_code_statuses.sql`) to support shared multi-use custom referral codes (`max_uses_per_code` via the **One shared code** / **Unique code per slot** segmented control), unify the batch drawer's referral codes and activity into a single status list with strikethrough on redeemed codes and inline buyer/attendee details, and reset the create-batch form when cancelled or reopened.
+
 ## 2026-12-09
 
 - Replaced the browser-default `<progress>` bar in **Registration → Community seats** (`AnnualConferenceCommunityTickets.vue`) with a custom accessible progress bar using the in-app pink accent, tabular-numeral percentage, and semantic green completion state, and updated `select-organizer-journeys` / `git-hooks` to filter pre-push organizer journeys by changed files.
