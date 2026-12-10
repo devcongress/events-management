@@ -7950,19 +7950,6 @@
         {
           "kind": "function",
           "schema": "public",
-          "name": "lookup_conference_referral_code",
-          "argumentTypes": "uuid, text",
-          "result": "uuid",
-          "language": "sql",
-          "bodySha256": "ff56cb5d065edff04bf6541af1a8e7f3eeb7132c8f0e2bf059c8ed970c3debb1",
-          "securityDefiner": true,
-          "searchPath": "public",
-          "private": true,
-          "serviceExecute": false
-        },
-        {
-          "kind": "function",
-          "schema": "public",
           "name": "get_conference_referral_batch_report",
           "argumentTypes": "uuid, uuid, integer, integer",
           "result": "jsonb",
@@ -8128,19 +8115,6 @@
           "searchPath": "public",
           "private": true,
           "serviceExecute": true
-        },
-        {
-          "kind": "function",
-          "schema": "public",
-          "name": "remove_conference_referral_batch",
-          "argumentTypes": "uuid, uuid",
-          "result": "jsonb",
-          "language": "sql",
-          "bodySha256": "f9df22289237a02476e823dd673355e540b36296d100b8f373c8f35e041e15e5",
-          "securityDefiner": true,
-          "searchPath": "public",
-          "private": true,
-          "serviceExecute": true
         }
       ]
     },
@@ -8252,6 +8226,56 @@
           "result": "jsonb",
           "language": "sql",
           "bodySha256": "918df88af97041d3289974c3d48b1f09b95ccee6f6277f6d45715de393e1237f",
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": true
+        }
+      ]
+    },
+    {
+      "file": "20261210110000_referral_allow_reusing_removed_codes.sql",
+      "sha256": "a571bd23634b530cbce01e6d6dece3deed5dd660ff8aad6053848110458df131",
+      "checks": [
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "conference_referral_codes",
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "notNull": false,
+          "defaultExpression": null
+        },
+        {
+          "kind": "index",
+          "schema": "public",
+          "table": "conference_referral_codes",
+          "name": "conference_referral_codes_active_code_hash_key",
+          "contains": [
+            "CREATE UNIQUE INDEX conference_referral_codes_active_code_hash_key ON public.conference_referral_codes USING btree (code_hash) WHERE (deleted_at IS NULL)"
+          ]
+        },
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "lookup_conference_referral_code",
+          "argumentTypes": "uuid, text",
+          "result": "uuid",
+          "language": "sql",
+          "bodySha256": "ce500c98142915e238d2bbea746f561dad83499ca1f508a8396b69c89ba1d5c5",
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": false
+        },
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "remove_conference_referral_batch",
+          "argumentTypes": "uuid, uuid",
+          "result": "jsonb",
+          "language": "plpgsql",
+          "bodySha256": "35cb5ecb73146626224f3934752fea6af38ed320fb4cb2d40e894bd16c82bcd7",
           "securityDefiner": true,
           "searchPath": "public",
           "private": true,
