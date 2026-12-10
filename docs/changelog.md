@@ -2,6 +2,8 @@
 
 ## 2026-12-10
 
+- Added speaker bio editing for Annual Conference speakers in both the Owner **DevCon26 website** lineup drawer (`AnnualConferenceSpeakerDrawer.vue` and `PATCH /api/annual-conference/:year/speaker-sessions/:sessionId/website-lineup`) and the speaker's private workspace (`SpeakerTalkIntakeView.vue` and `/api/conferences/:year/speaker-intake/:token`).
+- Updated **Programme** (`AdminAnnualConferenceProgrammeView.vue`, `lib/annual-conference-programme.ts`, `server/annual-conference-programme-speakers.ts`, and `server/routes/annual-conference-programme.ts`) to fall back to `annual_conference_sessions` speaker headshots when `programme_photo_path` is unset, and allow organizers to attach any of the 8 DevCon26 sponsors and partners (`sponsorIds`) to `break` and `sponsor_spotlight` rows for public display.
 - Allowed **Ticketing → Coupons** (`20261210110000_referral_allow_reusing_removed_codes.sql`) to reuse custom referral codes after a batch is removed by scoping the unique code hash index and lookup to active (`deleted_at IS NULL`) codes.
 - Updated **Ticketing → Coupons** (`AnnualConferenceReferralCoupons.vue`, `conference-referral-batches.ts`, and `20261210100000_referral_shared_code_and_code_statuses.sql`) to support shared multi-use custom referral codes (`max_uses_per_code` via the **One shared code** / **Unique code per slot** segmented control), unify the batch drawer's referral codes and activity into a single status list with strikethrough on redeemed codes and inline buyer/attendee details, and reset the create-batch form when cancelled or reopened.
 

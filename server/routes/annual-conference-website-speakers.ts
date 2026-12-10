@@ -28,6 +28,7 @@ const websiteLineupUpdateSchema = z.object({
   featured: z.boolean(),
   role: z.string().trim().max(120, 'Role must be 120 characters or fewer.').nullable().optional(),
   organization: z.string().trim().max(120, 'Organization must be 120 characters or fewer.').nullable().optional(),
+  bio: z.string().trim().max(4000, 'Speaker bio must be 4000 characters or fewer.').nullable().optional(),
 }).strict();
 
 function publicOrigin(c: Context<AppBindings>): string {
@@ -190,10 +191,12 @@ export function registerAnnualConferenceWebsiteSpeakerRoutes(app: Hono<AppBindin
       const nextOrg = parsed.data.organization === undefined
         ? existing.website_organization
         : normalizeOptionalLabel(parsed.data.organization);
+      const nextBio = parsed.data.bio === undefined ? existing.bio : normalizeOptionalLabel(parsed.data.bio);
       const updated = await updateAnnualConferenceSessionWebsiteLineup(existing.id, {
         website_featured: parsed.data.featured,
         website_role: nextRole,
         website_organization: nextOrg,
+        ...(parsed.data.bio === undefined ? {} : { bio: nextBio }),
       });
 
       if (!updated) return c.json({ error: 'Confirmed speaker session not found.' }, 404);
@@ -207,6 +210,7 @@ export function registerAnnualConferenceWebsiteSpeakerRoutes(app: Hono<AppBindin
           website_featured: updated.website_featured,
           has_role: Boolean(updated.website_role),
           has_organization: Boolean(updated.website_organization),
+          has_bio: Boolean(updated.bio),
         },
       }).catch(() => undefined);
 
@@ -215,6 +219,7 @@ export function registerAnnualConferenceWebsiteSpeakerRoutes(app: Hono<AppBindin
           featured: updated.website_featured,
           role: updated.website_role,
           organization: updated.website_organization,
+          bio: updated.bio,
           featured_at: updated.website_featured_at,
         },
       });

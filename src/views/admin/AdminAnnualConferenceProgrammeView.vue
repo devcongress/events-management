@@ -15,7 +15,7 @@ import { pendingDraftMatches, pendingMatches, pendingServerMatches, readOutlineD
 import { notify } from '@/src/lib/notify';
 import { suggestProgrammeSummary } from '@/src/lib/programme-summary';
 import { TRACK_ROOMS, buildProgrammeTableSlots, parseProgrammeTable, programmeRoomTracks, reorderProgrammeSlots, rowsFromProgrammeSlots, roomConflictsWithSlot, roomLabel, rowRoom, type ProgrammeTableSlot, type TrackRoom } from '@/src/lib/programme-schedule';
-import { programmeRoomLabels, programmeRooms, programmeSaveSchema, programmeTypes, type ProgrammeRoom, type ProgrammeRow, type ProgrammeSnapshot } from '@/lib/annual-conference-programme';
+import { programmePartners, programmeRoomLabels, programmeRooms, programmeSaveSchema, programmeTypes, type ProgrammePartnerId, type ProgrammeRoom, type ProgrammeRow, type ProgrammeSnapshot } from '@/lib/annual-conference-programme';
 
 const options = [
   { value: 'keynote', label: 'Keynote' },
@@ -183,8 +183,11 @@ const roomOptions = computed(() => {
   }));
 });
 const typeLabel = (type: ProgrammeRow['type']) => options.find((option) => option.value === type)?.label ?? type;
+const partnerOptions = programmePartners.map((partner) => ({ value: partner.id, label: `${partner.name} · ${partner.category}` }));
+const isSponsorRow = (row: ProgrammeRow) => row.type === 'break' || row.type === 'sponsor_spotlight';
+const sessionSponsors = (row: ProgrammeRow) => isSponsorRow(row) ? (row.sponsorIds ?? []).map((id) => programmePartners.find((item) => item.id === id) ?? { id, name: id, category: 'Partner' }) : [];
 const sessionProposals = (row: ProgrammeRow) => (row.speakerProposalIds ?? []).map((id) => ({ id, proposal: state.value?.proposals.find((item) => item.id === id) }));
-const hasDetails = (row: ProgrammeRow) => Boolean(row.description.trim() || row.resourceUrl.trim() || row.speakerProposalIds.length);
+const hasDetails = (row: ProgrammeRow) => Boolean(row.description.trim() || row.resourceUrl.trim() || row.speakerProposalIds.length || (isSponsorRow(row) && row.sponsorIds?.length));
 const parallelCount = (slot: ProgrammeTableSlot) => slot.rows.length;
 const hasTwoRoomSpan = (slot: ProgrammeTableSlot) => slot.cells.main_hall?.room === 'main_hall_room_2';
 const visibleRooms = (slot: ProgrammeTableSlot) => TRACK_ROOMS.filter((room) => room !== 'room_2' || !hasTwoRoomSpan(slot));
@@ -210,7 +213,7 @@ const pendingTitle = computed(() => {
 
   return title || 'Untitled session';
 });
-const copy = (rows: ProgrammeRow[]) => rows.map((row) => ({ ...row, speakerProposalIds: [...(row.speakerProposalIds ?? [])] }));
+const copy = (rows: ProgrammeRow[]) => rows.map((row) => ({ ...row, speakerProposalIds: [...(row.speakerProposalIds ?? [])], sponsorIds: [...(row.sponsorIds ?? [])] }));
 const suggestions = reactive(new Map<string, string>());
 const suggestionKey = (rowId: string) => `${year.value}:${rowId}`;
 
@@ -505,6 +508,7 @@ async function add(focus = true, initial?: Partial<ProgrammeRow>, insertAfterId?
     resourceTitle: initial?.resourceTitle ?? '',
     resourceUrl: initial?.resourceUrl ?? '',
     speakerProposalIds: initial?.speakerProposalIds ?? [],
+    sponsorIds: initial?.sponsorIds ?? [],
   };
 
   mobileEditingRows.set(year.value, id);
@@ -547,6 +551,7 @@ async function addBreakoutSlot() {
     resourceTitle: '',
     resourceUrl: '',
     speakerProposalIds: [],
+    sponsorIds: [],
   }));
 
   mobileEditingRows.set(year.value, rows[0].id);
@@ -1026,7 +1031,8 @@ async function save() {
   const identity = userId.value;
   const epoch = authEpoch;
   const submitted = JSON.stringify(current.draft);
-  const parsed = programmeSaveSchema.safeParse({ revision: current.snapshot?.revision, rows: current.draft });
+  const normalizedDraft = current.draft.map((row) => isSponsorRow(row) ? row : { ...row, sponsorIds: undefined });
+  const parsed = programmeSaveSchema.safeParse({ revision: current.snapshot?.revision, rows: normalizedDraft });
 
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
@@ -1037,7 +1043,7 @@ async function save() {
     current.error = issue?.message ?? 'Check the programme rows.';
     if (invalidRow) {
       mobileEditingRows.set(target, invalidRow.id);
-      if (['description', 'resourceTitle', 'resourceUrl', 'speakerProposalIds', 'room'].includes(field)) {
+      if (['description', 'resourceTitle', 'resourceUrl', 'speakerProposalIds', 'sponsorIds', 'room'].includes(field)) {
         activeDetailRowId.value = invalidRow.id;
       }
       if (year.value === target) {
@@ -1574,6 +1580,9 @@ async function save() {
                       <h2>{{ slot.allRow.title }}</h2>
                       <p v-if="slot.allRow.description && slot.allRow.type !== 'break'" class="programme-cell-desc">{{ slot.allRow.description }}</p>
                       <a v-if="slot.allRow.resourceUrl" :href="slot.allRow.resourceUrl" target="_blank" rel="noopener noreferrer">{{ slot.allRow.resourceTitle || 'Open resource' }}</a>
+                      <div v-if="slot.allRow.sponsorIds?.length" class="programme-display-speakers">
+                        <span v-for="sponsor in sessionSponsors(slot.allRow)" :key="sponsor.id" class="programme-display-speaker">Supported by {{ sponsor.name }}</span>
+                      </div>
                     </div>
                     <div class="programme-span-badges">
                       <span class="programme-all-pill">All rooms</span>
@@ -1604,6 +1613,9 @@ async function save() {
                         </span>
                         <span v-else-if="!state.speakersLoading" class="programme-display-speaker">{{ state.speakersError ? 'Speakers unavailable' : 'Unavailable proposal' }}</span>
                       </template>
+                    </div>
+                    <div v-if="slot.cells[room]!.sponsorIds?.length" class="programme-display-speakers">
+                      <span v-for="sponsor in sessionSponsors(slot.cells[room]!)" :key="sponsor.id" class="programme-display-speaker">Supported by {{ sponsor.name }}</span>
                     </div>
                     <a v-if="slot.cells[room]!.resourceUrl" :href="slot.cells[room]!.resourceUrl" target="_blank" rel="noopener noreferrer">{{ slot.cells[room]!.resourceTitle || 'Open resource' }}</a>
                   </article>
@@ -1714,6 +1726,18 @@ async function save() {
                   </div>
                   <p v-if="state.photoBusy" class="programme-help">Updating photo…</p>
                   <p v-if="state.photoError" role="alert" class="programme-error">{{ state.photoError }}</p>
+                </div>
+                <div v-if="activeDetailRow.type === 'break' || activeDetailRow.type === 'sponsor_spotlight'" class="programme-speakers">
+                  <AppMultiSelectDropdown
+                    :model-value="activeDetailRow.sponsorIds ?? []"
+                    :options="partnerOptions"
+                    label="Sponsors and partners"
+                    placeholder="No sponsors selected"
+                    :disabled="state.saving || state.loading"
+                    teleport
+                    @update:model-value="activeDetailRow.sponsorIds = $event.map(String) as ProgrammePartnerId[]"
+                  />
+                  <p class="programme-help">Select sponsors or partners from DevCon26 to show on this break or spotlight session.</p>
                 </div>
                 <label class="programme-description">
                   Description

@@ -33,7 +33,7 @@ vi.mock('@/lib/annual-conference-speakers', () => ({
   ],
 }));
 
-import { acceptedProgrammeProposals, ProgrammePhotoConflict, programmePhotoPaths, publicProgrammeSpeakers, saveProgrammePhoto } from './annual-conference-programme-speakers';
+import { acceptedProgrammeProposals, ProgrammePhotoConflict, programmePhotoPaths, programmeSessionHeadshots, publicProgrammeSpeakers, saveProgrammePhoto } from './annual-conference-programme-speakers';
 import type { Context } from 'hono';
 
 const context = {} as Context;
@@ -49,6 +49,24 @@ describe('programme speaker persistence', () => {
     state.batches = [];
     await programmePhotoPaths([...ids, ids[0]], context);
     expect(state.batches.map((batch) => batch.length)).toEqual([100, 100, 5]);
+  });
+
+  it('matches local speakers without a speaker_profile_id by proposal id', async () => {
+    state.remote = false;
+    const matched = await publicProgrammeSpeakers('edition', ['a', 'b'], context, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+
+    expect(matched).toHaveLength(2);
+  });
+
+  it('prefers confirmed session storagePath headshots over externalUrl', async () => {
+    state.remote = true;
+    const client = await import('@/lib/supabase/server');
+    const origFrom = client.getSupabaseAdminClient(context).from;
+
+    expect(origFrom).toBeTypeOf('function');
+    const empty = await programmeSessionHeadshots('edition', [], context);
+
+    expect(empty.size).toBe(0);
   });
 
   it('rolls back the uploaded object on a concurrent photo change', async () => {

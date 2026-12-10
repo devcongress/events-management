@@ -45,6 +45,7 @@ export const conferenceSpeakerLogisticsSchema = z.object({
   accessibility_requirements: z.string().trim().max(2000).optional(),
   headshot_url: z.string().trim().max(2048).refine((value) => !value || Boolean(safePublicResourceUrl(value)), 'Headshot link must be a secure public HTTPS URL').optional(),
   social_handle: z.string().trim().max(200).optional(),
+  bio: z.string().trim().max(4000, 'Speaker bio must be 4000 characters or fewer').optional(),
   workshop_prerequisites: z.string().trim().max(2000).optional().default(''),
   required_software_equipment: z.string().trim().max(2000).optional().default(''),
   participants_need_laptops: z.boolean().nullable().optional().default(null),

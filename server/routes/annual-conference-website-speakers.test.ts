@@ -34,7 +34,7 @@ vi.mock('@/lib/annual-conference-speakers', () => ({
   getAnnualConferenceSession: async (id: string) => state.sessions.find((item) => item.id === id),
   updateAnnualConferenceSessionWebsiteLineup: async (
     id: string,
-    updates: { website_featured: boolean; website_role: string | null; website_organization: string | null },
+    updates: { website_featured: boolean; website_role: string | null; website_organization: string | null; bio?: string | null },
   ) => {
     const index = state.sessions.findIndex((item) => item.id === id && item.status === 'confirmed');
 
@@ -44,6 +44,7 @@ vi.mock('@/lib/annual-conference-speakers', () => ({
       website_featured: updates.website_featured,
       website_role: updates.website_role,
       website_organization: updates.website_organization,
+      ...(updates.bio === undefined ? {} : { bio: updates.bio }),
       website_featured_at: updates.website_featured ? '2026-11-24T06:40:00.000Z' : null,
       updated_at: '2026-11-24T06:40:00.000Z',
     };
@@ -197,7 +198,7 @@ describe('annual conference website speakers routes', () => {
       {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ featured: true, role: 'AI/ML Engineer', organization: null }),
+        body: JSON.stringify({ featured: true, role: 'AI/ML Engineer', organization: null, bio: 'Updated Silas bio.' }),
       },
     );
 
@@ -205,6 +206,7 @@ describe('annual conference website speakers routes', () => {
     const afterAdd = await (await app.request('http://localhost/api/public/annual-conference/2026/speakers')).json();
 
     expect(afterAdd.speakers.map((item: { name: string }) => item.name)).toEqual(['Edem Kumodzi', 'Silas Bempong']);
+    expect(afterAdd.speakers.find((item: { name: string }) => item.name === 'Silas Bempong')?.bio).toBe('Updated Silas bio.');
 
     const remove = await app.request(
       'http://localhost/api/annual-conference/2026/speaker-sessions/65a61474-2a6c-4313-81be-f667c4e2a623/website-lineup',
@@ -219,5 +221,30 @@ describe('annual conference website speakers routes', () => {
     const afterRemove = await (await app.request('http://localhost/api/public/annual-conference/2026/speakers')).json();
 
     expect(afterRemove.speakers.map((item: { name: string }) => item.name)).toEqual(['Silas Bempong']);
+
+    const tooLongBio = await app.request(
+      'http://localhost/api/annual-conference/2026/speaker-sessions/bf8fc371-e3ec-4e0a-9973-5f99ceecde66/website-lineup',
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ featured: true, bio: 'a'.repeat(4001) }),
+      },
+    );
+
+    expect(tooLongBio.status).toBe(400);
+
+    const clearBio = await app.request(
+      'http://localhost/api/annual-conference/2026/speaker-sessions/bf8fc371-e3ec-4e0a-9973-5f99ceecde66/website-lineup',
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ featured: true, bio: '' }),
+      },
+    );
+
+    expect(clearBio.status).toBe(200);
+    const afterClear = await (await app.request('http://localhost/api/public/annual-conference/2026/speakers')).json();
+
+    expect(afterClear.speakers[0].bio).toBe('');
   });
 });

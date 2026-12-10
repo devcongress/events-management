@@ -837,6 +837,7 @@ export async function updateAnnualConferenceSessionWebsiteLineup(
     website_featured: boolean;
     website_role: string | null;
     website_organization: string | null;
+    bio?: string | null;
   },
 ): Promise<AnnualConferenceSession | null> {
   const timestamp = now();
@@ -848,6 +849,7 @@ export async function updateAnnualConferenceSessionWebsiteLineup(
     website_featured: updates.website_featured,
     website_role: updates.website_role,
     website_organization: updates.website_organization,
+    ...(updates.bio === undefined ? {} : { bio: updates.bio }),
     website_featured_at: updates.website_featured ? (existing.website_featured_at ?? timestamp) : null,
     updated_at: timestamp,
   };
@@ -909,7 +911,7 @@ export async function updateAnnualConferenceSessionHeadshot(
 export async function updateAnnualConferenceSessionLogistics(
   id: string,
   updates: Pick<AnnualConferenceSession, 'slides_url' | 'availability_confirmed' | 'technical_requirements' | 'workshop_prerequisites' | 'required_software_equipment' | 'participants_need_laptops' | 'preferred_workshop_capacity'>
-    & Partial<Pick<AnnualConferenceSession, 'accessibility_requirements' | 'headshot_url' | 'social_handle'>>,
+    & Partial<Pick<AnnualConferenceSession, 'accessibility_requirements' | 'bio' | 'headshot_url' | 'social_handle'>>,
 ): Promise<AnnualConferenceSession> {
   const payload = { ...updates, logistics_updated_at: now(), updated_at: now() };
 

@@ -16,6 +16,20 @@ export const programmeTypes = [
 export const programmeRooms = ['main_hall', 'room_2', 'room_3', 'main_hall_room_2', 'all_rooms'] as const;
 export type ProgrammeRoom = (typeof programmeRooms)[number];
 
+export const programmePartners = [
+  { id: 'paystack', name: 'Paystack', category: 'Sponsor' },
+  { id: 'amalitech', name: 'AmaliTech', category: 'Sponsor' },
+  { id: 'wewire', name: 'WeWire', category: 'Sponsor' },
+  { id: 'ghana_digital_centres', name: 'Ghana Digital Centres Limited', category: 'Sponsor' },
+  { id: 'kweku_tech', name: 'Kweku Tech Media', category: 'Media Partner' },
+  { id: 'slightly_techie', name: 'Slightly Techie', category: 'Community Partner' },
+  { id: 'developers_in_vogue', name: 'Developers in Vogue', category: 'Community Partner' },
+  { id: 'everything_open_source', name: 'Everything Open Source', category: 'Community Partner' },
+] as const;
+
+export const programmePartnerIds = ['paystack', 'amalitech', 'wewire', 'ghana_digital_centres', 'kweku_tech', 'slightly_techie', 'developers_in_vogue', 'everything_open_source'] as const;
+export type ProgrammePartnerId = (typeof programmePartnerIds)[number];
+
 export const programmeRoomLabels: Record<ProgrammeRoom, string> = {
   main_hall: 'Main Hall',
   room_2: 'Room 2',
@@ -44,6 +58,7 @@ export const programmeRowSchema = z.object({
   type: z.enum(programmeTypes),
   lead: z.string().trim().max(200),
   speakerProposalIds: z.array(z.string().uuid()).max(20).default([]).transform((ids) => [...new Set(ids)]),
+  sponsorIds: z.array(z.enum(programmePartnerIds)).max(10).transform((ids) => [...new Set(ids)]).optional(),
   description: z.string().trim().max(2000),
   resourceTitle: z.string().trim().max(200),
   resourceUrl,

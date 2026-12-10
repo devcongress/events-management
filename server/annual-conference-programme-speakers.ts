@@ -3,6 +3,7 @@ import type { Context } from 'hono';
 import { getAnnualConferenceSpeakerSubmissions, type AnnualConferenceSpeakerSubmission } from '@/lib/annual-conference-speakers';
 import { DEVCON26_SOCIAL_CARD_BUCKET } from '@/lib/annual-conference-social-cards';
 import { readData, updateData } from '@/lib/mock-db';
+import { safeHeadshotImageUrl } from '@/lib/safe-url';
 import { getSupabaseAdminClient, isSupabaseRuntimeEnabled } from '@/lib/supabase/server';
 import { createAnnualConferenceRepository } from '@/server/annual-conference-repository';
 import { createAnnualConferenceProgrammeRepository } from '@/server/annual-conference-programme-repository';
@@ -54,19 +55,18 @@ export async function publicProgrammeRows(editionId: string, c: Context): Promis
 export async function publicProgrammeSpeakers(editionId: string, ids: string[], c: Context, profileId?: string): Promise<PublicProgrammeSpeaker[]> {
   if (!ids.length) return [];
   if (!isSupabaseRuntimeEnabled(c)) {
-    return (await acceptedProgrammeProposals(editionId, c)).filter((item) => ids.includes(item.id) && (!profileId || item.speaker_profile_id === profileId)).map(({ id, speaker_profile_id, speaker_name }) => ({ id, speaker_profile_id, speaker_name }));
+    return (await acceptedProgrammeProposals(editionId, c))
+      .filter((item) => ids.includes(item.id) && (!profileId || programmeSpeakerId(item) === profileId))
+      .map(({ id, speaker_profile_id, speaker_name }) => ({ id, speaker_profile_id, speaker_name }));
   }
   const output: PublicProgrammeSpeaker[] = [];
 
   for (const batch of chunks(ids)) {
-    let query = getSupabaseAdminClient(c).from('annual_conference_speaker_submissions')
+    const result = await getSupabaseAdminClient(c).from('annual_conference_speaker_submissions')
       .select('id, speaker_profile_id, speaker_name').eq('edition_id', editionId).eq('status', 'selected').in('id', batch);
 
-    if (profileId) query = query.eq('speaker_profile_id', profileId);
-    const result = await query;
-
     if (result.error) throw new Error('Unable to load programme speakers.');
-    output.push(...(result.data ?? []));
+    output.push(...(result.data ?? []).filter((item) => !profileId || programmeSpeakerId(item) === profileId));
   }
 
   return output;
@@ -110,6 +110,61 @@ export async function programmePhotoPaths(ids: string[], c: Context): Promise<Ma
   }
 
   return paths;
+}
+
+export type SessionHeadshotFallback = { storagePath?: string; externalUrl?: string };
+
+export async function programmeSessionHeadshots(
+  editionId: string,
+  proposals: PublicProgrammeSpeaker[],
+  c: Context,
+): Promise<Map<string, SessionHeadshotFallback>> {
+  const result = new Map<string, SessionHeadshotFallback>();
+
+  if (!proposals.length) return result;
+  const byProposalId = new Map(proposals.map((item) => [item.id, programmeSpeakerId(item)]));
+  const proposalIds = [...byProposalId.keys()];
+
+  type SessionHeadshotRow = {
+    speaker_submission_id: string | null;
+    headshot_photo_path: string | null;
+    headshot_url: string | null;
+    status: string;
+  };
+  let sessions: SessionHeadshotRow[] = [];
+
+  if (!isSupabaseRuntimeEnabled(c)) {
+    sessions = (await readData<SessionHeadshotRow & { edition_id: string }>('annual-conference-sessions'))
+      .filter((item) => item.edition_id === editionId && item.status === 'confirmed' && item.speaker_submission_id && byProposalId.has(item.speaker_submission_id));
+  } else {
+    for (const batch of chunks(proposalIds)) {
+      const query = await getSupabaseAdminClient(c)
+        .from('annual_conference_sessions')
+        .select('speaker_submission_id, headshot_photo_path, headshot_url, status')
+        .eq('edition_id', editionId)
+        .eq('status', 'confirmed')
+        .in('speaker_submission_id', batch);
+
+      if (query.error) throw new Error('Unable to load speaker headshots.');
+      sessions.push(...((query.data ?? []) as SessionHeadshotRow[]));
+    }
+  }
+
+  for (const session of sessions) {
+    const speakerId = session.speaker_submission_id ? byProposalId.get(session.speaker_submission_id) : undefined;
+
+    if (!speakerId) continue;
+    if (isSupabaseRuntimeEnabled(c) && session.headshot_photo_path) {
+      result.set(speakerId, { storagePath: session.headshot_photo_path });
+      continue;
+    }
+    if (result.has(speakerId)) continue;
+    const safeUrl = session.headshot_url ? safeHeadshotImageUrl(session.headshot_url) : null;
+
+    if (safeUrl) result.set(speakerId, { externalUrl: safeUrl });
+  }
+
+  return result;
 }
 
 export function programmePhotoUrl(origin: string, id: string): string {

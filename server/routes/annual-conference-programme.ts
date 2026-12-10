@@ -6,7 +6,7 @@ import { createAnnualConferenceProgrammeRepository } from '@/server/annual-confe
 import { createAnnualConferenceProgrammeService, ProgrammeError } from '@/server/annual-conference-programme-service';
 import { recordProtectedMutationAudit } from '@/server/protected-mutation';
 import { internalErrorResponse } from '@/server/http/internal-error-response';
-import { ProgrammePhotoConflict, acceptedProgrammeProposals, programmePhotoPaths, programmePhotoUrl, programmeSpeakerId, publicProgrammeEditionId, publicProgrammeRows, publicProgrammeSpeakers, readProgrammePhoto, referencedProposalIds, saveProgrammePhoto } from '@/server/annual-conference-programme-speakers';
+import { ProgrammePhotoConflict, acceptedProgrammeProposals, programmePhotoPaths, programmePhotoUrl, programmeSessionHeadshots, programmeSpeakerId, publicProgrammeEditionId, publicProgrammeRows, publicProgrammeSpeakers, readProgrammePhoto, referencedProposalIds, saveProgrammePhoto } from '@/server/annual-conference-programme-speakers';
 import { validateMeetupMediaContent, validateMeetupMediaFile } from '@/lib/supabase/media';
 import { publicAppOrigin } from '@/server/http/public-app-origin';
 import { envValue } from '@/server/env';
@@ -86,9 +86,19 @@ export function registerAnnualConferenceProgrammeRoutes(app: Hono<AppBindings>) 
       const canManagePhotos = !await requireAnnualConferenceCapability(c, Number(year), 'programme.manage');
       const proposals = await acceptedProgrammeProposals(edition.id, c);
       const photos = await programmePhotoPaths(proposals.flatMap((item) => item.speaker_profile_id ? [item.speaker_profile_id] : []), c);
+      const sessionPhotos = await programmeSessionHeadshots(edition.id, proposals, c);
       const origin = programmeOrigin(c);
 
-      return c.json({ canManagePhotos, proposals: proposals.map((item) => ({ id: item.id, speakerId: programmeSpeakerId(item), name: item.speaker_name, title: item.title, description: item.abstract ?? '', photoUrl: Boolean(item.speaker_profile_id && photos.has(item.speaker_profile_id)) ? `${origin}/api/annual-conference/${year}/programme/speakers/${item.speaker_profile_id!}/photo` : null })) });
+      return c.json({ canManagePhotos, proposals: proposals.map((item) => {
+        const speakerId = programmeSpeakerId(item);
+        const hasUploaded = Boolean(item.speaker_profile_id && photos.has(item.speaker_profile_id));
+        const fallback = hasUploaded ? undefined : sessionPhotos.get(speakerId);
+        const photoUrl = hasUploaded || fallback?.storagePath
+          ? `${origin}/api/annual-conference/${year}/programme/speakers/${speakerId}/photo`
+          : fallback?.externalUrl ?? null;
+
+        return { id: item.id, speakerId, name: item.speaker_name, title: item.title, description: item.abstract ?? '', photoUrl };
+      }) });
     } catch (error) {
       return internalErrorResponse(c, 'annual_conference_programme_speakers_failed', error, 'Unable to load speakers.');
     }
@@ -145,8 +155,12 @@ export function registerAnnualConferenceProgrammeRoutes(app: Hono<AppBindings>) 
       const deniedCapability = await requireAnnualConferenceCapability(c, Number(year), 'programme.view');
 
       if (deniedCapability) return deniedCapability;
-      if (!(await acceptedProgrammeProposals(edition.id, c)).some((item) => item.speaker_profile_id === id)) return c.json({ error: 'Speaker not found.' }, 404);
-      const path = (await programmePhotoPaths([id], c)).get(id);
+      const proposals = await acceptedProgrammeProposals(edition.id, c);
+      const matching = proposals.filter((item) => programmeSpeakerId(item) === id);
+
+      if (!matching.length) return c.json({ error: 'Speaker not found.' }, 404);
+      const path = (await programmePhotoPaths([id], c)).get(id)
+        ?? (await programmeSessionHeadshots(edition.id, matching, c)).get(id)?.storagePath;
       const photo = path ? await readProgrammePhoto(id, path, c) : null;
 
       if (!photo) return c.json({ error: 'Photo not found.' }, 404);
@@ -180,6 +194,7 @@ export function registerAnnualConferenceProgrammeRoutes(app: Hono<AppBindings>) 
       if (!data) return c.json({ error: 'Conference edition not found.' }, 404);
       const visible = await publicProgrammeSpeakers(data.editionId, data.ids, c);
       const photos = await programmePhotoPaths(visible.flatMap((item) => item.speaker_profile_id ? [item.speaker_profile_id] : []), c);
+      const sessionPhotos = await programmeSessionHeadshots(data.editionId, visible, c);
       const byId = new Map(visible.map((item) => [item.id, item]));
       const origin = programmeOrigin(c);
       const rows = data.rows.map((row) => {
@@ -190,8 +205,13 @@ export function registerAnnualConferenceProgrammeRoutes(app: Hono<AppBindings>) 
 
           if (!item || !speakerId || seen.has(speakerId)) return [];
           seen.add(speakerId);
+          const hasUploaded = Boolean(item.speaker_profile_id && photos.has(item.speaker_profile_id));
+          const fallback = hasUploaded ? undefined : sessionPhotos.get(speakerId);
+          const photoUrl = hasUploaded || fallback?.storagePath
+            ? programmePhotoUrl(origin, speakerId)
+            : fallback?.externalUrl ?? null;
 
-          return [{ id: speakerId, name: item.speaker_name, photoUrl: item.speaker_profile_id && photos.has(speakerId) ? programmePhotoUrl(origin, speakerId) : null }];
+          return [{ id: speakerId, name: item.speaker_name, photoUrl }];
         });
 
         return {
@@ -204,6 +224,7 @@ export function registerAnnualConferenceProgrammeRoutes(app: Hono<AppBindings>) 
           description: row.type === 'break' ? '' : row.description,
           type: row.type,
           speakers,
+          ...((row.type === 'break' || row.type === 'sponsor_spotlight') && row.sponsorIds?.length ? { sponsorIds: row.sponsorIds } : {}),
         };
       });
 
@@ -220,7 +241,10 @@ export function registerAnnualConferenceProgrammeRoutes(app: Hono<AppBindings>) 
 
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return c.json({ error: 'Photo not found.' }, 404);
       const visible = data ? await publicProgrammeSpeakers(data.editionId, data.ids, c, id) : [];
-      const path = visible.length ? (await programmePhotoPaths([id], c)).get(id) : undefined;
+      const path = visible.length
+        ? (await programmePhotoPaths([id], c)).get(id)
+          ?? (await programmeSessionHeadshots(data!.editionId, visible, c)).get(id)?.storagePath
+        : undefined;
       const photo = path ? await readProgrammePhoto(id, path, c) : null;
 
       if (!photo) return c.json({ error: 'Photo not found.' }, 404);
