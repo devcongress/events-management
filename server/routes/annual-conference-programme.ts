@@ -1,6 +1,6 @@
 import type { Context, Hono } from 'hono';
 import { requireAdmin, getAdminSession } from '@/lib/supabase/admin-auth';
-import { programmeSaveSchema } from '@/lib/annual-conference-programme';
+import { isSponsorProgrammeType, programmeSaveSchema } from '@/lib/annual-conference-programme';
 import { createAnnualConferenceRepository } from '@/server/annual-conference-repository';
 import { createAnnualConferenceProgrammeRepository } from '@/server/annual-conference-programme-repository';
 import { createAnnualConferenceProgrammeService, ProgrammeError } from '@/server/annual-conference-programme-service';
@@ -224,7 +224,7 @@ export function registerAnnualConferenceProgrammeRoutes(app: Hono<AppBindings>) 
           description: row.type === 'break' ? '' : row.description,
           type: row.type,
           speakers,
-          ...((row.type === 'break' || row.type === 'sponsor_spotlight') && row.sponsorIds?.length ? { sponsorIds: row.sponsorIds } : {}),
+          ...(isSponsorProgrammeType(row.type) && row.sponsorIds?.length ? { sponsorIds: row.sponsorIds } : {}),
         };
       });
 
