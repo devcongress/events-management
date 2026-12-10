@@ -5907,7 +5907,7 @@ try {
       assert.ok(bounds && bounds.height >= 44 && bounds.x >= 0 && bounds.x + bounds.width <= 390);
       await page.screenshot({ path: `${artifacts}/mobile-speakers-${capability}.png`, fullPage: true });
       await speakers.click();
-      await page.waitForURL("**/annual-conference/2026/speakers");
+      await page.waitForURL((url) => url.pathname.endsWith("/annual-conference/2026/speakers") && url.searchParams.get("section") === "proposals");
       await page.getByRole("heading", { name: "Call for Speakers", exact: true }).waitFor();
       await waitForRouteTransition(page);
       const queue = page.locator(".speaker-queue");
