@@ -18,17 +18,20 @@ export type ProgrammeRoom = (typeof programmeRooms)[number];
 
 export const programmePartners = [
   { id: 'paystack', name: 'Paystack', category: 'Sponsor' },
-  { id: 'amalitech', name: 'AmaliTech', category: 'Sponsor' },
   { id: 'wewire', name: 'WeWire', category: 'Sponsor' },
   { id: 'ghana_digital_centres', name: 'Ghana Digital Centres Limited', category: 'Sponsor' },
+  { id: 'dekka', name: 'Dekka', category: 'Sponsor' },
+  { id: 'reluinteractives', name: 'Relu Interactives', category: 'Sponsor' },
   { id: 'kweku_tech', name: 'Kweku Tech Media', category: 'Media Partner' },
   { id: 'slightly_techie', name: 'Slightly Techie', category: 'Community Partner' },
   { id: 'developers_in_vogue', name: 'Developers in Vogue', category: 'Community Partner' },
   { id: 'everything_open_source', name: 'Everything Open Source', category: 'Community Partner' },
 ] as const;
 
-export const programmePartnerIds = ['paystack', 'amalitech', 'wewire', 'ghana_digital_centres', 'kweku_tech', 'slightly_techie', 'developers_in_vogue', 'everything_open_source'] as const;
+export const programmePartnerIds = ['paystack', 'wewire', 'ghana_digital_centres', 'dekka', 'reluinteractives', 'kweku_tech', 'slightly_techie', 'developers_in_vogue', 'everything_open_source'] as const;
 export type ProgrammePartnerId = (typeof programmePartnerIds)[number];
+export const programmeSponsorTypes = new Set<ProgrammeRow['type']>(['break', 'sponsor_spotlight', 'product_demo']);
+export const isSponsorProgrammeType = (type: ProgrammeRow['type']) => programmeSponsorTypes.has(type);
 
 export const programmeRoomLabels: Record<ProgrammeRoom, string> = {
   main_hall: 'Main Hall',

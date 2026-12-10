@@ -15,7 +15,7 @@ import { pendingDraftMatches, pendingMatches, pendingServerMatches, readOutlineD
 import { notify } from '@/src/lib/notify';
 import { suggestProgrammeSummary } from '@/src/lib/programme-summary';
 import { TRACK_ROOMS, buildProgrammeTableSlots, parseProgrammeTable, programmeRoomTracks, reorderProgrammeSlots, rowsFromProgrammeSlots, roomConflictsWithSlot, roomLabel, rowRoom, type ProgrammeTableSlot, type TrackRoom } from '@/src/lib/programme-schedule';
-import { programmePartnerIds, programmePartners, programmeRoomLabels, programmeRooms, programmeSaveSchema, programmeTypes, type ProgrammePartnerId, type ProgrammeRoom, type ProgrammeRow, type ProgrammeSnapshot } from '@/lib/annual-conference-programme';
+import { isSponsorProgrammeType, programmePartnerIds, programmePartners, programmeRoomLabels, programmeRooms, programmeSaveSchema, programmeTypes, type ProgrammePartnerId, type ProgrammeRoom, type ProgrammeRow, type ProgrammeSnapshot } from '@/lib/annual-conference-programme';
 
 const options = [
   { value: 'keynote', label: 'Keynote' },
@@ -185,7 +185,7 @@ const roomOptions = computed(() => {
 });
 const typeLabel = (type: ProgrammeRow['type']) => options.find((option) => option.value === type)?.label ?? type;
 const partnerOptions = programmePartners.map((partner) => ({ value: partner.id, label: `${partner.name} · ${partner.category}` }));
-const isSponsorRow = (row: ProgrammeRow) => row.type === 'break' || row.type === 'sponsor_spotlight';
+const isSponsorRow = (row: ProgrammeRow) => isSponsorProgrammeType(row.type);
 const sessionSponsors = (row: ProgrammeRow) => isSponsorRow(row) ? (row.sponsorIds ?? []).map((id) => programmePartners.find((item) => item.id === id) ?? { id, name: id, category: 'Partner' }) : [];
 const sessionProposals = (row: ProgrammeRow) => (row.speakerProposalIds ?? []).map((id) => ({ id, proposal: state.value?.proposals.find((item) => item.id === id) }));
 const hasDetails = (row: ProgrammeRow) => Boolean(row.description.trim() || row.resourceUrl.trim() || row.speakerProposalIds.length || (isSponsorRow(row) && row.sponsorIds?.length));
@@ -1728,7 +1728,7 @@ async function save() {
                   <p v-if="state.photoBusy" class="programme-help">Updating photo…</p>
                   <p v-if="state.photoError" role="alert" class="programme-error">{{ state.photoError }}</p>
                 </div>
-                <div v-if="activeDetailRow.type === 'break' || activeDetailRow.type === 'sponsor_spotlight'" class="programme-speakers">
+                <div v-if="isSponsorRow(activeDetailRow)" class="programme-speakers">
                   <AppMultiSelectDropdown
                     :model-value="activeDetailRow.sponsorIds ?? []"
                     :options="partnerOptions"
@@ -1738,7 +1738,7 @@ async function save() {
                     teleport
                     @update:model-value="activeDetailRow.sponsorIds = $event.map(String) as ProgrammePartnerId[]"
                   />
-                  <p class="programme-help">Select sponsors or partners from DevCon26 to show on this break or spotlight session.</p>
+                  <p class="programme-help">Select sponsors or partners from DevCon26 to show on this break, demo, or spotlight session.</p>
                 </div>
                 <label class="programme-description">
                   Description
