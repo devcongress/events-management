@@ -45,9 +45,13 @@ export function assessBlastCapacity(input: {
   }
   const queued = input.outbox?.pending ?? 0;
   const dailyRemaining = Math.max(0, input.health.daily_quota_limit - input.health.daily_quota_used);
-  const allocatable = Math.max(0, dailyRemaining - queued);
+  const monthlyRemaining = input.health.monthly_quota_used === null
+    ? dailyRemaining
+    : Math.max(0, input.health.monthly_quota_limit - input.health.monthly_quota_used);
+  const effectiveRemaining = Math.min(dailyRemaining, monthlyRemaining);
+  const allocatable = Math.max(0, effectiveRemaining - queued);
   const safe = Math.max(0, allocatable - input.protectedReserve);
-  const exhausted = input.health.daily_quota_used >= input.health.daily_quota_limit;
+  const exhausted = effectiveRemaining === 0;
 
   return {
     known: true,

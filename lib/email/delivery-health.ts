@@ -81,15 +81,25 @@ function levelRank(level: EmailHealthLevel): number {
   return ['healthy', 'warning', 'high', 'exhausted'].indexOf(level);
 }
 
-function toEmailDeliveryHealth(row: EmailDeliveryHealthRow): EmailDeliveryHealth {
+export function configuredResendQuotaLimits(c?: Context): { dailyLimit: number; monthlyLimit: number } {
+  return {
+    dailyLimit: quotaLimit(envValue('RESEND_DAILY_EMAIL_QUOTA', c), DEFAULT_DAILY_QUOTA_LIMIT),
+    monthlyLimit: quotaLimit(envValue('RESEND_MONTHLY_EMAIL_QUOTA', c), DEFAULT_MONTHLY_QUOTA_LIMIT),
+  };
+}
+
+export function toEmailDeliveryHealth(
+  row: EmailDeliveryHealthRow,
+  limits: { dailyLimit: number; monthlyLimit: number },
+): EmailDeliveryHealth {
   return {
     provider: 'resend',
     daily_quota_used: row.daily_quota_used,
-    daily_quota_limit: row.daily_quota_limit,
+    daily_quota_limit: limits.dailyLimit,
     monthly_quota_used: row.monthly_quota_used,
-    monthly_quota_limit: row.monthly_quota_limit,
-    daily_level: row.daily_level as EmailHealthLevel,
-    monthly_level: row.monthly_level as EmailHealthLevel,
+    monthly_quota_limit: limits.monthlyLimit,
+    daily_level: emailHealthLevel(row.daily_quota_used, limits.dailyLimit),
+    monthly_level: emailHealthLevel(row.monthly_quota_used, limits.monthlyLimit),
     last_provider_response_at: row.last_provider_response_at,
     updated_at: row.updated_at,
   };
@@ -105,7 +115,7 @@ export async function getEmailDeliveryHealth(c?: Context): Promise<EmailDelivery
 
   if (error) throw new Error(error.message);
 
-  return data ? toEmailDeliveryHealth(data) : null;
+  return data ? toEmailDeliveryHealth(data, configuredResendQuotaLimits(c)) : null;
 }
 
 export async function getEmailOutboxSummary(c?: Context): Promise<EmailOutboxSummary | null> {
@@ -270,8 +280,7 @@ export async function recordResendEmailHealth(
   if (!isSupabaseServerConfigured(c) || usage.dailyUsed === null || usage.monthlyUsed === null) return;
   try {
     const client = getSupabaseAdminClient(c);
-    const dailyLimit = quotaLimit(envValue('RESEND_DAILY_EMAIL_QUOTA', c), DEFAULT_DAILY_QUOTA_LIMIT);
-    const monthlyLimit = quotaLimit(envValue('RESEND_MONTHLY_EMAIL_QUOTA', c), DEFAULT_MONTHLY_QUOTA_LIMIT);
+    const { dailyLimit, monthlyLimit } = configuredResendQuotaLimits(c);
     const { data: previous, error: previousError } = await client
       .from('email_delivery_health')
       .select('*')

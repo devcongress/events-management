@@ -2,6 +2,7 @@
 
 ## 2026-12-11
 
+- Switched production Resend quota configuration (`wrangler.toml`, `docs/reference/environment-variables.md`) back to the Free plan limits (`100` daily, `3,000` monthly), updated `getEmailDeliveryHealth` (`lib/email/delivery-health.ts`) to apply current configured limits and recompute health levels over any stale stored row, capped `assessBlastCapacity` (`lib/email/blast-capacity.ts`) by remaining monthly quota as well as daily quota, and noted the `00:00 UTC` daily reset in **Audit Log → Email delivery** (`AdminAuditLogView.vue`).
 - Opened **Conference badge** (`canCreateConferenceBadge`, `VolunteerBadge.vue`, `devcon26-badge-role.ts`) to 2026 organizers and owners alongside volunteers on desktop and mobile, adding the `organizer` dot-matrix role label and an `AppDropdown` role selector (`Organizer`, `Volunteer`, `Attendee`) for organizers and owners.
 
 ## 2026-12-10

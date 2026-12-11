@@ -913,7 +913,7 @@ onUnmounted(() => {
                   </svg>
                   <div>
                     <p>Resend allowance</p>
-                    <span>Live provider quota observation.</span>
+                    <span>Live provider quota observation. Daily quota resets at 00:00 UTC.</span>
                   </div>
                 </div>
                 <dl class="audit-log-delivery-overview__quotas">
