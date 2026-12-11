@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-11
+
+- Opened **Conference badge** (`canCreateConferenceBadge`, `VolunteerBadge.vue`, `devcon26-badge-role.ts`) to 2026 organizers and owners alongside volunteers on desktop and mobile, adding the `organizer` dot-matrix role label and an `AppDropdown` role selector (`Organizer`, `Volunteer`, `Attendee`) for organizers and owners.
+
 ## 2026-12-10
 
 - Added speaker bio editing for Annual Conference speakers in both the Owner **DevCon26 website** lineup drawer (`AnnualConferenceSpeakerDrawer.vue` and `PATCH /api/annual-conference/:year/speaker-sessions/:sessionId/website-lineup`) and the speaker's private workspace (`SpeakerTalkIntakeView.vue` and `/api/conferences/:year/speaker-intake/:token`).

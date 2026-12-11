@@ -1,8 +1,8 @@
 // Copied from the DevCongress website DevCon26 badge renderer; keep visual changes coordinated.
-import { badgeRoleDots } from './devcon26-badge-role';
+import { badgeRoleDots, type DigitalBadgeRole } from './devcon26-badge-role';
 
 type Crop = { zoom: number; x: number; y: number };
-export type DigitalBadgeRole = 'attendee' | 'speaker' | 'volunteer';
+export type { DigitalBadgeRole };
 type NameLayout = {
   valid: true;
   normalized: string;

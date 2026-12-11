@@ -34,14 +34,18 @@ describe('organizer breadcrumb routes', () => {
     ]);
   });
 
-  it('shows the phone badge trail only to an authenticated volunteer role for 2026', () => {
+  it('shows the phone badge trail to 2026 volunteers, organizers, and owners only', () => {
     const input = { params: { year: '2026' }, phone: true, query: { section: 'badge' } };
-
-    expect(resolve('admin-mobile-annual-conference', { ...input, role: 'volunteer' })).toEqual([
+    const expected = [
       { label: 'Overview', to: { path: adminPath('mobile/annual-conference/2026'), query: { section: 'overview' } } },
       { label: 'Conference badge' },
-    ]);
-    expect(resolve('admin-mobile-annual-conference', { ...input, role: 'organizer' })).toEqual([{ label: 'Overview' }]);
+    ];
+
+    expect(resolve('admin-mobile-annual-conference', { ...input, role: 'volunteer' })).toEqual(expected);
+    expect(resolve('admin-mobile-annual-conference', { ...input, role: 'organizer' })).toEqual(expected);
+    expect(resolve('admin-mobile-annual-conference', { ...input, role: 'owner' })).toEqual(expected);
+    expect(resolve('admin-mobile-annual-conference', { ...input, params: { year: '2027' }, role: 'organizer' })).toEqual([{ label: 'Overview' }]);
+    expect(resolve('admin-mobile-annual-conference', { ...input, role: 'member' }).map(crumb => crumb.label)).not.toContain('Conference badge');
   });
 
   it.each([

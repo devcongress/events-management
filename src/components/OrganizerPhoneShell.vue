@@ -120,9 +120,9 @@ const title = computed(() => {
 const items = computed(() => [
   { key: 'overview', label: 'Overview', icon: 'overview' },
   { key: 'tasks', label: assigned.value ? 'My tasks' : 'Work plan', icon: 'tasks' },
-  ...(canBadge.value ? [{ key: 'badge', label: 'Badge', icon: 'badge' }] : []),
   ...(canVolunteers.value ? [{ key: 'volunteers', label: 'Volunteers', icon: 'volunteers' }] : []),
   ...(canSpeakers.value ? [{ key: 'speakers', label: 'Speakers', icon: 'speakers' }] : []),
+  ...(canBadge.value ? [{ key: 'badge', label: 'Badge', icon: 'badge' }] : []),
   ...(!canSpeakers.value && registration.value && !(canBadge.value && canVolunteers.value) ? [{ key: 'registration', label: registration.value.endsWith('/check-in') ? 'Check-in' : 'Registration', icon: 'registration' }] : []),
 ]);
 

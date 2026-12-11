@@ -148,7 +148,7 @@ onUnmounted(() => {
     <div class="editorial-wrap">
       <AnnualConferenceNav :show-page-heading="false" />
 
-      <VolunteerBadge v-if="badgeVisited && badgeEligible" v-show="badgeSelected" :key="`${year}-${sessionQuery.data.value?.user?.email}`" :display-name="sessionQuery.data.value?.user?.display_name" />
+      <VolunteerBadge v-if="badgeVisited && badgeEligible" v-show="badgeSelected" :key="`${year}-${sessionQuery.data.value?.user?.email}`" :display-name="sessionQuery.data.value?.user?.display_name" :user-role="sessionQuery.data.value?.user?.role" />
 
       <section v-if="!badgeSelected && workPlanQuery.isError.value" class="editorial-panel mb-6 border-dc-pink p-6">
         <p class="text-lg font-semibold text-dc-ink">Conference planning data is temporarily unavailable.</p>

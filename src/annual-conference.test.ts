@@ -37,11 +37,13 @@ describe('volunteer organizer routes', () => {
     expect(restrictedConferencePlaces('2026', ['ticketing.check_in']).map((place) => place.href))
       .toEqual([annualConferencePath('check-in', '2026')]);
   });
-  it('limits badge creation to 2026 volunteers', () => {
+  it('allows 2026 badge creation for volunteers, organizers, and owners only', () => {
     expect(canCreateConferenceBadge('2026', 'volunteer')).toBe(true);
+    expect(canCreateConferenceBadge('2026', 'organizer')).toBe(true);
+    expect(canCreateConferenceBadge('2026', 'owner')).toBe(true);
     expect(canCreateConferenceBadge('2027', 'volunteer')).toBe(false);
-    expect(canCreateConferenceBadge('2026', 'owner')).toBe(false);
-    expect(canCreateConferenceBadge('2026', 'organizer')).toBe(false);
+    expect(canCreateConferenceBadge('2027', 'organizer')).toBe(false);
+    expect(canCreateConferenceBadge('2026', 'member')).toBe(false);
     expect(canCreateConferenceBadge('2026')).toBe(false);
   });
 

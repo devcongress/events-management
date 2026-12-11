@@ -32,7 +32,7 @@ export const ACTIVE_ANNUAL_CONFERENCE_EDITION = {
 } as const;
 
 export function canCreateConferenceBadge(year: string, role?: AdminRole): boolean {
-  return year === '2026' && role === 'volunteer';
+  return year === '2026' && (role === 'volunteer' || role === 'organizer' || role === 'owner');
 }
 
 export function mobileAnnualConferencePath(year: string = ACTIVE_ANNUAL_CONFERENCE_EDITION.year): string {

@@ -1713,7 +1713,7 @@ function openMobileVolunteer(row: VolunteerDirectoryRow) {
         </section>
       </Transition>
       <section v-if="visitedBadge && canViewBadge" v-show="activeTab === 'badge'" :key="`${year}:${sessionQuery.data.value?.user?.email}`" class="conference-view">
-        <VolunteerBadge :display-name="sessionQuery.data.value?.user?.display_name" />
+        <VolunteerBadge :display-name="sessionQuery.data.value?.user?.display_name" :user-role="sessionQuery.data.value?.user?.role" />
       </section>
     </main>
 

@@ -15,9 +15,14 @@ const GLYPHS: Record<string, string[]> = {
   L: ['10000', '10000', '10000', '10000', '10000', '10000', '11111'],
   U: ['10001', '10001', '10001', '10001', '10001', '10001', '01110'],
   R: ['11110', '10001', '10001', '11110', '10100', '10010', '10001'],
+  G: ['01110', '10001', '10000', '10111', '10001', '10001', '01110'],
+  I: ['11111', '00100', '00100', '00100', '00100', '00100', '11111'],
+  Z: ['11111', '00001', '00010', '00100', '01000', '10000', '11111'],
 };
 
-export function badgeRoleDots(role: 'attendee' | 'speaker' | 'volunteer'): Array<{ x: number; y: number; radius: number }> {
+export type DigitalBadgeRole = 'attendee' | 'speaker' | 'volunteer' | 'organizer';
+
+export function badgeRoleDots(role: DigitalBadgeRole): Array<{ x: number; y: number; radius: number }> {
   const label = role.toUpperCase();
   const pitch = 7;
   const radius = 2.35;
