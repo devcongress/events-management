@@ -1,9 +1,27 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import { paintDigitalBadge } from '@/src/lib/devcon26-digital-badge';
+import AppDropdown from '@/src/components/AppDropdown.vue';
+import { paintDigitalBadge, type DigitalBadgeRole } from '@/src/lib/devcon26-digital-badge';
 import { canvasPng, saveBadgeFile } from '@/src/lib/speaker-badge';
+import type { AdminRole } from '@/types/supabase';
 
-const props = defineProps<{ displayName?: string | null }>();
+type SelectableBadgeRole = Extract<DigitalBadgeRole, 'organizer' | 'volunteer' | 'attendee'>;
+
+const props = defineProps<{ displayName?: string | null; userRole?: AdminRole }>();
+const canChooseRole = computed(() => props.userRole === 'organizer' || props.userRole === 'owner');
+const badgeRole = ref<SelectableBadgeRole>(canChooseRole.value ? 'organizer' : 'volunteer');
+const roleOptions: Array<{ value: SelectableBadgeRole; label: string }> = [
+  { value: 'organizer', label: 'Organizer' },
+  { value: 'volunteer', label: 'Volunteer' },
+  { value: 'attendee', label: 'Attendee' },
+];
+const badgeSubtitle = computed(() => {
+  if (badgeRole.value === 'organizer') return 'Create an image to share that you’re organizing DevCon26.';
+  if (badgeRole.value === 'attendee') return 'Create an image to share that you’re attending DevCon26.';
+
+  return 'Create an image to share that you’re volunteering at DevCon26.';
+});
+const badgeFilename = computed(() => `devcon26-${badgeRole.value}.png`);
 const name = ref(props.displayName?.includes('@') ? '' : props.displayName ?? '');
 const photo = ref<File | null>(null);
 const crop = ref({ zoom: 1, x: 0.5, y: 0.18 });
@@ -22,11 +40,11 @@ let preparedRevision = -1;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 const ready = computed(() => Boolean(prepared.value && preparedRevision === revision && !preparing.value && !validatingPhoto.value && normalizedName.value));
 
-async function refresh(current: number, badgeName: string, badgePhoto: File | null, badgeCrop: { zoom: number; x: number; y: number }) {
+async function refresh(current: number, badgeName: string, badgePhoto: File | null, badgeCrop: { zoom: number; x: number; y: number }, role: SelectableBadgeRole) {
   const draft = document.createElement('canvas');
 
   try {
-    const result = await paintDigitalBadge(draft, badgeName, badgePhoto, badgeCrop, 'volunteer');
+    const result = await paintDigitalBadge(draft, badgeName, badgePhoto, badgeCrop, role);
 
     if (!result.valid) throw new Error(result.message);
     const blob = await canvasPng(draft);
@@ -39,7 +57,7 @@ async function refresh(current: number, badgeName: string, badgePhoto: File | nu
     if (target.width !== draft.width) target.width = draft.width;
     if (target.height !== draft.height) target.height = draft.height;
     context.drawImage(draft, 0, 0);
-    prepared.value = new File([blob], 'devcon26-volunteer.png', { type: 'image/png' });
+    prepared.value = new File([blob], `devcon26-${role}.png`, { type: 'image/png' });
     preparedRevision = current;
     previewName.value = badgeName;
   } catch (reason) {
@@ -49,14 +67,14 @@ async function refresh(current: number, badgeName: string, badgePhoto: File | nu
   }
 }
 
-watch([normalizedName, photo, () => crop.value.zoom, () => crop.value.x, () => crop.value.y], ([badgeName, badgePhoto, zoom, x, y]) => {
+watch([normalizedName, photo, () => crop.value.zoom, () => crop.value.x, () => crop.value.y, badgeRole], ([badgeName, badgePhoto, zoom, x, y, role]) => {
   const current = ++revision;
 
   clearTimeout(refreshTimer);
   error.value = '';
   preparing.value = Boolean(badgeName);
   if (!badgeName) return;
-  refreshTimer = setTimeout(() => { void refresh(current, badgeName, badgePhoto, { zoom, x, y }); }, 120);
+  refreshTimer = setTimeout(() => { void refresh(current, badgeName, badgePhoto, { zoom, x, y }, role); }, 120);
 }, { flush: 'sync', immediate: true });
 onBeforeUnmount(() => {
   revision += 1;
@@ -106,7 +124,7 @@ function share() {
   const file = prepared.value;
 
   if (!ready.value || !file || !navigator.canShare?.({ files: [file] })) return;
-  void navigator.share({ files: [file], title: 'DevCon26 volunteer badge' }).catch((reason) => {
+  void navigator.share({ files: [file], title: `DevCon26 ${badgeRole.value} badge` }).catch((reason) => {
     if (reason?.name !== 'AbortError') error.value = 'Sharing was unavailable. Download your badge instead.';
   });
 }
@@ -116,13 +134,16 @@ function share() {
   <section class="volunteer-badge" aria-labelledby="volunteer-badge-title">
     <div class="volunteer-badge__heading">
       <div>
-        <h2 id="volunteer-badge-title">Your volunteer badge</h2>
-        <p>Create an image to share that you’re volunteering at DevCon26.</p>
+        <h2 id="volunteer-badge-title">Your {{ badgeRole }} badge</h2>
+        <p>{{ badgeSubtitle }}</p>
       </div>
     </div>
     <div class="volunteer-badge__editor">
-      <canvas ref="canvas" width="1080" height="1350" class="volunteer-badge__preview" :class="{ 'volunteer-badge__preview--hidden': !previewName }" role="img" :aria-label="`DevCon26 volunteer badge preview for ${previewName}`" />
+      <canvas ref="canvas" width="1080" height="1350" class="volunteer-badge__preview" :class="{ 'volunteer-badge__preview--hidden': !previewName }" role="img" :aria-label="`DevCon26 ${badgeRole} badge preview for ${previewName}`" />
       <div class="volunteer-badge__fields">
+        <div v-if="canChooseRole" class="volunteer-badge__role">
+          <AppDropdown v-model="badgeRole" label="Badge role" :options="roleOptions" />
+        </div>
         <label for="volunteer-badge-name">Display name</label>
         <input id="volunteer-badge-name" v-model="name" class="editorial-input volunteer-badge__name" maxlength="100" autocomplete="name" placeholder="Your name" />
         <p>Your name and optional photo stay in this browser while you use this page. They are not saved when you leave.</p>
@@ -157,7 +178,7 @@ function share() {
               </svg>
               Share badge
             </button>
-            <button type="button" class="volunteer-badge__secondary motion-press" :disabled="!ready" @click="ready && prepared && saveBadgeFile(prepared, 'devcon26-volunteer.png')">
+            <button type="button" class="volunteer-badge__secondary motion-press" :disabled="!ready" @click="ready && prepared && saveBadgeFile(prepared, badgeFilename)">
               <svg viewBox="0 0 20 20" aria-hidden="true">
                 <path d="M10 2.5V13m-3-3 3 3 3-3M3.5 13v2.5A1.5 1.5 0 0 0 5 17h10a1.5 1.5 0 0 0 1.5-1.5V13" />
               </svg>
@@ -212,6 +233,10 @@ function share() {
 
 .volunteer-badge__fields {
   min-width: 0;
+}
+
+.volunteer-badge__role {
+  margin-bottom: 1rem;
 }
 
 .volunteer-badge__fields label {
