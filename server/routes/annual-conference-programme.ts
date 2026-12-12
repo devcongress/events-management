@@ -1,9 +1,11 @@
 import type { Context, Hono } from 'hono';
 import { requireAdmin, getAdminSession } from '@/lib/supabase/admin-auth';
 import { isSponsorProgrammeType, programmeSaveSchema } from '@/lib/annual-conference-programme';
+import { websiteSponsorCategoryLabel } from '@/lib/annual-conference-website-sponsors';
 import { createAnnualConferenceRepository } from '@/server/annual-conference-repository';
 import { createAnnualConferenceProgrammeRepository } from '@/server/annual-conference-programme-repository';
 import { createAnnualConferenceProgrammeService, ProgrammeError } from '@/server/annual-conference-programme-service';
+import { createAnnualConferenceWebsiteSponsorsRepository } from '@/server/annual-conference-website-sponsors-repository';
 import { recordProtectedMutationAudit } from '@/server/protected-mutation';
 import { internalErrorResponse } from '@/server/http/internal-error-response';
 import { ProgrammePhotoConflict, acceptedProgrammeProposals, programmePhotoPaths, programmePhotoUrl, programmeSessionHeadshots, programmeSpeakerId, publicProgrammeEditionId, publicProgrammeRows, publicProgrammeSpeakers, readProgrammePhoto, referencedProposalIds, saveProgrammePhoto } from '@/server/annual-conference-programme-speakers';
@@ -37,6 +39,7 @@ async function service(c: Context<AppBindings>) {
     repository: createAnnualConferenceProgrammeRepository(c),
     canManageSpeakers: async (year) => !await requireAnnualConferenceCapability(c, year, 'programme.manage'),
     acceptedProposalIds: async (id) => new Set((await acceptedProgrammeProposals(id, c)).map((proposal) => proposal.id)),
+    activeSponsorIds: async (id, year) => new Set((await createAnnualConferenceWebsiteSponsorsRepository(c).listRaw(id, year)).rows.map((row) => row.id)),
     audit: (id, revision) => recordProtectedMutationAudit(c, { action: 'annual_conference_programme_updated', targetType: 'annual_conference_edition', targetId: id, metadata: { revision } }),
   });
 }
@@ -87,9 +90,15 @@ export function registerAnnualConferenceProgrammeRoutes(app: Hono<AppBindings>) 
       const proposals = await acceptedProgrammeProposals(edition.id, c);
       const photos = await programmePhotoPaths(proposals.flatMap((item) => item.speaker_profile_id ? [item.speaker_profile_id] : []), c);
       const sessionPhotos = await programmeSessionHeadshots(edition.id, proposals, c);
+      const sponsorRows = (await createAnnualConferenceWebsiteSponsorsRepository(c).listRaw(edition.id, Number(year)).catch(() => ({ rows: [] }))).rows;
+      const sponsors = sponsorRows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        category: websiteSponsorCategoryLabel(row.category),
+      }));
       const origin = programmeOrigin(c);
 
-      return c.json({ canManagePhotos, proposals: proposals.map((item) => {
+      return c.json({ canManagePhotos, sponsors, proposals: proposals.map((item) => {
         const speakerId = programmeSpeakerId(item);
         const hasUploaded = Boolean(item.speaker_profile_id && photos.has(item.speaker_profile_id));
         const fallback = hasUploaded ? undefined : sessionPhotos.get(speakerId);

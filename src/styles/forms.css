@@ -23,7 +23,7 @@
 }
 
 :root :is(input, textarea, select).editorial-input:not([readonly], [type='search'], [inputmode='search']),
-:root :is(input, textarea, select).app-form-control,
+:root :is(input:not([type='color']), textarea, select).app-form-control,
 :root button.app-form-control[data-form-density='field'] {
   width: 100%;
   min-height: var(--form-height);

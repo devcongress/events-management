@@ -12,6 +12,7 @@ import {
   RESTRICTED_CONFERENCE_HOME,
   restrictedConferencePlaces,
   canCreateConferenceBadge,
+  canManageWebsiteSponsors,
 } from '@/src/annual-conference';
 import {
   createAnnualConferenceEdition,
@@ -128,6 +129,9 @@ const links = computed<AnnualConferenceNavLink[]>(() => isRestricted.value ? [
   ...(canViewVolunteers.value ? [{ href: annualConferencePath('volunteers', year.value), label: 'Volunteers', icon: 'volunteers' as const }] : []),
   ...(hasAnyAnnualConferenceCapability(capabilities.value, ['programme.view']) ? [{ href: annualConferencePath('programme', year.value), label: 'Programme', icon: 'work-plan' as const }] : []),
   ...(canViewSpeakers.value ? [{ href: annualConferencePath('speakers', year.value), label: 'Speakers', icon: 'speakers' as const }] : []),
+  ...(sessionQuery.data.value?.authenticated && canManageWebsiteSponsors(year.value, sessionQuery.data.value.user?.role)
+    ? [{ href: annualConferencePath('sponsors', year.value), label: 'Sponsors', icon: 'finance' as const }]
+    : []),
   ...(registrationTarget.value ? [{ href: registrationTarget.value, label: 'Registration', icon: 'tickets' as const }] : []),
   ...(hasAnyAnnualConferenceCapability(capabilities.value, TICKETING_VIEW_CAPABILITIES)
     ? [{ href: annualConferencePath('ticketing', year.value), label: 'Ticketing', icon: 'tickets' as const }]

@@ -6,6 +6,7 @@ import {
   annualConferenceEditionsForNavigation,
   annualConferencePath,
   canCreateConferenceBadge,
+  canManageWebsiteSponsors,
   annualConferenceRegistrationTarget,
   REGISTRATION_VIEW_CAPABILITIES,
   currentAnnualConferenceYear,
@@ -45,6 +46,15 @@ describe('volunteer organizer routes', () => {
     expect(canCreateConferenceBadge('2027', 'organizer')).toBe(false);
     expect(canCreateConferenceBadge('2026', 'member')).toBe(false);
     expect(canCreateConferenceBadge('2026')).toBe(false);
+  });
+
+  it('allows 2026 website sponsors management strictly for owners', () => {
+    expect(canManageWebsiteSponsors('2026', 'owner')).toBe(true);
+    expect(canManageWebsiteSponsors('2026', 'organizer')).toBe(false);
+    expect(canManageWebsiteSponsors('2026', 'volunteer')).toBe(false);
+    expect(canManageWebsiteSponsors('2026', 'member')).toBe(false);
+    expect(canManageWebsiteSponsors('2027', 'owner')).toBe(false);
+    expect(canManageWebsiteSponsors('2026')).toBe(false);
   });
 
   it('uses an evergreen volunteer form path while retaining the distributed legacy path', () => {

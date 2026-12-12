@@ -7,7 +7,7 @@ import {
   type AnnualConferenceCapability,
 } from '@/lib/annual-conference-capabilities';
 import { adminPath } from './admin-routes';
-import { annualConferencePath, canCreateConferenceBadge, mobileAnnualConferencePath, RESTRICTED_CONFERENCE_HOME, volunteerCanAccessOrganizerPath } from './annual-conference';
+import { annualConferencePath, canCreateConferenceBadge, canManageWebsiteSponsors, mobileAnnualConferencePath, RESTRICTED_CONFERENCE_HOME, volunteerCanAccessOrganizerPath } from './annual-conference';
 import { queryKeys } from './lib/api';
 import { resolveTicketingSection, ticketingSectionLabel } from './ticketing-navigation';
 import { resolveAuditLogSection } from './lib/organizer-workspace-sections';
@@ -57,6 +57,7 @@ const breadcrumbRoutes = new Set([
   'admin-annual-conference',
   'admin-annual-conference-work-plan',
   'admin-annual-conference-speakers',
+  'admin-annual-conference-sponsors',
   'admin-annual-conference-programme',
   'admin-annual-conference-ticketing',
   'admin-annual-conference-registrations',
@@ -300,6 +301,10 @@ function conferenceBreadcrumbs(
       return [overviewCrumb, { label: 'Speakers', to: { path, query: { section: 'proposals' } } }, { label: sectionLabel }];
     }
 
+    if (name === 'admin-annual-conference-sponsors') {
+      return canManageWebsiteSponsors(year, role) ? [overviewCrumb, { label: 'Sponsors' }] : [];
+    }
+
     const phoneSections: Record<string, { path: string; label: string }> = {
       'admin-annual-conference-work-plan': { path: 'work-plan', label: 'Work plan' },
       'admin-annual-conference-programme': { path: 'programme', label: 'Programme' },
@@ -361,6 +366,10 @@ function conferenceBreadcrumbs(
         : role === 'owner' && query.section === 'outcome-messages' ? 'Outcome messages' : 'Proposals';
 
     return [...base, { label: 'Speakers', ...(sectionLabel !== 'Proposals' ? { to: { path, query: { section: 'proposals' } } } : {}) }, { label: sectionLabel }];
+  }
+
+  if (name === 'admin-annual-conference-sponsors') {
+    return canManageWebsiteSponsors(year, role) ? [...base, { label: 'Sponsors' }] : [];
   }
 
   const sections: Record<string, { path: string; label: string }> = {

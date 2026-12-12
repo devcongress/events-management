@@ -8273,6 +8273,194 @@
           "serviceExecute": true
         }
       ]
+    },
+    {
+      "file": "20261212120000_annual_conference_website_sponsors.sql",
+      "sha256": "f2fae1723e92098e289b420e5e7e07099b5bc8dff6fc29522ef35b5154c858a1",
+      "checks": [
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_editions",
+          "name": "website_sponsors_seeded",
+          "type": "boolean",
+          "notNull": true,
+          "defaultExpression": "false"
+        },
+        {
+          "kind": "table",
+          "schema": "public",
+          "name": "annual_conference_website_sponsors",
+          "rls": true,
+          "private": true
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_sponsors",
+          "name": "edition_id",
+          "type": "uuid",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_sponsors",
+          "name": "id",
+          "type": "text",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_sponsors",
+          "name": "category",
+          "type": "text",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_sponsors",
+          "name": "name",
+          "type": "text",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_sponsors",
+          "name": "website_url",
+          "type": "text",
+          "notNull": false,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_sponsors",
+          "name": "background_color",
+          "type": "text",
+          "notNull": false,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_sponsors",
+          "name": "seed_logo_url",
+          "type": "text",
+          "notNull": false,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_sponsors",
+          "name": "logo_storage_path",
+          "type": "text",
+          "notNull": false,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_sponsors",
+          "name": "logo_revision",
+          "type": "integer",
+          "notNull": true,
+          "defaultExpression": "0"
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_sponsors",
+          "name": "sort_order",
+          "type": "integer",
+          "notNull": true,
+          "defaultExpression": "0"
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_sponsors",
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "defaultExpression": "now()"
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_sponsors",
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "defaultExpression": "now()"
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_sponsors",
+          "name": "updated_by",
+          "type": "text",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "constraint",
+          "schema": "public",
+          "table": "annual_conference_website_sponsors",
+          "name": "annual_conference_website_sponsors_pkey",
+          "contains": [
+            "PRIMARY KEY (edition_id, id)"
+          ]
+        },
+        {
+          "kind": "constraint",
+          "schema": "public",
+          "table": "annual_conference_website_sponsors",
+          "name": "annual_conference_website_sponsors_edition_id_fkey",
+          "contains": [
+            "FOREIGN KEY (edition_id)",
+            "annual_conference_editions(id) ON DELETE CASCADE"
+          ]
+        },
+        {
+          "kind": "constraint",
+          "schema": "public",
+          "table": "annual_conference_website_sponsors",
+          "name": "annual_conference_website_sponsors_category_check",
+          "contains": [
+            "sponsors",
+            "media",
+            "community"
+          ]
+        },
+        {
+          "kind": "constraint",
+          "schema": "public",
+          "table": "annual_conference_website_sponsors",
+          "name": "annual_conference_website_sponsors_logo_source_check",
+          "contains": [
+            "seed_logo_url IS NOT NULL",
+            "logo_storage_path IS NOT NULL"
+          ]
+        },
+        {
+          "kind": "index",
+          "schema": "public",
+          "table": "annual_conference_website_sponsors",
+          "name": "annual_conference_website_sponsors_order_idx",
+          "contains": [
+            "CREATE INDEX annual_conference_website_sponsors_order_idx ON public.annual_conference_website_sponsors USING btree (edition_id, category, sort_order, id)"
+          ]
+        }
+      ]
     }
   ]
 }
