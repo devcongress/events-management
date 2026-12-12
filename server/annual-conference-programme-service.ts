@@ -13,6 +13,7 @@ export function createAnnualConferenceProgrammeService(deps: {
   repository: { get(id: string): Promise<ProgrammeSnapshot>; save(id: string, input: ProgrammeSave, actor: string): Promise<ProgrammeSnapshot | null> };
   audit(id: string, revision: number): Promise<void>;
   acceptedProposalIds?(id: string): Promise<Set<string>>;
+  activeSponsorIds?(id: string, year: number): Promise<Set<string>>;
   canManageSpeakers?(year: number): Promise<boolean>;
 }) {
   async function edition(year: number) {
@@ -56,6 +57,22 @@ export function createAnnualConferenceProgrammeService(deps: {
 
         if (!accepted || ids.some((proposalId) => !accepted.has(proposalId))) {
           throw new ProgrammeError(400, 'Speakers must be selected proposals from this conference.');
+        }
+      }
+
+      if (deps.activeSponsorIds) {
+        if (!deps.canManageSpeakers) {
+          previousRows = (await deps.repository.get(id)).rows;
+        }
+        const previousSponsorsByRow = new Map(previousRows.map((row) => [row.id, new Set(row.sponsorIds ?? [])]));
+        const addedSponsorIds = input.rows.flatMap((row) => (row.sponsorIds ?? []).filter((sponsorId) => !previousSponsorsByRow.get(row.id)?.has(sponsorId)));
+
+        if (addedSponsorIds.length) {
+          const activeSponsors = await deps.activeSponsorIds(id, year);
+
+          if (addedSponsorIds.some((sponsorId) => !activeSponsors.has(sponsorId))) {
+            throw new ProgrammeError(400, 'Sponsors must be active website sponsors or partners for this conference.');
+          }
         }
       }
       const saved = await deps.repository.save(id, input, deps.email);

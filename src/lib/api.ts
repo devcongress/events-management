@@ -561,6 +561,7 @@ export const queryKeys = {
   annualConferenceFinance: (year: string) => ['annual-conference-finance', year] as const,
   annualConferenceTicketing: (year: string) => ['annual-conference-ticketing', year] as const,
   annualConferenceTicketOrders: (year: string, page: number, view: AnnualConferenceTicketOrderView = 'all') => ['annual-conference-ticket-orders', year, page, view] as const,
+  annualConferenceWebsiteSponsors: (year: string) => ['annual-conference-website-sponsors', year] as const,
   annualConferenceEditions: ['annual-conference-editions'] as const,
   adminSession: ['admin-session'] as const,
   adminOrganizers: ['admin-organizers'] as const,
@@ -1407,4 +1408,162 @@ export function regenerateAdminShortLink(id: string) {
 
 export function revokeAdminShortLink(id: string) {
   return fetchJson<AdminShortLink>(`/api/admin/short-links/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'include' });
+}
+
+export interface AnnualConferenceWebsiteSponsorItem {
+  id: string;
+  category: 'sponsors' | 'media' | 'community';
+  name: string;
+  url: string | null;
+  backgroundColor: string | null;
+  logoUrl: string;
+  logoVersion: string | null;
+  seedLogoUrl: string | null;
+  hasUploadedLogo: boolean;
+  sortOrder: number;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export interface AnnualConferenceWebsiteSponsorsResponse {
+  year: number;
+  initialized: boolean;
+  categories: Array<{
+    id: 'sponsors' | 'media' | 'community';
+    label: string;
+    singularLabel: string;
+    description: string;
+    isSponsor: boolean;
+  }>;
+  sponsors: AnnualConferenceWebsiteSponsorItem[];
+}
+
+export class WebsiteSponsorProgrammeConflictError extends Error {
+  readonly referencingSessions: string[];
+
+  readonly referencingCount: number;
+
+  constructor(message: string, referencingSessions: string[], referencingCount: number) {
+    super(message);
+    this.referencingSessions = referencingSessions;
+    this.referencingCount = referencingCount;
+  }
+}
+
+export function fetchAnnualConferenceWebsiteSponsors(year: string) {
+  return fetchJson<AnnualConferenceWebsiteSponsorsResponse>(
+    `/api/annual-conference/${encodeURIComponent(year)}/website-sponsors`,
+    { credentials: 'include' },
+  );
+}
+
+export function createAnnualConferenceWebsiteSponsor(year: string, formData: FormData) {
+  return fetchJson<{ sponsor: AnnualConferenceWebsiteSponsorItem }>(
+    `/api/annual-conference/${encodeURIComponent(year)}/website-sponsors`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      body: formData,
+    },
+  );
+}
+
+export function updateAnnualConferenceWebsiteSponsor(
+  year: string,
+  sponsorId: string,
+  input: {
+    name?: string;
+    category?: 'sponsors' | 'media' | 'community';
+    url?: string | null;
+    backgroundColor?: string | null;
+    logoUrl?: string | null;
+  },
+) {
+  return fetchJson<{ sponsor: AnnualConferenceWebsiteSponsorItem }>(
+    `/api/annual-conference/${encodeURIComponent(year)}/website-sponsors/${encodeURIComponent(sponsorId)}`,
+    {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function uploadAnnualConferenceWebsiteSponsorLogo(year: string, sponsorId: string, file: File) {
+  const formData = new FormData();
+
+  formData.set('logo', file);
+
+  return fetchJson<{ sponsor: AnnualConferenceWebsiteSponsorItem }>(
+    `/api/annual-conference/${encodeURIComponent(year)}/website-sponsors/${encodeURIComponent(sponsorId)}/logo`,
+    {
+      method: 'PUT',
+      credentials: 'include',
+      body: formData,
+    },
+  );
+}
+
+export function clearAnnualConferenceWebsiteSponsorLogo(year: string, sponsorId: string) {
+  return fetchJson<{ sponsor: AnnualConferenceWebsiteSponsorItem }>(
+    `/api/annual-conference/${encodeURIComponent(year)}/website-sponsors/${encodeURIComponent(sponsorId)}/logo`,
+    {
+      method: 'DELETE',
+      credentials: 'include',
+    },
+  );
+}
+
+export function reorderAnnualConferenceWebsiteSponsors(
+  year: string,
+  category: 'sponsors' | 'media' | 'community',
+  orderedIds: string[],
+) {
+  return fetchJson<{ sponsors: AnnualConferenceWebsiteSponsorItem[] }>(
+    `/api/annual-conference/${encodeURIComponent(year)}/website-sponsors/order`,
+    {
+      method: 'PUT',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ category, ordered_ids: orderedIds }),
+    },
+  );
+}
+
+export async function deleteAnnualConferenceWebsiteSponsor(
+  year: string,
+  sponsorId: string,
+  unlinkProgramme = false,
+): Promise<{ deleted: true; id: string }> {
+  const query = unlinkProgramme ? '?unlink_programme=true' : '';
+  const response = await protectedFetch(
+    `/api/annual-conference/${encodeURIComponent(year)}/website-sponsors/${encodeURIComponent(sponsorId)}${query}`,
+    {
+      method: 'DELETE',
+      credentials: 'include',
+    },
+  );
+  const payload = await response.json().catch(() => null) as {
+    deleted?: true;
+    id?: string;
+    error?: string;
+    code?: string;
+    referencing_sessions?: string[];
+    referencing_count?: number;
+  } | null;
+
+  if (!response.ok) {
+    if (response.status === 409 && payload?.code === 'programme_reference_conflict') {
+      throw new WebsiteSponsorProgrammeConflictError(
+        payload.error ?? 'This sponsor is linked to programme sessions.',
+        Array.isArray(payload.referencing_sessions) ? payload.referencing_sessions : [],
+        typeof payload.referencing_count === 'number' ? payload.referencing_count : 1,
+      );
+    }
+
+    throw new Error(payload?.error ?? `Request failed: ${response.status}`);
+  }
+
+  return { deleted: true, id: payload?.id ?? sponsorId };
 }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-12
+
+- Added Owner-only **Website sponsors & partners** management (`/organizer-console/annual-conference/2026/sponsors`, `AdminAnnualConferenceSponsorsView.vue`, `server/routes/annual-conference-website-sponsors.ts`, `server/annual-conference-website-sponsors-repository.ts`, and `20261212120000_annual_conference_website_sponsors.sql`) separated into **Sponsors**, **Media Partners**, and **Community Partners**, seeded with all 10 existing DevCon26 partners, supporting raster logo uploads, tile background rectangle colors, links, reordering, programme-reference removal guards, dynamic **Programme** sponsor options, and public read endpoints (`GET /api/public/annual-conference/2026/sponsors` and `.../logo`).
+
 ## 2026-12-11
 
 - Switched production Resend quota configuration (`wrangler.toml`, `docs/reference/environment-variables.md`) back to the Free plan limits (`100` daily, `3,000` monthly), updated `getEmailDeliveryHealth` (`lib/email/delivery-health.ts`) to apply current configured limits and recompute health levels over any stale stored row, capped `assessBlastCapacity` (`lib/email/blast-capacity.ts`) by remaining monthly quota as well as daily quota, and noted the `00:00 UTC` daily reset in **Audit Log → Email delivery** (`AdminAuditLogView.vue`).

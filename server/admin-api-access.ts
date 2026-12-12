@@ -18,6 +18,8 @@ const VOLUNTEER_FOLLOW_UP_REVIEW_UPDATE_PATH =
   /^\/api\/annual-conference\/2026\/volunteer-follow-up\/recipients\/[^/]+\/review$/;
 const VOLUNTEER_FOLLOW_UP_OWNER_PATH =
   /^\/api\/annual-conference\/2026\/volunteer-follow-up(?:\/preview|\/settings|\/control)?$/;
+const WEBSITE_SPONSORS_OWNER_PATH =
+  /^\/api\/annual-conference\/\d{4}\/website-sponsors(?:\/.*)?$/;
 const MEMBERSHIP_ROLE_PATH = /^\/api\/admin\/organizers\/[^/]+\/role$/;
 const MEMBERSHIP_ENABLE_PATH = /^\/api\/admin\/organizers\/[^/]+\/enable$/;
 const MEMBERSHIP_PERMANENT_REMOVE_PATH =
@@ -129,6 +131,13 @@ function adminRolesForLegacyApiRequest(path: string, method: string): AdminRole[
   }
 
   if (method === "POST" && EMAIL_PREVIEW_SEND_PATH.test(path)) {
+    return OWNER_ROLES;
+  }
+
+  if (
+    WEBSITE_SPONSORS_OWNER_PATH.test(path) &&
+    ["GET", "POST", "PUT", "PATCH", "DELETE"].includes(method)
+  ) {
     return OWNER_ROLES;
   }
 

@@ -15,7 +15,7 @@ import { pendingDraftMatches, pendingMatches, pendingServerMatches, readOutlineD
 import { notify } from '@/src/lib/notify';
 import { suggestProgrammeSummary } from '@/src/lib/programme-summary';
 import { TRACK_ROOMS, buildProgrammeTableSlots, parseProgrammeTable, programmeRoomTracks, reorderProgrammeSlots, rowsFromProgrammeSlots, roomConflictsWithSlot, roomLabel, rowRoom, type ProgrammeTableSlot, type TrackRoom } from '@/src/lib/programme-schedule';
-import { isSponsorProgrammeType, programmePartnerIds, programmePartners, programmeRoomLabels, programmeRooms, programmeSaveSchema, programmeTypes, type ProgrammePartnerId, type ProgrammeRoom, type ProgrammeRow, type ProgrammeSnapshot } from '@/lib/annual-conference-programme';
+import { isSponsorProgrammeType, programmePartners, programmeRoomLabels, programmeRooms, programmeSaveSchema, programmeSponsorIdSchema, programmeTypes, type ProgrammePartnerId, type ProgrammeRoom, type ProgrammeRow, type ProgrammeSnapshot } from '@/lib/annual-conference-programme';
 
 const options = [
   { value: 'keynote', label: 'Keynote' },
@@ -31,9 +31,12 @@ const options = [
 ];
 
 type SpeakerProposal = { id: string; speakerId: string; name: string; title: string; description: string; photoUrl: string | null };
+type ProgrammePartnerOption = { id: string; name: string; category: string };
 type State = {
   canManagePhotos: boolean;
   proposals: SpeakerProposal[];
+  sponsors: ProgrammePartnerOption[];
+  sponsorsLoaded: boolean;
   speakersLoading: boolean;
   speakersError: string;
   photoBusy: string;
@@ -81,7 +84,7 @@ const rowSchema = z.object({
   resourceTitle: z.string(),
   resourceUrl: z.string(),
   speakerProposalIds: z.array(z.string()),
-  sponsorIds: z.array(z.enum(programmePartnerIds)).optional(),
+  sponsorIds: z.array(programmeSponsorIdSchema).optional(),
 }).strict();
 const draftSchema = z.array(rowSchema).max(100);
 const lastPersisted = new Map<string, string>();
@@ -184,9 +187,10 @@ const roomOptions = computed(() => {
   }));
 });
 const typeLabel = (type: ProgrammeRow['type']) => options.find((option) => option.value === type)?.label ?? type;
-const partnerOptions = programmePartners.map((partner) => ({ value: partner.id, label: `${partner.name} · ${partner.category}` }));
+const activePartners = computed<ProgrammePartnerOption[]>(() => state.value?.sponsorsLoaded ? state.value.sponsors : [...programmePartners]);
+const partnerOptions = computed(() => activePartners.value.map((partner) => ({ value: partner.id, label: `${partner.name} · ${partner.category}` })));
 const isSponsorRow = (row: ProgrammeRow) => isSponsorProgrammeType(row.type);
-const sessionSponsors = (row: ProgrammeRow) => isSponsorRow(row) ? (row.sponsorIds ?? []).map((id) => programmePartners.find((item) => item.id === id) ?? { id, name: id, category: 'Partner' }) : [];
+const sessionSponsors = (row: ProgrammeRow) => isSponsorRow(row) ? (row.sponsorIds ?? []).map((id) => activePartners.value.find((item) => item.id === id) ?? programmePartners.find((item) => item.id === id) ?? { id, name: id, category: 'Partner' }) : [];
 const sessionProposals = (row: ProgrammeRow) => (row.speakerProposalIds ?? []).map((id) => ({ id, proposal: state.value?.proposals.find((item) => item.id === id) }));
 const hasDetails = (row: ProgrammeRow) => Boolean(row.description.trim() || row.resourceUrl.trim() || row.speakerProposalIds.length || (isSponsorRow(row) && row.sponsorIds?.length));
 const parallelCount = (slot: ProgrammeTableSlot) => slot.rows.length;
@@ -238,6 +242,10 @@ async function loadSpeakers(target: string) {
     if (!response.ok) throw new Error(result.error ?? 'Unable to load accepted proposals.');
     if (!active || epoch !== authEpoch || visits.get(target) !== visit) return;
     current.proposals = result.proposals;
+    if (Array.isArray(result.sponsors)) {
+      current.sponsors = result.sponsors;
+      current.sponsorsLoaded = true;
+    }
     current.canManagePhotos = result.canManagePhotos === true;
     restore(target);
     if (current.canManagePhotos && current.snapshot && current.editing && current.pending) void reconcilePending(target);
@@ -369,7 +377,7 @@ async function load(target: string, replaceDraft = false) {
 watch(year, (target) => {
   clearPendingActions();
   if (!states.has(target)) {
-    states.set(target, { canManagePhotos: false, proposals: [], speakersLoading: false, speakersError: '', photoBusy: '', photoError: '', snapshot: null, draft: [], editing: false, loading: false, saving: false, error: '', conflict: false, latestReady: false, baseline: '', pending: null, localStatus: '', restoredFor: '', token: null });
+    states.set(target, { canManagePhotos: false, proposals: [], sponsors: [...programmePartners], sponsorsLoaded: false, speakersLoading: false, speakersError: '', photoBusy: '', photoError: '', snapshot: null, draft: [], editing: false, loading: false, saving: false, error: '', conflict: false, latestReady: false, baseline: '', pending: null, localStatus: '', restoredFor: '', token: null });
   }
   const current = states.get(target);
 

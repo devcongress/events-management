@@ -35,6 +35,10 @@ export function canCreateConferenceBadge(year: string, role?: AdminRole): boolea
   return year === '2026' && (role === 'volunteer' || role === 'organizer' || role === 'owner');
 }
 
+export function canManageWebsiteSponsors(year: string, role?: AdminRole): boolean {
+  return year === '2026' && role === 'owner';
+}
+
 export function mobileAnnualConferencePath(year: string = ACTIVE_ANNUAL_CONFERENCE_EDITION.year): string {
   return adminPath(`mobile/annual-conference/${encodeURIComponent(year)}`);
 }

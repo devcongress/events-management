@@ -173,6 +173,15 @@ describe('conference breadcrumb context', () => {
     expect(JSON.stringify(crumbs)).toContain('2027');
   });
 
+  it('resolves Sponsors breadcrumbs only for 2026 owners on desktop and phone', () => {
+    expect(resolve('admin-annual-conference-sponsors', { params: { year }, role: 'owner' }).map(crumb => crumb.label))
+      .toEqual(['Annual Conference', year, 'Sponsors']);
+    expect(resolve('admin-annual-conference-sponsors', { params: { year }, role: 'owner', phone: true }).map(crumb => crumb.label))
+      .toEqual(['Overview', 'Sponsors']);
+    expect(resolve('admin-annual-conference-sponsors', { params: { year }, role: 'organizer' })).toEqual([]);
+    expect(resolve('admin-annual-conference-sponsors', { params: { year: '2027' }, role: 'owner' })).toEqual([]);
+  });
+
   it('shows real edition labels and a separate Ticketing section destination', () => {
     expect(resolve('admin-annual-conference-ticketing', { params: { year }, query: { section: 'orders' }, labels: { editionLabel: 'DevCon 2026' } })).toEqual([
       { label: 'Annual Conference' },

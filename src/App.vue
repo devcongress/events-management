@@ -279,6 +279,7 @@ const currentOrganizerRole = computed(
 const phoneConferenceRoute = computed(() => phoneViewport.value && typeof route.name === 'string' && [
   'admin-mobile-annual-conference',
   'admin-annual-conference-programme',
+  'admin-annual-conference-sponsors',
   'admin-annual-conference-speakers',
   'admin-annual-conference-ticketing',
   'admin-annual-conference-check-in',
@@ -528,6 +529,7 @@ function routeViewKey(routeForKey: typeof route) {
     || routeForKey.name === "admin-annual-conference-registrations"
     || routeForKey.name === 'admin-annual-conference-ticketing'
     || routeForKey.name === 'admin-annual-conference-speakers'
+    || routeForKey.name === 'admin-annual-conference-sponsors'
     || routeForKey.name === ORGANIZER_PHONE_ANNUAL_CONFERENCE_ROUTE_NAME
   ) {
     return routeForKey.path;

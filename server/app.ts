@@ -268,6 +268,7 @@ import {
 } from '@/server/annual-conference-request';
 import { registerAnnualConferenceSpeakerRoutes } from '@/server/routes/annual-conference-speakers';
 import { registerAnnualConferenceWebsiteSpeakerRoutes } from '@/server/routes/annual-conference-website-speakers';
+import { registerAnnualConferenceWebsiteSponsorRoutes } from '@/server/routes/annual-conference-website-sponsors';
 import { registerAnnualConferenceSpeakerMaterialRoutes } from '@/server/routes/annual-conference-speaker-materials';
 import { registerAnnualConferenceTaskResourceRoutes } from '@/server/routes/annual-conference-task-resources';
 import { registerManagedConferenceCheckout } from '@/server/routes/managed-conference-checkout';
@@ -1184,13 +1185,19 @@ function registrationCorsOrigin(origin: string | undefined, c: Context): string 
 }
 
 const websiteSpeakerPhotoPath = /^\/api\/public\/annual-conference\/2026\/speakers\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/photo$/i;
+const websiteSponsorLogoPath = /^\/api\/public\/annual-conference\/2026\/sponsors\/[a-z0-9][a-z0-9_-]{0,63}\/logo$/;
 
 function isWebsiteSpeakerReadPath(path: string): boolean {
   return path === '/api/public/annual-conference/2026/speakers' || websiteSpeakerPhotoPath.test(path);
 }
 
+function isWebsiteSponsorReadPath(path: string): boolean {
+  return path === '/api/public/annual-conference/2026/sponsors' || websiteSponsorLogoPath.test(path);
+}
+
 function isPublicReadApiPath(path: string): boolean {
   return isWebsiteSpeakerReadPath(path)
+    || isWebsiteSponsorReadPath(path)
     || path === '/api/public/annual-conference/2026/attendance-counter'
     || path === '/api/public/annual-conference/2026/programme'
     || /^\/api\/public\/annual-conference\/2026\/programme\/speakers\/[0-9a-f-]+\/photo$/.test(path)
@@ -1303,6 +1310,7 @@ export function isUnauthenticatedApiRequest(path: string, method: string): boole
     || isBuyerSocialCardRequest(path, method)
     || ((method === 'GET' || method === 'HEAD') && (
     isWebsiteSpeakerReadPath(path)
+    || isWebsiteSponsorReadPath(path)
     || path === '/api/public/annual-conference/2026/attendance-counter'
     || path === '/api/public/annual-conference/2026/programme'
     || /^\/api\/public\/annual-conference\/2026\/programme\/speakers\/[0-9a-f-]+\/photo$/.test(path)
@@ -1676,7 +1684,8 @@ app.use('/api/public/*', async (c, next) => {
 app.use('/api/public/*', async (c, next) => {
   if ((c.req.method === 'GET' || c.req.method === 'HEAD') && isPublicReadApiPath(c.req.path)) {
     const search = new URL(c.req.url).search;
-    const validPhotoRevision = websiteSpeakerPhotoPath.test(c.req.path) && /^\?v=[A-Za-z0-9_-]{16}$/.test(search);
+    const validPhotoRevision = (websiteSpeakerPhotoPath.test(c.req.path) || websiteSponsorLogoPath.test(c.req.path))
+      && /^\?v=[A-Za-z0-9_-]{16}$/.test(search);
 
     if (search.length > 0 && !validPhotoRevision) {
       return c.json({ error: 'Query parameters are not supported for this endpoint.' }, 400);
@@ -5522,6 +5531,7 @@ app.get('/api/annual-conference/:year/work-plan', async (c) => {
 registerAnnualConferenceProgrammeRoutes(app);
 registerAnnualConferenceSpeakerRoutes(app);
 registerAnnualConferenceWebsiteSpeakerRoutes(app);
+registerAnnualConferenceWebsiteSponsorRoutes(app);
 registerAnnualConferenceSpeakerMaterialRoutes(app);
 registerAnnualConferenceTaskResourceRoutes(app);
 registerManagedConferenceCheckout(app);
