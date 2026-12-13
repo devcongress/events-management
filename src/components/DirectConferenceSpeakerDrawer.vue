@@ -33,6 +33,7 @@ export type DirectConferenceSpeakerRecord = {
   website_lineup?: {
     featured: boolean;
     role: string | null;
+    organization?: string | null;
     bio?: string | null;
   } | null;
 };
@@ -76,6 +77,7 @@ const form = reactive({
   name: '',
   category: 'panelist' as AnnualConferenceParticipantCategory,
   role: '',
+  organization: '',
   bio: '',
   profileUrl: '',
   email: '',
@@ -84,6 +86,7 @@ const form = reactive({
 
 const activeSpeaker = computed(() => createdSpeaker.value ?? props.speaker);
 const isEditMode = computed(() => Boolean(activeSpeaker.value));
+const hasBadgeColumn = computed(() => Boolean(isEditMode.value && activeSpeaker.value?.selected_session_id && String(props.year) === '2026'));
 const categoryLabel = computed(() => annualConferenceParticipantCategoryLabels[form.category]);
 
 const existingPhotoUrl = computed(() => {
@@ -133,6 +136,7 @@ function resetForm(target: DirectConferenceSpeakerRecord | null) {
     form.name = target.speaker_name;
     form.category = target.participant_category ?? 'speaker';
     form.role = target.website_lineup?.role ?? '';
+    form.organization = target.website_lineup?.organization ?? '';
     form.bio = target.website_lineup?.bio ?? '';
     form.profileUrl = target.profile_url ?? '';
     form.email = target.speaker_email ?? '';
@@ -141,6 +145,7 @@ function resetForm(target: DirectConferenceSpeakerRecord | null) {
     form.name = '';
     form.category = 'panelist';
     form.role = '';
+    form.organization = '';
     form.bio = '';
     form.profileUrl = '';
     form.email = '';
@@ -252,6 +257,7 @@ async function saveSpeaker() {
       name: trimmedName,
       category: form.category,
       role: form.role.trim() || null,
+      organization: form.organization.trim() || null,
       bio: form.bio.trim() || null,
       profile_url: form.profileUrl.trim() || null,
       email: form.email.trim() || null,
@@ -431,7 +437,8 @@ onUnmounted(() => {
       <div v-if="open" class="fixed inset-0 z-[130] flex justify-end bg-black/30" role="presentation" @click.self="requestClose">
         <section
           ref="panelRef"
-          class="flex h-full w-full max-w-[var(--organizer-detail-drawer-width)] flex-col border-l border-dc-border bg-dc-cream text-dc-ink shadow-xl"
+          class="flex h-full w-full flex-col border-l border-dc-border bg-dc-cream text-dc-ink shadow-xl"
+          :class="hasBadgeColumn ? 'max-w-[var(--organizer-detail-drawer-width)]' : 'max-w-xl'"
           role="dialog"
           aria-modal="true"
           aria-labelledby="direct-speaker-drawer-eyebrow direct-speaker-drawer-title"
@@ -461,7 +468,7 @@ onUnmounted(() => {
 
           <form class="flex min-h-0 flex-1 flex-col" novalidate @submit.prevent="saveSpeaker">
             <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 sm:p-6">
-              <div class="grid gap-6" :class="isEditMode && String(year) === '2026' ? 'lg:grid-cols-2' : 'max-w-2xl'">
+              <div class="grid gap-6" :class="hasBadgeColumn ? 'lg:grid-cols-2' : ''">
                 <div class="min-w-0 space-y-5">
                   <div class="flex flex-wrap items-center gap-4 rounded-lg border border-dc-border bg-dc-paper p-4">
                     <div class="grid size-16 shrink-0 place-items-center overflow-hidden rounded-full border border-dc-border bg-dc-paper-warm font-bold text-dc-ink">
@@ -528,18 +535,33 @@ onUnmounted(() => {
                     </div>
                   </div>
 
-                  <label class="block text-xs font-semibold text-dc-gray">
-                    Role / title
-                    <input
-                      v-model="form.role"
-                      type="text"
-                      maxlength="120"
-                      placeholder="e.g. Principal Engineer or Fintech Journalist"
-                      :disabled="!canManage || saving || deleting"
-                      class="app-form-control mt-1 min-h-11 w-full px-3 text-base sm:text-sm"
-                      @input="formError = ''"
-                    >
-                  </label>
+                  <div class="grid gap-4 sm:grid-cols-2">
+                    <label class="block text-xs font-semibold text-dc-gray">
+                      Role / title
+                      <input
+                        v-model="form.role"
+                        type="text"
+                        maxlength="120"
+                        placeholder="e.g. Principal Engineer or Fintech Journalist"
+                        :disabled="!canManage || saving || deleting"
+                        class="app-form-control mt-1 min-h-11 w-full px-3 text-base sm:text-sm"
+                        @input="formError = ''"
+                      >
+                    </label>
+
+                    <label class="block text-xs font-semibold text-dc-gray">
+                      Organization (optional)
+                      <input
+                        v-model="form.organization"
+                        type="text"
+                        maxlength="120"
+                        placeholder="e.g. Paystack"
+                        :disabled="!canManage || saving || deleting"
+                        class="app-form-control mt-1 min-h-11 w-full px-3 text-base sm:text-sm"
+                        @input="formError = ''"
+                      >
+                    </label>
+                  </div>
 
                   <label class="block text-xs font-semibold text-dc-gray">
                     Bio (optional)
@@ -602,7 +624,7 @@ onUnmounted(() => {
                         <span class="inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform" :class="form.websiteFeatured ? 'translate-x-6' : 'translate-x-1'" />
                       </span>
                     </button>
-                    <p v-if="!canManageWebsiteLineup" class="text-xs text-dc-gray">Only an Owner can publish speakers or edit their public /devcon26 lineup visibility.</p>
+                    <p v-if="!canManageWebsiteLineup" class="text-xs text-dc-gray">Only an Owner can toggle Show on /devcon26 website. Organizers can add and update speaker details above.</p>
                   </section>
 
                   <div v-if="formError" role="alert" class="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800">

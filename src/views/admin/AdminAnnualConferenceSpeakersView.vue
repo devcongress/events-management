@@ -1067,10 +1067,6 @@ function toLocalDateTimeInput(value: string): string {
 }
 
 .speakers-header {
-  position: sticky;
-  top: var(--app-header-fixed-offset);
-  z-index: 30;
-  background: var(--surface-canvas, #f5f2e8);
   padding-bottom: 16px;
 }
 
@@ -1137,25 +1133,6 @@ function toLocalDateTimeInput(value: string): string {
   outline-offset: 2px;
 }
 
-@media (max-width: 767px) {
-  .speakers-header {
-    display: contents;
-  }
-
-  .speakers-section-nav {
-    position: sticky;
-    top: var(--app-header-fixed-offset);
-    z-index: 30;
-    background: var(--surface-canvas, #f5f2e8);
-  }
-}
-
-@media (min-width: 768px) {
-  .speakers-header {
-    top: var(--organizer-breadcrumb-height, 0px);
-  }
-}
-
 @media (min-width: 1024px) and (min-height: 601px) {
   .speakers-header {
     display: grid;
@@ -1184,12 +1161,6 @@ function toLocalDateTimeInput(value: string): string {
   .speakers-deadline,
   .workspace-section-nav {
     grid-column: 1 / -1;
-  }
-}
-
-@media (min-width: 768px) and (hover: none) and (pointer: coarse) {
-  .speakers-header {
-    top: calc(var(--app-header-fixed-offset) + var(--organizer-breadcrumb-height, 0px));
   }
 }
 

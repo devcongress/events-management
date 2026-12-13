@@ -138,9 +138,9 @@ The work-plan phase controls sit below both breadcrumbs and the conference
 header at their full measured height; board column headings sit below those
 controls. On pages with subsection navigation, only breadcrumbs remain sticky;
 expanded edition forms scroll normally.
-The Speakers workspace keeps its call heading, actions, logistics deadline, and
-subsection navigation sticky beneath the breadcrumbs on desktop and the app
-header on phones. On very short or narrow screens, place the call controls and
+The Speakers workspace lets its call heading, actions, logistics deadline, and
+subsection navigation scroll with the page beneath the sticky desktop
+breadcrumbs. On very short or narrow screens, place the call controls and
 deadline in a keyboard-accessible disclosure so content remains visible.
 Proposals, Participation, and Delivery use a single thin neutral border, flat
 row dividers, and the shared pagination controls at six entries per page.

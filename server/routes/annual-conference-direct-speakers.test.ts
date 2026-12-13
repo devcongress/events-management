@@ -141,7 +141,7 @@ vi.mock('@/lib/annual-conference-speakers', async (importOriginal) => {
         logistics_updated_at: null,
         website_featured: Boolean(input.website_featured),
         website_role: input.website_role,
-        website_organization: null,
+        website_organization: (input as { website_organization?: string | null }).website_organization ?? null,
         website_featured_at: input.website_featured ? '2026-12-13T12:00:00.000Z' : null,
         status: 'confirmed',
         created_at: '2026-12-13T12:00:00.000Z',
@@ -174,6 +174,7 @@ vi.mock('@/lib/annual-conference-speakers', async (importOriginal) => {
         participant_category: updates.participant_category,
         title: updates.website_role ?? actual.annualConferenceParticipantCategoryLabels[updates.participant_category],
         website_role: updates.website_role,
+        website_organization: (updates as { website_organization?: string | null }).website_organization ?? current.website_organization,
         bio: updates.bio,
         profile_url: updates.profile_url,
         speaker_email: updates.speaker_email,
@@ -252,6 +253,7 @@ describe('direct conference speakers, moderators, and panelists', () => {
         name: 'Angela Akua Asante',
         category: 'moderator',
         role: 'Fintech Journalist',
+        organization: 'TechFocus Media',
         bio: 'Moderates engineering and fintech discussions across West Africa.',
         profile_url: 'https://www.linkedin.com/in/angelaasante/',
         email: null,
@@ -271,7 +273,7 @@ describe('direct conference speakers, moderators, and panelists', () => {
       website_lineup: {
         featured: false,
         role: 'Fintech Journalist',
-        organization: null,
+        organization: 'TechFocus Media',
         bio: 'Moderates engineering and fintech discussions across West Africa.',
       },
     });

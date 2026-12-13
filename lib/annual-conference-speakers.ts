@@ -882,6 +882,7 @@ export async function createDirectAnnualConferenceSession(input: {
   speaker_name: string;
   participant_category: AnnualConferenceParticipantCategory;
   website_role: string | null;
+  website_organization?: string | null;
   bio: string | null;
   profile_url: string | null;
   speaker_email: string | null;
@@ -907,7 +908,7 @@ export async function createDirectAnnualConferenceSession(input: {
     availability_confirmed: true,
     website_featured: featured,
     website_role: input.website_role?.trim() || null,
-    website_organization: null,
+    website_organization: input.website_organization?.trim() || null,
     website_featured_at: featured ? now() : null,
   });
 }
@@ -918,6 +919,7 @@ export async function updateDirectAnnualConferenceSession(
     speaker_name: string;
     participant_category: AnnualConferenceParticipantCategory;
     website_role: string | null;
+    website_organization?: string | null;
     bio: string | null;
     profile_url: string | null;
     speaker_email: string | null;
@@ -935,6 +937,9 @@ export async function updateDirectAnnualConferenceSession(
     participant_category: updates.participant_category,
     title: nextRole || annualConferenceParticipantCategoryLabels[updates.participant_category],
     website_role: nextRole,
+    ...(updates.website_organization === undefined
+      ? {}
+      : { website_organization: updates.website_organization?.trim() || null }),
     bio: updates.bio?.trim() || null,
     profile_url: updates.profile_url?.trim() || null,
     speaker_email: updates.speaker_email?.trim() || null,

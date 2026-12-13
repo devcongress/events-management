@@ -115,13 +115,15 @@ watch(
   { immediate: true },
 );
 
+const canEditWebsiteLineupDetails = computed(() => Boolean(props.canManage || props.canManageWebsiteLineup));
+
 const websiteLineupDirty = computed(() => {
   const current = annualSubmission.value?.website_lineup;
 
   if (!current) return false;
   const savedBio = (current.bio !== undefined ? (current.bio ?? '') : (annualSubmission.value?.bio ?? '')).trim();
 
-  return websiteFeaturedDraft.value !== Boolean(current.featured)
+  return (Boolean(props.canManageWebsiteLineup) && websiteFeaturedDraft.value !== Boolean(current.featured))
     || websiteRoleDraft.value.trim() !== (current.role ?? '').trim()
     || websiteOrgDraft.value.trim() !== (current.organization ?? '').trim()
     || websiteBioDraft.value.trim() !== savedBio;
@@ -143,9 +145,9 @@ function toggleWebsiteFeatured() {
 function saveWebsiteLineup() {
   const submission = annualSubmission.value;
 
-  if (!submission || !props.canManageWebsiteLineup || props.submitting || !websiteLineupDirty.value) return;
+  if (!submission || !canEditWebsiteLineupDetails.value || props.submitting || !websiteLineupDirty.value) return;
   emit('updateWebsiteLineup', submission, {
-    featured: websiteFeaturedDraft.value,
+    featured: props.canManageWebsiteLineup ? websiteFeaturedDraft.value : Boolean(submission.website_lineup?.featured),
     role: websiteRoleDraft.value.trim() || null,
     organization: websiteOrgDraft.value.trim() || null,
     bio: websiteBioDraft.value.trim() || null,
@@ -504,7 +506,7 @@ onUnmounted(() => {
                       <span class="inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform" :class="websiteFeaturedDraft ? 'translate-x-6' : 'translate-x-1'" />
                     </span>
                   </button>
-                  <p v-if="!canManageWebsiteLineup" class="text-xs text-dc-gray">Only an Owner can publish speakers or edit their public /devcon26 lineup details.</p>
+                  <p v-if="!canManageWebsiteLineup" class="text-xs text-dc-gray">Only an Owner can publish speakers on /devcon26. Organizers can add and update role, organization, and bio details below.</p>
                   <form class="space-y-3" @submit.prevent="saveWebsiteLineup">
                     <div class="grid gap-3 sm:grid-cols-2">
                       <label class="block text-xs font-semibold text-dc-gray">
@@ -514,7 +516,7 @@ onUnmounted(() => {
                           type="text"
                           maxlength="120"
                           placeholder="e.g. Software Architect"
-                          :disabled="!canManageWebsiteLineup || submitting"
+                          :disabled="!canEditWebsiteLineupDetails || submitting"
                           class="app-form-control mt-1 min-h-11 w-full px-3 text-base sm:text-sm"
                         >
                       </label>
@@ -525,7 +527,7 @@ onUnmounted(() => {
                           type="text"
                           maxlength="120"
                           placeholder="e.g. Microsoft"
-                          :disabled="!canManageWebsiteLineup || submitting"
+                          :disabled="!canEditWebsiteLineupDetails || submitting"
                           class="app-form-control mt-1 min-h-11 w-full px-3 text-base sm:text-sm"
                         >
                       </label>
@@ -537,11 +539,11 @@ onUnmounted(() => {
                         rows="4"
                         maxlength="4000"
                         placeholder="Short speaker bio for the /devcon26 Speakers section"
-                        :disabled="!canManageWebsiteLineup || submitting"
+                        :disabled="!canEditWebsiteLineupDetails || submitting"
                         class="app-form-control mt-1 w-full px-3 py-2 text-base sm:text-sm"
                       />
                     </label>
-                    <div v-if="canManageWebsiteLineup" class="flex items-center justify-between gap-3">
+                    <div v-if="canEditWebsiteLineupDetails" class="flex items-center justify-between gap-3">
                       <span class="text-xs text-dc-gray">{{ websiteFeaturedDraft ? 'Currently listed on /devcon26' : 'Hidden from /devcon26' }}</span>
                       <button
                         type="submit"

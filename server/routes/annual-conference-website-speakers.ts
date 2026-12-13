@@ -10,9 +10,9 @@ import {
 } from '@/lib/annual-conference-speakers';
 import { DEVCON26_SOCIAL_CARD_BUCKET } from '@/lib/annual-conference-social-cards';
 import { safeHeadshotImageUrl, safeHttpUrl } from '@/lib/safe-url';
-import { requireAdmin } from '@/lib/supabase/admin-auth';
+import { getAdminSession, requireAdmin } from '@/lib/supabase/admin-auth';
 import { isSupabaseRuntimeEnabled } from '@/lib/supabase/server';
-import { getAnnualConferenceEditionByYear } from '@/server/annual-conference-request';
+import { getAnnualConferenceEditionByYear, requireAnnualConferenceCapability } from '@/server/annual-conference-request';
 import { envValue } from '@/server/env';
 import type { AppBindings } from '@/server/http/app-bindings';
 import { internalErrorResponse } from '@/server/http/internal-error-response';
@@ -27,7 +27,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 
 const websiteLineupUpdateSchema = z.object({
-  featured: z.boolean(),
+  featured: z.boolean().optional(),
   role: z.string().trim().max(120, 'Role must be 120 characters or fewer.').nullable().optional(),
   organization: z.string().trim().max(120, 'Organization must be 120 characters or fewer.').nullable().optional(),
   bio: z.string().trim().max(4000, 'Speaker bio must be 4000 characters or fewer.').nullable().optional(),
@@ -157,7 +157,7 @@ export function registerAnnualConferenceWebsiteSpeakerRoutes(app: Hono<AppBindin
   });
 
   app.patch(ORGANIZER_LINEUP_PATH, async (c) => {
-    const adminError = await requireAdmin(c, ['owner']);
+    const adminError = await requireAdmin(c, ['owner', 'organizer', 'member']);
 
     if (adminError) return adminError;
     const yearParam = c.req.param('year') ?? '';
@@ -166,6 +166,16 @@ export function registerAnnualConferenceWebsiteSpeakerRoutes(app: Hono<AppBindin
     if (!/^\d{4}$/.test(yearParam)) return c.json({ error: 'Conference year must use four digits.' }, 400);
     if (!UUID_PATTERN.test(sessionId)) return c.json({ error: 'Speaker session not found.' }, 404);
     const year = Number(yearParam);
+    const adminSession = c.get('adminSession') ?? await getAdminSession(c);
+
+    if (!adminSession.authenticated) return c.json({ error: 'Conference access required.' }, 401);
+    const isOwner = adminSession.role === 'owner';
+
+    if (!isOwner) {
+      const capabilityError = await requireAnnualConferenceCapability(c, year, 'speakers.participation.manage');
+
+      if (capabilityError) return capabilityError;
+    }
     const parsed = websiteLineupUpdateSchema.safeParse(await c.req.json().catch(() => null));
 
     if (!parsed.success) {
@@ -181,14 +191,20 @@ export function registerAnnualConferenceWebsiteSpeakerRoutes(app: Hono<AppBindin
       if (!existing || existing.edition_id !== edition.id || existing.status !== 'confirmed') {
         return c.json({ error: 'Confirmed speaker session not found.' }, 404);
       }
+      if (!isOwner && parsed.data.featured !== undefined && parsed.data.featured !== existing.website_featured) {
+        return c.json({ error: 'Only an Owner can publish or unpublish speakers on the website.' }, 403);
+      }
 
+      const nextFeatured = isOwner && parsed.data.featured !== undefined
+        ? parsed.data.featured
+        : existing.website_featured;
       const nextRole = parsed.data.role === undefined ? existing.website_role : normalizeOptionalLabel(parsed.data.role);
       const nextOrg = parsed.data.organization === undefined
         ? existing.website_organization
         : normalizeOptionalLabel(parsed.data.organization);
       const nextBio = parsed.data.bio === undefined ? existing.bio : normalizeOptionalLabel(parsed.data.bio);
       const updated = await updateAnnualConferenceSessionWebsiteLineup(existing.id, {
-        website_featured: parsed.data.featured,
+        website_featured: nextFeatured,
         website_role: nextRole,
         website_organization: nextOrg,
         ...(parsed.data.bio === undefined ? {} : { bio: nextBio }),

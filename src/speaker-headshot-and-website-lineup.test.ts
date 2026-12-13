@@ -369,16 +369,33 @@ describe('AnnualConferenceSpeakerDrawer website lineup permissions', () => {
     return { root: body, onUpdateWebsiteLineup };
   }
 
-  it('disables the show-on-website toggle for organizers and warns about cloud viewer links', async () => {
+  it('disables the show-on-website toggle for organizers while letting them save lineup details and warning about cloud viewer links', async () => {
     const { root, onUpdateWebsiteLineup } = await mountDrawer(false);
     const toggle = descendants(root).find(el => el.tag === 'button' && el.props.role === 'switch')!;
+    const roleInput = descendants(root).find(el => el.tag === 'input' && el.props.placeholder === 'e.g. Software Architect')!;
+    const orgInput = descendants(root).find(el => el.tag === 'input' && el.props.placeholder === 'e.g. Microsoft')!;
+    const bioTextarea = descendants(root).find(el => el.tag === 'textarea')!;
+    const formEl = descendants(root).find(el => el.tag === 'form')!;
 
     expect(toggle.props.disabled).toBe(true);
+    expect(roleInput.props.disabled).toBe(false);
+    expect(orgInput.props.disabled).toBe(false);
+    expect(bioTextarea.props.disabled).toBe(false);
     expect(textContent(root)).toContain('Only an Owner can publish speakers');
     expect(textContent(root)).toContain('Cloud drive viewer links cannot render on /devcon26');
 
     (toggle.props.onClick as () => void)();
     expect(onUpdateWebsiteLineup).not.toHaveBeenCalled();
+
+    (roleInput.props['onUpdate:modelValue'] as (value: string) => void)('Principal Architect');
+    await nextTick();
+    (formEl.props.onSubmit as (event: { preventDefault: () => void }) => void)({ preventDefault: () => {} });
+    expect(onUpdateWebsiteLineup).toHaveBeenCalledWith(sampleSubmission, {
+      featured: true,
+      role: 'Principal Architect',
+      organization: 'DevCo',
+      bio: 'Bio',
+    });
   });
 
   it('allows an owner to toggle website lineup visibility', async () => {

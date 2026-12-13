@@ -78,6 +78,7 @@ export const directConferenceSpeakerSchema = z.object({
   name: z.string().trim().min(1, 'Enter a name.').max(120, 'Name must be 120 characters or fewer.'),
   category: z.enum(ANNUAL_CONFERENCE_PARTICIPANT_CATEGORIES, { message: 'Choose Speaker, Moderator, or Panelist.' }),
   role: optionalTrimmedText(120, 'Role or title'),
+  organization: optionalTrimmedText(120, 'Organization'),
   bio: optionalTrimmedText(4000, 'Bio'),
   profile_url: z.string().trim().max(2048, 'Profile link is too long.').nullable().optional()
     .refine((value) => !value || !value.trim() || Boolean(safePublicResourceUrl(value)), 'Use a valid public HTTPS profile link.')
