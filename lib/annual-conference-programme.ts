@@ -36,6 +36,23 @@ export const programmeSponsorIdSchema = z.string().trim().regex(WEBSITE_SPONSOR_
 export const programmeSponsorTypes = new Set<ProgrammeRow['type']>(['break', 'sponsor_spotlight', 'product_demo']);
 export const isSponsorProgrammeType = (type: ProgrammeRow['type']) => programmeSponsorTypes.has(type);
 
+export const panelParticipantRoles = ['moderator', 'panelist'] as const;
+export type PanelParticipantRole = (typeof panelParticipantRoles)[number];
+
+export const panelParticipantRoleLabels: Record<PanelParticipantRole, string> = {
+  moderator: 'Moderator',
+  panelist: 'Panelist',
+};
+
+export const isPanelProgrammeType = (type: ProgrammeRow['type']) => type === 'panel';
+
+export function orderPanelParticipants<T extends { role: PanelParticipantRole }>(participants: readonly T[]): T[] {
+  return [
+    ...participants.filter((item) => item.role === 'moderator'),
+    ...participants.filter((item) => item.role === 'panelist'),
+  ];
+}
+
 export const programmeRoomLabels: Record<ProgrammeRoom, string> = {
   main_hall: 'Main Hall',
   room_2: 'Room 2',
@@ -54,6 +71,30 @@ const resourceUrl = z.string().trim().max(2048).refine((value) => {
   }
 }, 'Use a valid HTTP or HTTPS resource URL.');
 
+export const panelParticipantSchema = z.object({
+  id: z.string().uuid(),
+  role: z.enum(panelParticipantRoles),
+  name: z.string().trim().min(1, 'Each panel participant needs a name.').max(120),
+  proposalId: z.string().uuid('Select a confirmed speaker, moderator, or panelist.'),
+}).strict();
+
+const panelParticipantsListSchema = z.array(panelParticipantSchema).max(16).superRefine((items, ctx) => {
+  const seenIds = new Set<string>();
+  const seenProposals = new Set<string>();
+
+  items.forEach((item, index) => {
+    if (seenIds.has(item.id)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: [index, 'id'], message: 'Panel participant IDs must be unique.' });
+    }
+    seenIds.add(item.id);
+
+    if (seenProposals.has(item.proposalId)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: [index, 'proposalId'], message: 'That person is already on this panel.' });
+    }
+    seenProposals.add(item.proposalId);
+  });
+});
+
 export const programmeRowSchema = z.object({
   id: z.string().uuid(),
   slotId: z.string().uuid().optional(),
@@ -65,6 +106,7 @@ export const programmeRowSchema = z.object({
   lead: z.string().trim().max(200),
   speakerProposalIds: z.array(z.string().uuid()).max(20).default([]).transform((ids) => [...new Set(ids)]),
   sponsorIds: z.array(programmeSponsorIdSchema).max(10).transform((ids) => [...new Set(ids)]).optional(),
+  panelParticipants: panelParticipantsListSchema.optional(),
   description: z.string().trim().max(2000),
   resourceTitle: z.string().trim().max(200),
   resourceUrl,
@@ -75,6 +117,7 @@ export const programmeSaveSchema = z.object({
   rows: z.array(programmeRowSchema).max(100),
 }).strict().refine((value) => new Set(value.rows.map((row) => row.id)).size === value.rows.length, 'Row IDs must be unique.');
 
+export type PanelParticipant = z.output<typeof panelParticipantSchema>;
 export type ProgrammeRow = z.output<typeof programmeRowSchema>;
 export type ProgrammeSave = z.output<typeof programmeSaveSchema>;
 export type ProgrammeSnapshot = { rows: ProgrammeRow[]; revision: number; updated_at: string | null; updated_by: string | null };

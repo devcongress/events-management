@@ -5453,7 +5453,7 @@
           "argumentTypes": "uuid",
           "result": "TABLE(speaker_photo_count bigint, speaker_photo_bytes bigint, shared_bucket_bytes bigint)",
           "language": "sql",
-          "bodySha256": "c1806f70223028eda2eeadfcb80e4226b7ae10915a8e8d0a4d2b02e45c484d29",
+          "bodySha256": "6cba1077d1ef05dd05988579372e9b3c491f05de499e69909bafdb780b58562c",
           "securityDefiner": false,
           "searchPath": "\"\"",
           "private": true,
@@ -8459,6 +8459,84 @@
           "contains": [
             "CREATE INDEX annual_conference_website_sponsors_order_idx ON public.annual_conference_website_sponsors USING btree (edition_id, category, sort_order, id)"
           ]
+        }
+      ]
+    },
+    {
+      "file": "20261213130000_direct_conference_speakers.sql",
+      "sha256": "571bed632514463ec030643f4aa1280e4c63156cca7b8b66836198d96d471f6a",
+      "checks": [
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_sessions",
+          "name": "speaker_email",
+          "type": "text",
+          "notNull": false,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_sessions",
+          "name": "participant_category",
+          "type": "text",
+          "notNull": true,
+          "defaultExpression": "'speaker'::text"
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_sessions",
+          "name": "profile_url",
+          "type": "text",
+          "notNull": false,
+          "defaultExpression": null
+        },
+        {
+          "kind": "constraint",
+          "schema": "public",
+          "table": "annual_conference_sessions",
+          "name": "annual_conference_sessions_participant_category_check",
+          "contains": [
+            "participant_category",
+            "speaker",
+            "moderator",
+            "panelist"
+          ]
+        },
+        {
+          "kind": "constraint",
+          "schema": "public",
+          "table": "annual_conference_sessions",
+          "name": "annual_conference_sessions_profile_url_length",
+          "contains": [
+            "profile_url",
+            "2048"
+          ]
+        },
+        {
+          "kind": "constraint",
+          "schema": "public",
+          "table": "annual_conference_sessions",
+          "name": "annual_conference_sessions_submission_requires_email",
+          "contains": [
+            "speaker_submission_id IS NULL",
+            "speaker_email IS NOT NULL"
+          ]
+        },
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "annual_conference_speaker_badge_storage_usage",
+          "argumentTypes": "uuid",
+          "result": "TABLE(speaker_photo_count bigint, speaker_photo_bytes bigint, shared_bucket_bytes bigint)",
+          "language": "sql",
+          "bodySha256": "6cba1077d1ef05dd05988579372e9b3c491f05de499e69909bafdb780b58562c",
+          "securityDefiner": false,
+          "searchPath": "\"\"",
+          "private": true,
+          "serviceExecute": true
         }
       ]
     }

@@ -1,30 +1,38 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Context, Hono } from 'hono';
-import { getAnnualConferenceSession, getAnnualConferenceSpeakerIntakeLink, getAnnualConferenceSpeakerSubmission, updateAnnualConferenceSessionHeadshot, type AnnualConferenceSession } from '@/lib/annual-conference-speakers';
+import {
+  deleteMockSessionHeadshot,
+  getAnnualConferenceSession,
+  getAnnualConferenceSpeakerIntakeLink,
+  getAnnualConferenceSpeakerSubmission,
+  readMockSessionHeadshot,
+  saveMockSessionHeadshot,
+  updateAnnualConferenceSessionHeadshot,
+  type AnnualConferenceSession,
+} from '@/lib/annual-conference-speakers';
 import { DEVCON26_SOCIAL_CARD_BUCKET, validateDevcon26SocialCardImage } from '@/lib/annual-conference-social-cards';
 import { safeHeadshotImageUrl, safePublicResourceUrl } from '@/lib/safe-url';
-import { ensureSpeakerSocialCard, type AnnualConferenceSocialCard } from '@/lib/supabase/annual-conference-social-cards';
-import { getSupabaseAdminClient } from '@/lib/supabase/server';
+import { ensureSpeakerSocialCard, removeSocialCardStorageObject, type AnnualConferenceSocialCard } from '@/lib/supabase/annual-conference-social-cards';
+import * as supabaseServer from '@/lib/supabase/server';
 import { getAnnualConferenceEditionByYear, requireAnnualConferenceCapability } from '@/server/annual-conference-request';
 import { enforcePublicRateLimit, publicClientKey } from '@/server/http/public-intake-protection';
+import { downloadCachedStorageObject, sniffRasterImageType } from '@/server/http/storage-edge-cache';
 import type { AppBindings } from '@/server/http/app-bindings';
 
 const workspace = '/api/conferences/:year/speaker-intake/:token/headshot';
-const organizerPhoto = '/api/annual-conference/:year/speaker-headshots/:sessionId/photo';
+const organizerHeadshot = '/api/annual-conference/:year/speaker-headshots/:sessionId';
+const organizerPhoto = `${organizerHeadshot}/photo`;
+
+function supabaseEnabled(c: Context<AppBindings>): boolean {
+  try {
+    return typeof supabaseServer.isSupabaseRuntimeEnabled === 'function' ? supabaseServer.isSupabaseRuntimeEnabled(c) : true;
+  } catch {
+    return true;
+  }
+}
 
 function version(path: string) {
   return createHash('sha256').update(path).digest('base64url');
-}
-
-function imageType(bytes: Uint8Array): string | null {
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
-  if (bytes.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((byte, i) => bytes[i] === byte)) return 'image/png';
-  const ascii = (start: number, end: number) => String.fromCharCode(...bytes.slice(start, end));
-
-  if (bytes.length >= 12 && ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return 'image/webp';
-  if (bytes.length >= 16 && ascii(4, 8) === 'ftyp' && ['avif', 'avis'].includes(ascii(8, 12))) return 'image/avif';
-
-  return null;
 }
 
 function dto(session: AnnualConferenceSession, card: AnnualConferenceSocialCard | null) {
@@ -36,12 +44,16 @@ function dto(session: AnnualConferenceSession, card: AnnualConferenceSocialCard 
   };
 }
 
-async function resolve(c: Context<AppBindings>, organizer = false) {
+async function resolve(
+  c: Context<AppBindings>,
+  organizer = false,
+  organizerCapability: 'speakers.participation.view' | 'speakers.participation.manage' = 'speakers.participation.view',
+) {
   const year = c.req.param('year') ?? '';
 
   if (!/^\d{4}$/.test(year)) return null;
   if (organizer) {
-    const denied = await requireAnnualConferenceCapability(c, Number(year), 'speakers.participation.view');
+    const denied = await requireAnnualConferenceCapability(c, Number(year), organizerCapability);
 
     if (denied) return denied;
   }
@@ -57,17 +69,22 @@ async function resolve(c: Context<AppBindings>, organizer = false) {
   if (!sessionId) return null;
   const session = await getAnnualConferenceSession(sessionId);
 
-  if (!session || session.edition_id !== edition.id || session.status !== 'confirmed' || !session.speaker_submission_id) return null;
+  if (!session || session.edition_id !== edition.id || session.status !== 'confirmed') return null;
+  if (!session.speaker_submission_id) {
+    if (!organizer) return null;
+
+    return { session, edition, submission: null, speakerName: session.speaker_name };
+  }
   const submission = await getAnnualConferenceSpeakerSubmission(session.speaker_submission_id);
 
   if (!submission || submission.edition_id !== edition.id || submission.status !== 'selected' || submission.selected_session_id !== session.id) return null;
   if (!organizer && (!link || link.speaker_submission_id !== submission.id || submission.selected_intake_link_id !== link.id)) return null;
 
-  return { session, edition, submission };
+  return { session, edition, submission, speakerName: submission.speaker_name };
 }
 
 async function cardFor(c: Context<AppBindings>, resolved: NonNullable<Exclude<Awaited<ReturnType<typeof resolve>>, Response>>) {
-  return ensureSpeakerSocialCard({ editionId: resolved.edition.id, sessionId: resolved.session.id, name: resolved.submission.speaker_name }, c);
+  return ensureSpeakerSocialCard({ editionId: resolved.edition.id, sessionId: resolved.session.id, name: resolved.speakerName }, c);
 }
 
 function revision(c: Context<AppBindings>): number | null {
@@ -87,24 +104,119 @@ export function registerAnnualConferenceSpeakerHeadshotRoutes(app: Hono<AppBindi
 
       if (resolved instanceof Response) return resolved;
       if (!resolved?.session.headshot_photo_path) return c.json({ error: 'Headshot not found.' }, 404);
-      const result = await getSupabaseAdminClient(c).storage.from(DEVCON26_SOCIAL_CARD_BUCKET).download(resolved.session.headshot_photo_path);
+      const cached = supabaseEnabled(c)
+        ? await downloadCachedStorageObject(c, DEVCON26_SOCIAL_CARD_BUCKET, resolved.session.headshot_photo_path, {
+            maxBytes: 5 * 1024 * 1024,
+            requireRasterImage: true,
+          })
+        : await readMockSessionHeadshot(resolved.session.id, resolved.session.headshot_photo_path);
 
-      if (result.error || !result.data) return c.json({ error: 'Headshot not found.' }, 404);
-      const bytes = new Uint8Array(await result.data.arrayBuffer());
-      const type = imageType(bytes);
+      if (!cached) return c.json({ error: 'Headshot not found.' }, 404);
+      const type = cached.contentType;
 
-      if (!type || bytes.length > 5 * 1024 * 1024) return c.json({ error: 'Headshot unavailable.' }, 503);
       c.header('Content-Type', type);
       c.header('X-Content-Type-Options', 'nosniff');
-      if (organizer) {
+      if (organizer && c.req.query('inline') !== '1') {
         const extension = type === 'image/jpeg' ? 'jpg' : type.slice('image/'.length);
 
         c.header('Content-Disposition', `attachment; filename="speaker-headshot.${extension}"`);
       }
 
-      return c.body(bytes);
+      return c.body(cached.bytes);
     });
   }
+
+  app.get(organizerHeadshot, async (c) => {
+    c.header('Cache-Control', 'private, no-store');
+    const resolved = await resolve(c, true, 'speakers.participation.view');
+
+    if (resolved instanceof Response) return resolved;
+    if (!resolved) return c.json({ error: 'Speaker session not found.' }, 404);
+
+    return c.json(dto(resolved.session, null));
+  });
+
+  app.post(organizerPhoto, async (c) => {
+    c.header('Cache-Control', 'private, no-store');
+    const resolved = await resolve(c, true, 'speakers.participation.manage');
+
+    if (resolved instanceof Response) return resolved;
+    if (!resolved) return c.json({ error: 'Speaker session not found.' }, 404);
+    const expected = revision(c) ?? (resolved.session.headshot_revision ?? 0);
+
+    if (expected !== (resolved.session.headshot_revision ?? 0)) {
+      return c.json({ error: 'The headshot changed. Refresh and try again.' }, 409);
+    }
+    try {
+      const file = (await c.req.parseBody()).file;
+
+      if (!(file instanceof File) || validateDevcon26SocialCardImage(file)) {
+        return c.json({ error: 'Choose an AVIF, JPEG, PNG, or WebP image up to 5MB.' }, 400);
+      }
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const type = sniffRasterImageType(bytes);
+
+      if (!type || type !== file.type) return c.json({ error: 'Image content does not match its type.' }, 400);
+      const destination = `headshots/${resolved.session.id}/${randomUUID()}`;
+
+      if (supabaseEnabled(c)) {
+        const storage = supabaseServer.getSupabaseAdminClient(c).storage.from(DEVCON26_SOCIAL_CARD_BUCKET);
+        const uploaded = await storage.upload(destination, bytes, { contentType: type, upsert: false });
+
+        if (uploaded.error) throw new Error('Upload failed.');
+      } else {
+        await saveMockSessionHeadshot(resolved.session.id, destination, bytes, type);
+      }
+      const previousHeadshotPath = resolved.session.headshot_photo_path;
+      const updated = await updateAnnualConferenceSessionHeadshot(resolved.session.id, expected, {
+        headshot_url: null,
+        headshot_photo_path: destination,
+      });
+
+      if (!updated) {
+        if (supabaseEnabled(c)) await removeSocialCardStorageObject(destination, c);
+
+        return c.json({ error: 'The headshot changed. Refresh and try again.' }, 409);
+      }
+      if (supabaseEnabled(c) && previousHeadshotPath && previousHeadshotPath !== destination) {
+        await removeSocialCardStorageObject(previousHeadshotPath, c);
+      }
+
+      return c.json(dto(updated, null));
+    } catch {
+      return c.json({ error: 'Unable to save the headshot. Please try again.' }, 503);
+    }
+  });
+
+  app.delete(organizerHeadshot, async (c) => {
+    c.header('Cache-Control', 'private, no-store');
+    const resolved = await resolve(c, true, 'speakers.participation.manage');
+
+    if (resolved instanceof Response) return resolved;
+    if (!resolved) return c.json({ error: 'Speaker session not found.' }, 404);
+    const expected = revision(c) ?? (resolved.session.headshot_revision ?? 0);
+
+    if (expected !== (resolved.session.headshot_revision ?? 0)) {
+      return c.json({ error: 'The headshot changed. Refresh and try again.' }, 409);
+    }
+    try {
+      const previousHeadshotPath = resolved.session.headshot_photo_path;
+      const updated = await updateAnnualConferenceSessionHeadshot(resolved.session.id, expected, {
+        headshot_url: null,
+        headshot_photo_path: null,
+      });
+
+      if (!updated) return c.json({ error: 'The headshot changed. Refresh and try again.' }, 409);
+      if (previousHeadshotPath) {
+        if (supabaseEnabled(c)) await removeSocialCardStorageObject(previousHeadshotPath, c);
+        else await deleteMockSessionHeadshot(resolved.session.id);
+      }
+
+      return c.json(dto(updated, null));
+    } catch {
+      return c.json({ error: 'Unable to remove the headshot. Please try again.' }, 503);
+    }
+  });
   app.get(workspace, async (c) => {
     c.header('Cache-Control', 'private, no-store');
     const resolved = await resolve(c);
@@ -133,7 +245,7 @@ export function registerAnnualConferenceSpeakerHeadshotRoutes(app: Hono<AppBindi
       if (expected !== (resolved.session.headshot_revision ?? 0)) return c.json({ error: 'The headshot changed. Refresh and try again.' }, 409);
       let card = await cardFor(c, resolved);
       let selection: { headshot_url: string | null; headshot_photo_path: string | null } = { headshot_url: null, headshot_photo_path: null };
-      const storage = getSupabaseAdminClient(c).storage.from(DEVCON26_SOCIAL_CARD_BUCKET);
+      const storage = supabaseServer.getSupabaseAdminClient(c).storage.from(DEVCON26_SOCIAL_CARD_BUCKET);
 
       try {
         if (method === 'post') {
@@ -141,7 +253,7 @@ export function registerAnnualConferenceSpeakerHeadshotRoutes(app: Hono<AppBindi
 
           if (!(file instanceof File) || validateDevcon26SocialCardImage(file)) return c.json({ error: 'Choose an AVIF, JPEG, PNG, or WebP image up to 5MB.' }, 400);
           const bytes = new Uint8Array(await file.arrayBuffer());
-          const type = imageType(bytes);
+          const type = sniffRasterImageType(bytes);
 
           if (!type || type !== file.type) return c.json({ error: 'Image content does not match its type.' }, 400);
           const destination = `headshots/${resolved.session.id}/${randomUUID()}`;
@@ -166,12 +278,12 @@ export function registerAnnualConferenceSpeakerHeadshotRoutes(app: Hono<AppBindi
             const badgePath = card && !card.revoked_at ? card.photo_path : null;
 
             if (!badgePath || body.badge_version !== version(badgePath)) return c.json({ error: 'The badge photo changed. Refresh and try again.' }, 409);
-            const downloaded = await storage.download(badgePath);
+            const cachedBadge = await downloadCachedStorageObject(c, DEVCON26_SOCIAL_CARD_BUCKET, badgePath, {
+              maxBytes: 5 * 1024 * 1024,
+              requireRasterImage: true,
+            });
 
-            if (downloaded.error || !downloaded.data) return c.json({ error: 'The badge photo changed. Refresh and try again.' }, 409);
-            const bytes = new Uint8Array(await downloaded.data.arrayBuffer());
-
-            if (bytes.length > 5 * 1024 * 1024 || !imageType(bytes)) return c.json({ error: 'Badge image is invalid.' }, 400);
+            if (!cachedBadge) return c.json({ error: 'The badge photo changed. Refresh and try again.' }, 409);
             const destination = `headshots/${resolved.session.id}/${randomUUID()}`;
             const copied = await storage.copy(badgePath, destination);
 
@@ -183,12 +295,22 @@ export function registerAnnualConferenceSpeakerHeadshotRoutes(app: Hono<AppBindi
         }
         const current = await resolve(c);
 
-        if (!current || current instanceof Response || current.session.id !== resolved.session.id || current.submission.id !== resolved.submission.id) {
+        if (!current || current instanceof Response || current.session.id !== resolved.session.id || current.submission?.id !== resolved.submission?.id) {
           return c.json({ error: 'This speaker workspace is unavailable.' }, 404);
         }
+        const previousHeadshotPath = resolved.session.headshot_photo_path;
         const updated = await updateAnnualConferenceSessionHeadshot(resolved.session.id, expected, selection);
 
-        if (!updated) return c.json({ error: 'The headshot changed. Refresh and try again.' }, 409);
+        if (!updated) {
+          if (selection.headshot_photo_path) {
+            await removeSocialCardStorageObject(selection.headshot_photo_path, c);
+          }
+
+          return c.json({ error: 'The headshot changed. Refresh and try again.' }, 409);
+        }
+        if (previousHeadshotPath && previousHeadshotPath !== selection.headshot_photo_path) {
+          await removeSocialCardStorageObject(previousHeadshotPath, c);
+        }
 
         return c.json(dto(updated, card));
       } catch {

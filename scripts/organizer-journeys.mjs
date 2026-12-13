@@ -1593,7 +1593,7 @@ try {
       await row.getByRole('button', { name: 'Description and resource' }).click();
       const drawer = page.locator('#programme-details-drawer');
 
-      await drawer.getByRole('button', { name: /Accepted speaker proposals/ }).click();
+      await drawer.getByRole('button', { name: /Confirmed speakers/ }).click();
       await page.getByRole('option', { name: /Ada Example/ }).click();
       await page.getByRole('option', { name: /Sam Example/ }).click();
       await page.getByRole('button', { name: 'Done', exact: true }).click();
@@ -1664,8 +1664,8 @@ try {
     await page.locator('.programme-mobile-toggle').first().click();
     await page.getByRole('button', { name: 'Description and resource' }).click();
     await page.getByText(/linked proposal is no longer available/).waitFor();
-    await page.getByRole('button', { name: /Accepted speaker proposals/ }).click();
-    await page.getByRole('option', { name: /Unavailable proposal/ }).click();
+    await page.getByRole('button', { name: /Confirmed speakers/ }).click();
+    await page.getByRole('option', { name: /Unavailable speaker/ }).click();
     await page.getByRole('button', { name: 'Done', exact: true }).click();
     await page.locator('#programme-details-drawer').getByRole('button', { name: 'Hide details' }).click();
     await page.getByRole('button', { name: 'Save outline' }).click();

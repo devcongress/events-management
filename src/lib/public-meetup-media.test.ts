@@ -30,6 +30,10 @@ describe('public meetup cover versioning', () => {
       'https://project.supabase.co/storage/v1/object/public/meetup-media/events/test/cover.webp',
       '2026-08-01T02:30:00.000Z',
     )).toContain('v=2026-08-01T02%3A30%3A00.000Z');
+    expect(versionPublicMeetupMediaUrl(
+      '/api/public/media/meetup-media/events/test/cover.webp',
+      '2026-12-12T10:20:30.123456+00:00',
+    )).toBe('/api/public/media/meetup-media/events/test/cover.webp?v=2026-12-12T10%3A20%3A30.123456%2B00%3A00');
   });
 
   it('does not rewrite externally hosted covers', () => {

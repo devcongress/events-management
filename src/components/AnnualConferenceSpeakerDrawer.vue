@@ -5,6 +5,15 @@ import type { AnnualConferenceSpeakerSubmission } from '@/lib/annual-conference-
 import { isHeadshotSharePageUrl, safePublicResourceUrl } from '@/lib/safe-url';
 import SpeakerMaterialsOrganizer from '@/src/components/SpeakerMaterialsOrganizer.vue';
 import SpeakerBadgePreview from '@/src/components/SpeakerBadgePreview.vue';
+import {
+  compressMeetupImageForUpload,
+  HEADSHOT_DIRECT_UPLOAD_MAX_BYTES,
+  HEADSHOT_MAX_EDGE,
+  HEADSHOT_TARGET_MAX_BYTES,
+  SOURCE_IMAGE_MAX_BYTES,
+  validateMeetupImageFile,
+} from '../lib/meetup-media-client';
+import { uploadMultipart } from '../lib/upload-multipart';
 
 type AnnualConferenceSpeakerSubmissionWithLogistics = AnnualConferenceSpeakerSubmission & {
   workspace_access?: 'active' | 'revoked' | 'unavailable';
@@ -23,6 +32,7 @@ type AnnualConferenceSpeakerSubmissionWithLogistics = AnnualConferenceSpeakerSub
     accessibility_requirements: string | null;
     headshot_url: string | null;
     headshot_photo_available: boolean;
+    headshot_revision?: number;
     social_handle: string | null;
     workshop_prerequisites: string | null;
     required_software_equipment: string | null;
@@ -66,6 +76,7 @@ const emit = defineEmits<{
   replaceWorkspaceEmail: [submission: AnnualConferenceSpeakerSubmissionWithLogistics];
   correctDecisionEmail: [submission: AnnualConferenceSpeakerSubmissionWithLogistics, email: string];
   updateWebsiteLineup: [submission: AnnualConferenceSpeakerSubmissionWithLogistics, payload: { featured: boolean; role: string | null; organization: string | null; bio: string | null }];
+  headshotChanged: [];
 }>();
 
 const panelRef = ref<HTMLElement | null>(null);
@@ -143,6 +154,86 @@ function saveWebsiteLineup() {
 
 const headshotError = ref('');
 const downloadingHeadshot = ref(false);
+const updatingHeadshot = ref(false);
+
+async function uploadOrganizerHeadshot(event: Event) {
+  const target = event.target as HTMLInputElement;
+  const selectedFile = target.files?.[0];
+  const sessionId = annualSubmission.value?.selected_session_id;
+
+  if (!selectedFile || !props.year || !sessionId || !props.canManage || updatingHeadshot.value) return;
+  const validationError = selectedFile.size === 0
+    ? 'Choose a JPEG, PNG, WebP, or AVIF photo.'
+    : validateMeetupImageFile(selectedFile);
+
+  if (validationError) {
+    headshotError.value = selectedFile.size > SOURCE_IMAGE_MAX_BYTES
+      ? 'Choose a JPEG, PNG, WebP, or AVIF photo up to 15 MB.'
+      : validationError;
+    target.value = '';
+
+    return;
+  }
+  updatingHeadshot.value = true;
+  headshotError.value = '';
+  try {
+    let uploadFile = selectedFile;
+
+    if (selectedFile.size > HEADSHOT_DIRECT_UPLOAD_MAX_BYTES) {
+      const compressed = await compressMeetupImageForUpload(selectedFile, {
+        maxEdge: HEADSHOT_MAX_EDGE,
+        targetMaxBytes: HEADSHOT_TARGET_MAX_BYTES,
+      });
+
+      if (compressed.size < selectedFile.size || selectedFile.size > 5 * 1024 * 1024) {
+        uploadFile = compressed;
+      }
+    }
+    const body = new FormData();
+
+    body.set('file', uploadFile);
+    const revision = annualSubmission.value?.logistics?.headshot_revision;
+
+    await uploadMultipart(
+      `/api/annual-conference/${encodeURIComponent(String(props.year))}/speaker-headshots/${encodeURIComponent(sessionId)}/photo`,
+      body,
+      revision === undefined ? undefined : { headers: { 'X-Headshot-Revision': String(revision) } },
+    );
+    emit('headshotChanged');
+  } catch (reason) {
+    headshotError.value = reason instanceof Error ? reason.message : 'Unable to upload the headshot.';
+  } finally {
+    updatingHeadshot.value = false;
+    target.value = '';
+  }
+}
+
+async function removeOrganizerHeadshot() {
+  const sessionId = annualSubmission.value?.selected_session_id;
+
+  if (!props.year || !sessionId || !props.canManage || updatingHeadshot.value) return;
+  updatingHeadshot.value = true;
+  headshotError.value = '';
+  try {
+    const revision = annualSubmission.value?.logistics?.headshot_revision;
+    const response = await fetch(
+      `/api/annual-conference/${encodeURIComponent(String(props.year))}/speaker-headshots/${encodeURIComponent(sessionId)}`,
+      {
+        method: 'DELETE',
+        credentials: 'include',
+        ...(revision === undefined ? {} : { headers: { 'X-Headshot-Revision': String(revision) } }),
+      },
+    );
+    const body = await response.json().catch(() => ({})) as { error?: string };
+
+    if (!response.ok) throw new Error(body.error || 'Unable to remove the headshot.');
+    emit('headshotChanged');
+  } catch (reason) {
+    headshotError.value = reason instanceof Error ? reason.message : 'Unable to remove the headshot.';
+  } finally {
+    updatingHeadshot.value = false;
+  }
+}
 
 async function downloadHeadshot() {
   const sessionId = annualSubmission.value?.selected_session_id;
@@ -484,11 +575,33 @@ onUnmounted(() => {
                   <dl class="text-sm">
                     <dt class="text-dc-gray">Headshot</dt>
                     <dd class="font-semibold">{{ annualSubmission?.logistics?.headshot_photo_available ? 'Photo uploaded' : annualSubmission?.logistics?.headshot_url?.trim() ? 'Link provided' : 'Missing' }}</dd>
-                    <dd v-if="annualSubmission?.logistics?.headshot_photo_available && annualSubmission.selected_session_id && year"><button type="button" :disabled="downloadingHeadshot" class="text-action font-semibold text-dc-pink underline" @click="downloadHeadshot">{{ downloadingHeadshot ? 'Downloading…' : 'Download original photo' }}</button><p v-if="headshotError" role="alert" class="text-red-700">{{ headshotError }}</p></dd>
+                    <dd v-if="canManage && annualSubmission.selected_session_id && year" class="mt-2 flex flex-wrap items-center gap-3">
+                      <label class="motion-press inline-flex min-h-9 cursor-pointer items-center rounded-md border border-dc-ink bg-dc-paper px-3 text-xs font-semibold text-dc-ink hover:bg-dc-paper-warm">
+                        {{ updatingHeadshot ? 'Uploading…' : annualSubmission?.logistics?.headshot_photo_available ? 'Replace photo' : 'Upload photo' }}
+                        <input
+                          type="file"
+                          accept="image/avif,image/jpeg,image/png,image/webp"
+                          :disabled="updatingHeadshot || downloadingHeadshot"
+                          class="sr-only"
+                          @change="uploadOrganizerHeadshot"
+                        >
+                      </label>
+                      <button
+                        v-if="annualSubmission?.logistics?.headshot_photo_available || annualSubmission?.logistics?.headshot_url?.trim()"
+                        type="button"
+                        :disabled="updatingHeadshot || downloadingHeadshot"
+                        class="text-action text-xs font-semibold text-red-700 underline"
+                        @click="removeOrganizerHeadshot"
+                      >
+                        Remove photo
+                      </button>
+                    </dd>
+                    <dd v-if="annualSubmission?.logistics?.headshot_photo_available && annualSubmission.selected_session_id && year" class="mt-1"><button type="button" :disabled="downloadingHeadshot || updatingHeadshot" class="text-action font-semibold text-dc-pink underline" @click="downloadHeadshot">{{ downloadingHeadshot ? 'Downloading…' : 'Download original photo' }}</button></dd>
+                    <dd v-if="headshotError"><p role="alert" class="mt-1 text-red-700">{{ headshotError }}</p></dd>
                     <dd v-if="annualSubmission?.logistics?.headshot_url?.trim()">
                       <a :href="annualSubmission.logistics.headshot_url" target="_blank" rel="noopener noreferrer nofollow" class="font-semibold text-dc-pink underline">Open submitted link ↗</a>
                       <p v-if="!annualSubmission.logistics.headshot_photo_available && isHeadshotSharePageUrl(annualSubmission.logistics.headshot_url)" class="mt-1 text-xs text-red-700">
-                        Cloud drive viewer links cannot render on /devcon26. Open the speaker workspace to upload a photo file.
+                        Cloud drive viewer links cannot render on /devcon26. Upload a photo file above or open the speaker workspace.
                       </p>
                     </dd>
                   </dl>

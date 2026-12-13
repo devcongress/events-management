@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { useRoute, useRouter } from 'vue-router';
 import AnnualConferenceNav from '@/src/components/AnnualConferenceNav.vue';
 import AnnualConferenceSpeakerDrawer from '@/src/components/AnnualConferenceSpeakerDrawer.vue';
+import DirectConferenceSpeakerDrawer from '@/src/components/DirectConferenceSpeakerDrawer.vue';
 import SpeakerOutcomePanel from '@/src/components/SpeakerOutcomePanel.vue';
 import SpeakerUpdatesPanel from '@/src/components/SpeakerUpdatesPanel.vue';
 import WorkspaceSectionNav from '@/src/components/WorkspaceSectionNav.vue';
@@ -19,9 +20,16 @@ import { copyTextToClipboard } from '@/src/lib/clipboard';
 import { notify } from '@/src/lib/notify';
 import { downloadSpeakerBadgeZip } from '@/src/lib/speaker-badge';
 import type { SpeakerSubmissionStatus } from '@/types';
+import {
+  annualConferenceParticipantCategoryLabels,
+  type AnnualConferenceParticipantCategory,
+} from '@/lib/annual-conference-participant-categories';
 import type { AnnualConferenceSpeakerSubmission } from '@/lib/annual-conference-speakers';
 
 type ConferenceSubmission = AnnualConferenceSpeakerSubmission & {
+  source?: 'cfp' | 'direct';
+  participant_category?: AnnualConferenceParticipantCategory;
+  profile_url?: string | null;
   workspace_access?: 'active' | 'revoked' | 'unavailable';
   decision_email_status?: 'pending' | 'accepted' | 'delivered' | 'delayed' | 'failed' | 'bounced' | 'suppressed' | 'complained' | null;
   decision_email_recipient?: string | null;
@@ -38,6 +46,7 @@ type ConferenceSubmission = AnnualConferenceSpeakerSubmission & {
     accessibility_requirements: string | null;
     headshot_url: string | null;
     headshot_photo_available: boolean;
+    headshot_revision?: number;
     social_handle: string | null;
     workshop_prerequisites: string | null;
     required_software_equipment: string | null;
@@ -80,6 +89,8 @@ const callControlsOpen = ref(true);
 const deadlineInput = ref('');
 const emailRecoveryClock = ref(Date.now());
 const selectedSubmissionId = ref<string | null>(null);
+const directSpeakerDrawerOpen = ref(false);
+const editingDirectSpeakerId = ref<string | null>(null);
 const replacementSubmissionId = ref<string | null>(null);
 const revokeWorkspaceSubmissionId = ref<string | null>(null);
 const statusFilter = ref<'all' | 'submitted' | 'selected' | 'not_selected'>('submitted');
@@ -177,6 +188,8 @@ const sectionLinks = computed(() => [
 
 watch(activeSection, () => {
   selectedSubmissionId.value = null;
+  directSpeakerDrawerOpen.value = false;
+  editingDirectSpeakerId.value = null;
   replacementSubmissionId.value = null;
   revokeWorkspaceSubmissionId.value = null;
   closeCallConfirmationOpen.value = false;
@@ -190,7 +203,37 @@ const approvalBlockedReason = computed(() => {
 
   return null;
 });
-const selectedSubmission = computed(() => submissions.value.find((submission) => submission.id === selectedSubmissionId.value) ?? null);
+const selectedSubmission = computed(() => {
+  const match = submissions.value.find((submission) => submission.id === selectedSubmissionId.value) ?? null;
+
+  return match?.source === 'direct' ? null : match;
+});
+const editingDirectSpeaker = computed(() =>
+  editingDirectSpeakerId.value
+    ? submissions.value.find((submission) => submission.id === editingDirectSpeakerId.value && submission.source === 'direct') ?? null
+    : null,
+);
+
+function participationBadgeLabel(submission: ConferenceSubmission): string | null {
+  const category = submission.participant_category ?? 'speaker';
+
+  if (category !== 'speaker') return annualConferenceParticipantCategoryLabels[category];
+
+  return submission.source === 'direct' ? 'Invited' : null;
+}
+
+function openAddDirectSpeaker() {
+  selectedSubmissionId.value = null;
+  editingDirectSpeakerId.value = null;
+  directSpeakerDrawerOpen.value = true;
+}
+
+async function refreshParticipationRoster() {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['annual-conference-speakers', year.value] }),
+    queryClient.invalidateQueries({ queryKey: ['annual-conference-speaker-badge-storage', year.value] }),
+  ]);
+}
 const canRecoverSelectedWorkspaceEmail = computed(() => {
   const submission = selectedSubmission.value;
 
@@ -419,6 +462,17 @@ function toggleStatusFilter(status: Exclude<typeof statusFilter.value, 'all'>) {
 }
 
 function openProposal(submissionId: string) {
+  const target = submissions.value.find((submission) => submission.id === submissionId);
+
+  if (target?.source === 'direct') {
+    selectedSubmissionId.value = null;
+    editingDirectSpeakerId.value = submissionId;
+    directSpeakerDrawerOpen.value = true;
+
+    return;
+  }
+  directSpeakerDrawerOpen.value = false;
+  editingDirectSpeakerId.value = null;
   selectedSubmissionId.value = submissionId;
 }
 
@@ -582,8 +636,19 @@ function toLocalDateTimeInput(value: string): string {
 
         <section v-if="activeSection === 'participation'" class="speaker-list-panel mt-2 overflow-hidden">
           <div class="flex flex-wrap items-center justify-between gap-3 border-b border-dc-border p-5">
-            <div><h2 class="text-lg font-bold">Accepted speakers</h2><p class="text-sm text-dc-gray">Availability and resources supplied in the speaker workspace.</p></div>
-            <button v-if="year === '2026' && acceptedSubmissions.some((item) => item.selected_session_id)" type="button" class="editorial-action" :disabled="downloadingBadges" @click="downloadBadges">{{ downloadingBadges ? 'Preparing badges…' : 'Download speaker badges ZIP' }}</button>
+            <div><h2 class="text-lg font-bold">Accepted speakers</h2><p class="text-sm text-dc-gray">Confirmed CFP speakers, moderators, and panelists for this edition.</p></div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                v-if="canManage"
+                type="button"
+                data-add-direct-speaker
+                class="motion-press min-h-11 rounded-md border-2 border-dc-ink bg-dc-yellow px-4 py-2 font-mono text-[11px] font-semibold uppercase tracking-[0.1em] text-dc-ink shadow-[2px_2px_0_#111111]"
+                @click="openAddDirectSpeaker"
+              >
+                Add speaker
+              </button>
+              <button v-if="year === '2026' && acceptedSubmissions.some((item) => item.selected_session_id)" type="button" class="editorial-action" :disabled="downloadingBadges" @click="downloadBadges">{{ downloadingBadges ? 'Preparing badges…' : 'Download speaker badges ZIP' }}</button>
+            </div>
           </div>
           <div v-if="year === '2026'" class="badge-storage border-b border-dc-border px-5 py-3 text-sm text-dc-gray" aria-live="polite">
             <div v-if="badgeStorageQuery.data.value" class="badge-storage__readout">
@@ -605,11 +670,12 @@ function toLocalDateTimeInput(value: string): string {
               <button type="button" aria-haspopup="dialog" class="speaker-summary-row participation-grid min-h-11 w-full px-4 py-2 text-left focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-dc-pink" @click="openProposal(submission.id)">
                 <strong class="participation-name min-w-0 break-words text-sm font-semibold">
                   {{ submission.speaker_name }}
+                  <span v-if="participationBadgeLabel(submission)" class="ml-1.5 inline-block rounded border border-dc-border bg-dc-paper-warm px-1.5 py-0.5 align-middle text-[11px] font-semibold text-dc-gray">{{ participationBadgeLabel(submission) }}</span>
                   <span v-if="submission.website_lineup?.featured" class="ml-1.5 inline-block rounded bg-dc-yellow px-1.5 py-0.5 align-middle text-[11px] font-semibold text-dc-ink">On website</span>
                 </strong>
-                <span class="participation-status"><span class="participation-mobile-label">Participation: </span>{{ submission.logistics?.availability_confirmed === true ? 'Confirmed' : submission.logistics?.availability_confirmed === false ? 'Not yet confirmed' : 'Awaiting response' }}</span>
+                <span class="participation-status"><span class="participation-mobile-label">Participation: </span>{{ submission.source === 'direct' ? 'Confirmed (invited)' : submission.logistics?.availability_confirmed === true ? 'Confirmed' : submission.logistics?.availability_confirmed === false ? 'Not yet confirmed' : 'Awaiting response' }}</span>
                 <span class="participation-status"><span class="participation-mobile-label">Headshot: </span>{{ submission.logistics?.headshot_photo_available ? 'Photo uploaded' : submission.logistics?.headshot_url?.trim() ? 'Link provided' : 'Missing' }}</span>
-                <span class="participation-status"><span class="participation-mobile-label">Socials: </span>{{ submission.logistics?.social_handle?.trim() ? 'Provided' : 'Missing' }}</span>
+                <span class="participation-status"><span class="participation-mobile-label">Socials: </span>{{ (submission.logistics?.social_handle?.trim() || submission.profile_url?.trim()) ? 'Provided' : 'Missing' }}</span>
                 <span aria-hidden="true" class="speaker-summary-chevron text-lg leading-none text-dc-gray">›</span>
               </button>
             </li>
@@ -787,6 +853,18 @@ function toLocalDateTimeInput(value: string): string {
           @correct-decision-email="(submission, email) => correctDecisionEmailMutation.mutate({ submissionId: submission.id, email })"
           @replace-workspace-email="replacementSubmissionId = $event.id"
           @update-website-lineup="(submission, payload) => submission.selected_session_id && websiteLineupMutation.mutate({ sessionId: submission.selected_session_id, ...payload })"
+          @headshot-changed="refreshParticipationRoster"
+        />
+
+        <DirectConferenceSpeakerDrawer
+          :open="directSpeakerDrawerOpen"
+          :year="year"
+          :speaker="editingDirectSpeaker"
+          :can-manage="canManage"
+          :can-manage-website-lineup="canManageWebsiteLineup"
+          @close="directSpeakerDrawerOpen = false; editingDirectSpeakerId = null"
+          @saved="refreshParticipationRoster"
+          @deleted="editingDirectSpeakerId = null; refreshParticipationRoster()"
         />
 
         <ConfirmDialog

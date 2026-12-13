@@ -3,7 +3,15 @@ import type { Event as CommunityEvent } from '@/types';
 export const SOURCE_IMAGE_MAX_BYTES = 15 * 1024 * 1024;
 export const TARGET_IMAGE_MAX_BYTES = 2 * 1024 * 1024;
 export const OUTPUT_IMAGE_MAX_EDGE = 1600;
+export const HEADSHOT_MAX_EDGE = 960;
+export const HEADSHOT_TARGET_MAX_BYTES = 180 * 1024;
+export const HEADSHOT_DIRECT_UPLOAD_MAX_BYTES = 150 * 1024;
 export const IMAGE_UPLOAD_ACCEPT = 'image/avif,image/jpeg,image/png,image/webp';
+
+export type ImageCompressionOptions = {
+  maxEdge?: number;
+  targetMaxBytes?: number;
+};
 const IMAGE_UPLOAD_TYPES = new Set(['image/avif', 'image/jpeg', 'image/png', 'image/webp']);
 
 export function validateMeetupImageFile(file: File): string | null {
@@ -79,11 +87,16 @@ async function browserSupportsWebpEncoding(): Promise<boolean> {
   return supportsWebpEncodingPromise;
 }
 
-export async function compressMeetupImageForUpload(file: File): Promise<File> {
+export async function compressMeetupImageForUpload(
+  file: File,
+  options: ImageCompressionOptions = {},
+): Promise<File> {
+  const maxEdge = options.maxEdge ?? OUTPUT_IMAGE_MAX_EDGE;
+  const targetMaxBytes = options.targetMaxBytes ?? TARGET_IMAGE_MAX_BYTES;
   const image = await loadImageSource(file);
   const sourceWidth = 'naturalWidth' in image ? image.naturalWidth : image.width;
   const sourceHeight = 'naturalHeight' in image ? image.naturalHeight : image.height;
-  const scale = Math.min(1, OUTPUT_IMAGE_MAX_EDGE / Math.max(sourceWidth, sourceHeight));
+  const scale = Math.min(1, maxEdge / Math.max(sourceWidth, sourceHeight));
   const width = Math.max(1, Math.round(sourceWidth * scale));
   const height = Math.max(1, Math.round(sourceHeight * scale));
   const canvas = document.createElement('canvas');
@@ -91,16 +104,22 @@ export async function compressMeetupImageForUpload(file: File): Promise<File> {
   canvas.width = width;
   canvas.height = height;
 
-  const context = canvas.getContext('2d', { alpha: false });
+  const mimeType = await browserSupportsWebpEncoding() ? 'image/webp' : 'image/jpeg';
+  const context = canvas.getContext('2d');
 
   if (!context) {
+    if ('close' in image) image.close();
+
     throw new Error('Could not prepare image compression');
   }
 
+  if (mimeType === 'image/jpeg') {
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, width, height);
+  }
   context.drawImage(image, 0, 0, width, height);
   if ('close' in image) image.close();
 
-  const mimeType = await browserSupportsWebpEncoding() ? 'image/webp' : 'image/jpeg';
   const qualities = [0.82, 0.74, 0.66, 0.58];
   let bestBlob: Blob | null = null;
 
@@ -108,7 +127,7 @@ export async function compressMeetupImageForUpload(file: File): Promise<File> {
     const blob = await canvasToBlob(canvas, mimeType, quality);
 
     bestBlob = blob;
-    if (blob.size <= TARGET_IMAGE_MAX_BYTES) {
+    if (blob.size <= targetMaxBytes) {
       break;
     }
   }

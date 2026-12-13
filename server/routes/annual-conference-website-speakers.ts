@@ -4,18 +4,20 @@ import { z } from 'zod';
 import {
   getAnnualConferenceSession,
   listFeaturedWebsiteConferenceSessions,
+  readMockSessionHeadshot,
   updateAnnualConferenceSessionWebsiteLineup,
   type AnnualConferenceSession,
 } from '@/lib/annual-conference-speakers';
 import { DEVCON26_SOCIAL_CARD_BUCKET } from '@/lib/annual-conference-social-cards';
-import { safeHeadshotImageUrl } from '@/lib/safe-url';
+import { safeHeadshotImageUrl, safeHttpUrl } from '@/lib/safe-url';
 import { requireAdmin } from '@/lib/supabase/admin-auth';
-import { getSupabaseAdminClient, isSupabaseRuntimeEnabled } from '@/lib/supabase/server';
+import { isSupabaseRuntimeEnabled } from '@/lib/supabase/server';
 import { getAnnualConferenceEditionByYear } from '@/server/annual-conference-request';
 import { envValue } from '@/server/env';
 import type { AppBindings } from '@/server/http/app-bindings';
 import { internalErrorResponse } from '@/server/http/internal-error-response';
 import { publicAppOrigin } from '@/server/http/public-app-origin';
+import { downloadCachedStorageObject } from '@/server/http/storage-edge-cache';
 import { recordProtectedMutationAudit } from '@/server/protected-mutation';
 
 const PUBLIC_SPEAKERS_PATH = '/api/public/annual-conference/2026/speakers';
@@ -45,17 +47,6 @@ function publicOrigin(c: Context<AppBindings>): string {
   return url.origin;
 }
 
-function sniffImageType(bytes: Uint8Array): string | null {
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
-  if (bytes.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((byte, i) => bytes[i] === byte)) return 'image/png';
-  const ascii = (start: number, end: number) => String.fromCharCode(...bytes.slice(start, end));
-
-  if (bytes.length >= 12 && ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return 'image/webp';
-  if (bytes.length >= 16 && ascii(4, 8) === 'ftyp' && ['avif', 'avis'].includes(ascii(8, 12))) return 'image/avif';
-
-  return null;
-}
-
 function photoVersionFor(session: Pick<AnnualConferenceSession, 'headshot_photo_path' | 'headshot_revision'>): string | null {
   if (!session.headshot_photo_path) return null;
 
@@ -77,9 +68,11 @@ function projectPublicSpeaker(session: AnnualConferenceSession, origin: string) 
   return {
     id: session.id,
     name: session.speaker_name.trim(),
+    category: session.participant_category ?? 'speaker',
     role: session.website_role?.trim() || null,
     organization: session.website_organization?.trim() || null,
     bio: session.bio?.trim() || '',
+    profileUrl: session.profile_url ? safeHttpUrl(session.profile_url) : null,
     photoUrl,
     photoVersion: version,
   };
@@ -139,23 +132,25 @@ export function registerAnnualConferenceWebsiteSpeakerRoutes(app: Hono<AppBindin
       ) {
         return c.json({ error: 'Speaker photo not found.' }, 404);
       }
-      if (!isSupabaseRuntimeEnabled(c)) return c.json({ error: 'Speaker photo unavailable.' }, 404);
+      const cached = isSupabaseRuntimeEnabled(c)
+        ? await downloadCachedStorageObject(c, DEVCON26_SOCIAL_CARD_BUCKET, session.headshot_photo_path, {
+            maxBytes: MAX_PHOTO_BYTES,
+            requireRasterImage: true,
+          })
+        : await readMockSessionHeadshot?.(session.id, session.headshot_photo_path) ?? null;
 
-      const result = await getSupabaseAdminClient(c).storage
-        .from(DEVCON26_SOCIAL_CARD_BUCKET)
-        .download(session.headshot_photo_path);
+      if (!cached) return c.json({ error: 'Speaker photo not found.' }, 404);
+      const requestedVersion = c.req.query('v')?.trim() ?? '';
+      const currentVersion = photoVersionFor(session) ?? '';
+      const cacheControl = requestedVersion && requestedVersion === currentVersion
+        ? 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400'
+        : 'public, max-age=300, s-maxage=3600, stale-while-revalidate=3600';
 
-      if (result.error || !result.data) return c.json({ error: 'Speaker photo not found.' }, 404);
-      const bytes = new Uint8Array(await result.data.arrayBuffer());
-      const contentType = sniffImageType(bytes);
-
-      if (!contentType || bytes.length > MAX_PHOTO_BYTES) return c.json({ error: 'Speaker photo unavailable.' }, 503);
-
-      c.header('Content-Type', contentType);
-      c.header('Cache-Control', 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400');
+      c.header('Content-Type', cached.contentType);
+      c.header('Cache-Control', cacheControl);
       c.header('X-Content-Type-Options', 'nosniff');
 
-      return c.body(bytes);
+      return c.body(cached.bytes);
     } catch (error) {
       return internalErrorResponse(c, 'public_annual_conference_speaker_photo_failed', error, 'Unable to load speaker photo.');
     }

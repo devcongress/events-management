@@ -2,6 +2,13 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import SpeakerUploadStatus from './SpeakerUploadStatus.vue';
 import ConfirmDialog from './ui/ConfirmDialog.vue';
+import {
+  compressMeetupImageForUpload,
+  HEADSHOT_DIRECT_UPLOAD_MAX_BYTES,
+  HEADSHOT_MAX_EDGE,
+  HEADSHOT_TARGET_MAX_BYTES,
+  SOURCE_IMAGE_MAX_BYTES,
+} from '../lib/meetup-media-client';
 import { uploadMultipart } from '../lib/upload-multipart';
 import { canvasPng, loadSpeakerBadge, renderSpeakerBadge, saveBadgeFile, type SpeakerBadge } from '../lib/speaker-badge';
 
@@ -256,8 +263,8 @@ async function upload(event: Event) {
 
     return;
   }
-  if (file.size < 1 || file.size > 5 * 1024 * 1024) {
-    photoError.value = 'Choose a non-empty photo that is 5 MB or smaller.';
+  if (file.size < 1 || file.size > SOURCE_IMAGE_MAX_BYTES) {
+    photoError.value = 'Choose a non-empty photo up to 15 MB.';
     input.value = '';
 
     return;
@@ -281,16 +288,29 @@ async function upload(event: Event) {
       URL.revokeObjectURL(objectUrl);
     }
 
+    let uploadFile = file;
+
+    if (file.size > HEADSHOT_DIRECT_UPLOAD_MAX_BYTES) {
+      const compressed = await compressMeetupImageForUpload(file, {
+        maxEdge: HEADSHOT_MAX_EDGE,
+        targetMaxBytes: HEADSHOT_TARGET_MAX_BYTES,
+      });
+
+      if (compressed.size < file.size || file.size > 5 * 1024 * 1024) {
+        uploadFile = compressed;
+      }
+    }
+
     const data = new FormData();
 
-    data.set('photo', file);
+    data.set('photo', uploadFile);
     const body = await uploadMultipart<{ card: SpeakerBadge }>(`${path.value}/photo`, data, {
       onProgress: percent => { uploadProgress.value = percent; },
     });
 
     photoReady.value = false;
     updatePhotoCard(body.card);
-    photo.value = file;
+    photo.value = uploadFile;
     photoReady.value = !refreshPending;
     photoMessage.value = 'Custom badge photo saved.';
     emit('photoChanged');

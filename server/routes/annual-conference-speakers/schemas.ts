@@ -7,6 +7,7 @@ import {
   ANNUAL_CONFERENCE_TOPIC_TRACKS,
   countWords,
 } from '@/lib/annual-conference-cfp';
+import { ANNUAL_CONFERENCE_PARTICIPANT_CATEGORIES } from '@/lib/annual-conference-speakers';
 import { safePublicResourceUrl } from '@/lib/safe-url';
 
 export const conferenceSpeakerSubmissionDecisionSchema = z.object({
@@ -63,6 +64,28 @@ export const conferenceSpeakerEmailRecipientSchema = z.object({
 
 export const conferenceSpeakerReplacementEmailSchema = z.object({
   confirmed: z.literal(true),
+}).strict();
+
+const optionalTrimmedText = (max: number, label: string) =>
+  z.string().trim().max(max, `${label} must be ${max} characters or fewer.`).nullable().optional()
+    .transform((value) => {
+      const trimmed = typeof value === 'string' ? value.trim() : '';
+
+      return trimmed.length ? trimmed : null;
+    });
+
+export const directConferenceSpeakerSchema = z.object({
+  name: z.string().trim().min(1, 'Enter a name.').max(120, 'Name must be 120 characters or fewer.'),
+  category: z.enum(ANNUAL_CONFERENCE_PARTICIPANT_CATEGORIES, { message: 'Choose Speaker, Moderator, or Panelist.' }),
+  role: optionalTrimmedText(120, 'Role or title'),
+  bio: optionalTrimmedText(4000, 'Bio'),
+  profile_url: z.string().trim().max(2048, 'Profile link is too long.').nullable().optional()
+    .refine((value) => !value || !value.trim() || Boolean(safePublicResourceUrl(value)), 'Use a valid public HTTPS profile link.')
+    .transform((value) => (value && value.trim() ? safePublicResourceUrl(value) : null)),
+  email: z.string().trim().toLowerCase().max(254, 'Email address is too long.').nullable().optional()
+    .refine((value) => !value || !value.trim() || z.string().email().safeParse(value.trim()).success, 'Enter a valid email address or leave it blank.')
+    .transform((value) => (value && value.trim() ? value.trim().toLowerCase() : null)),
+  website_featured: z.boolean().optional(),
 }).strict();
 
 export const annualConferenceResendWebhookSchema = z.object({

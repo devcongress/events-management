@@ -26,12 +26,19 @@ vi.mock('@/lib/supabase/server', () => ({
  return { error: null }; } }) },
   }),
 }));
-vi.mock('@/lib/annual-conference-speakers', () => ({
-  getAnnualConferenceSpeakerSubmissions: async () => [
-    { id: 'a', status: 'selected', speaker_profile_id: null, speaker_email: ' AMA@example.com ' },
-    { id: 'b', status: 'selected', speaker_profile_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', speaker_email: 'ama@example.com' },
-  ],
-}));
+vi.mock('@/lib/annual-conference-speakers', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/annual-conference-speakers')>();
+
+  return {
+    ...actual,
+    getAnnualConferenceSession: async () => null,
+    getAnnualConferenceSpeakerSubmissions: async () => [
+      { id: 'a', status: 'selected', speaker_profile_id: null, speaker_email: ' AMA@example.com ' },
+      { id: 'b', status: 'selected', speaker_profile_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', speaker_email: 'ama@example.com' },
+    ],
+    listDirectAnnualConferenceSessions: async () => [],
+  };
+});
 
 import { acceptedProgrammeProposals, ProgrammePhotoConflict, programmePhotoPaths, programmeSessionHeadshots, publicProgrammeSpeakers, saveProgrammePhoto } from './annual-conference-programme-speakers';
 import type { Context } from 'hono';
@@ -45,7 +52,7 @@ describe('programme speaker persistence', () => {
     const ids = Array.from({ length: 205 }, (_, index) => String(index));
 
     await publicProgrammeSpeakers('edition', [...ids, ids[0]], context);
-    expect(state.batches.map((batch) => batch.length)).toEqual([100, 100, 5]);
+    expect(state.batches.map((batch) => batch.length)).toEqual([100, 100, 100, 100, 5, 5]);
     state.batches = [];
     await programmePhotoPaths([...ids, ids[0]], context);
     expect(state.batches.map((batch) => batch.length)).toEqual([100, 100, 5]);

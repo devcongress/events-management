@@ -48,10 +48,11 @@ Validate configuration and dependencies without reading project data:
 pnpm backup:supabase:check
 ```
 
-Create the encrypted backup:
+Create the encrypted backup (pass `-- --skip-storage` to record a Storage object inventory manifest without downloading blobs):
 
 ```bash
 pnpm backup:supabase
+pnpm backup:supabase -- --skip-storage
 ```
 
 The command fails unless all database and Storage components complete. Plaintext staging data is removed after success and cleaned up after failure. The final filename resembles:
@@ -64,14 +65,15 @@ The archive uses `tar` and gzip for packaging and `age` for encryption. Do not r
 
 ## Scheduled private R2 backups
 
-`.github/workflows/supabase-backup.yml` runs every day at 02:17 UTC and supports manual dispatch. It:
+`.github/workflows/supabase-backup.yml` runs every day at 02:17 UTC and supports manual dispatch (with an optional `full_storage_archive` input when a single self-contained `.tar.gz.age` including all Storage blobs is desired). By default it:
 
 1. installs the pinned Supabase CLI and `age`;
 2. validates the complete backup configuration and Docker runtime;
-3. initializes an absolute temporary directory through GitHub's runtime environment file, then creates the database and Storage archive there;
+3. initializes an absolute temporary directory through GitHub's runtime environment file, then creates the encrypted database + Storage-inventory archive (`pnpm backup:supabase -- --skip-storage`) so nightly schedules consume zero Supabase Storage blob egress;
 4. uploads only the encrypted `.tar.gz.age` file through R2's S3-compatible API;
 5. verifies the remote object size and SHA-256 metadata;
-6. removes expired encrypted objects according to the retention policy.
+6. removes expired encrypted `.tar.gz.age` objects according to the retention policy;
+7. runs `pnpm backup:supabase:storage-r2` (`scripts/sync-supabase-storage-backup.ts`) using the precomputed `inventory.json` to incrementally download, `age`-encrypt, upload, and verify only new or changed Storage objects under `<R2_BACKUP_PREFIX>-storage/<bucket>/<objectPath>--<versionStamp>.age` (keeping mirrored blobs outside `<R2_BACKUP_PREFIX>/` archive retention scans).
 
 The backup script explicitly supplies a Node-compatible WebSocket transport to the Supabase client. This keeps Storage backups compatible with the workflow's Node 20 runtime; no browser application dependency is affected.
 
@@ -112,6 +114,15 @@ age --decrypt \
 
 mkdir restored-backup
 tar -xzf events-management-supabase.tar.gz -C restored-backup
+```
+
+When restoring a nightly `--skip-storage` archive (`manifest.json` has `"storageMode": "inventory-only"`), reconstruct the exact point-in-time Storage bucket tree from the encrypted R2 mirror into a private directory outside the repository:
+
+```bash
+pnpm backup:supabase:storage-r2 -- \
+  --restore-to=/secure/private/directory/restored-storage \
+  --identity=/secure/private/directory/events-management-backup-key.txt \
+  --inventory-file=restored-backup/storage/inventory.json
 ```
 
 Before using the backup, compare every unpacked file with `manifest.json`. Restore database dumps only into a disposable Supabase project or isolated PostgreSQL database first. Supabase's supported restore order is roles, schema, then data with `session_replication_role = replica`; restore migration history when the destination must preserve CLI migration state. Copy Storage objects only after the database restore is validated.

@@ -9,6 +9,9 @@ import { uploadMultipart } from './lib/upload-multipart';
 
 vi.mock('./lib/meetup-media-client', () => ({
   SOURCE_IMAGE_MAX_BYTES: 15 * 1024 * 1024,
+  HEADSHOT_DIRECT_UPLOAD_MAX_BYTES: 150 * 1024,
+  HEADSHOT_MAX_EDGE: 960,
+  HEADSHOT_TARGET_MAX_BYTES: 180 * 1024,
   validateMeetupImageFile: (file: File) => {
     if (file.size > 15 * 1024 * 1024) return 'Image must be 15MB or smaller before compression.';
     if (!['image/avif', 'image/jpeg', 'image/png', 'image/webp'].includes(file.type)) return 'Use an AVIF, JPEG, PNG, or WebP image.';
@@ -235,12 +238,41 @@ describe('SpeakerHeadshotEditor headshot validation and resizing', () => {
     await (fileInput.props.onChange as (event: unknown) => Promise<void>)({ target: fakeTarget });
     await nextTick();
 
-    expect(compressMeetupImageForUpload).toHaveBeenCalledWith(oversized);
+    expect(compressMeetupImageForUpload).toHaveBeenCalledWith(oversized, {
+      maxEdge: 960,
+      targetMaxBytes: 180 * 1024,
+    });
     expect(uploadMultipart).toHaveBeenCalledOnce();
     const sentForm = vi.mocked(uploadMultipart).mock.calls[0]?.[1] as FormData;
 
     expect(sentForm.get('file')).toBe(resized);
     expect(textContent(root)).toContain('resized from 6.6MB to 1.1MB');
+  });
+
+  it('compresses multi-megabyte headshots under 5 MB so raw camera files do not inflate egress', async () => {
+    const resized = new File([new Uint8Array(68_000)], 'speaker.webp', { type: 'image/webp' });
+
+    vi.mocked(compressMeetupImageForUpload).mockResolvedValue(resized);
+    vi.mocked(uploadMultipart).mockResolvedValue({
+      headshot: { source: 'photo', url: null, revision: 2, photo_available: true },
+      badge_photo: { available: false, version: null },
+    });
+
+    const { root } = await mountHeadshotEditor({ source: 'none', url: null, revision: 1, photo_available: false });
+    const fileInput = descendants(root).find(el => el.tag === 'input' && el.props.type === 'file')!;
+    const subFiveMb = new File([new Uint8Array(2_921_921)], 'speaker.png', { type: 'image/png' });
+    const fakeTarget = { files: [subFiveMb], value: 'speaker.png' };
+
+    await (fileInput.props.onChange as (event: unknown) => Promise<void>)({ target: fakeTarget });
+    await nextTick();
+
+    expect(compressMeetupImageForUpload).toHaveBeenCalledWith(subFiveMb, {
+      maxEdge: 960,
+      targetMaxBytes: 180 * 1024,
+    });
+    const sentForm = vi.mocked(uploadMultipart).mock.calls[0]?.[1] as FormData;
+
+    expect(sentForm.get('file')).toBe(resized);
   });
 });
 

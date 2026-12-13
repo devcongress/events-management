@@ -215,7 +215,7 @@ import {
   validateParticipantDisplayName,
 } from '@/lib/system-design-participant-identity';
 import { safeHttpUrl, safePublicResourceUrl, safeWebsiteUrl } from '@/lib/safe-url';
-import { EVENT_ANNOUNCEMENT_FALLBACK_COVER, publicEventCoverUrl } from '@/lib/event-cover';
+import { EVENT_ANNOUNCEMENT_FALLBACK_COVER, extractSupabaseMeetupMediaPath, publicEventCoverUrl, publicMeetupMediaUrl } from '@/lib/event-cover';
 import { checkPublicEventAvailability } from '@/lib/public-event-availability';
 import { resolveEventStatus, withResolvedEventStatus } from '@/lib/event-status';
 import { adminRolesForApiRequest } from '@/server/admin-api-access';
@@ -269,6 +269,7 @@ import {
 import { registerAnnualConferenceSpeakerRoutes } from '@/server/routes/annual-conference-speakers';
 import { registerAnnualConferenceWebsiteSpeakerRoutes } from '@/server/routes/annual-conference-website-speakers';
 import { registerAnnualConferenceWebsiteSponsorRoutes } from '@/server/routes/annual-conference-website-sponsors';
+import { registerPublicMeetupMediaRoutes } from '@/server/routes/public-meetup-media';
 import { registerAnnualConferenceSpeakerMaterialRoutes } from '@/server/routes/annual-conference-speaker-materials';
 import { registerAnnualConferenceTaskResourceRoutes } from '@/server/routes/annual-conference-task-resources';
 import { registerManagedConferenceCheckout } from '@/server/routes/managed-conference-checkout';
@@ -1186,6 +1187,8 @@ function registrationCorsOrigin(origin: string | undefined, c: Context): string 
 
 const websiteSpeakerPhotoPath = /^\/api\/public\/annual-conference\/2026\/speakers\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/photo$/i;
 const websiteSponsorLogoPath = /^\/api\/public\/annual-conference\/2026\/sponsors\/[a-z0-9][a-z0-9_-]{0,63}\/logo$/;
+const programmeSpeakerPhotoPath = /^\/api\/public\/annual-conference\/2026\/programme\/speakers\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/photo$/i;
+const publicMeetupMediaPath = /^\/api\/public\/media\/meetup-media\/.+$/;
 
 function isWebsiteSpeakerReadPath(path: string): boolean {
   return path === '/api/public/annual-conference/2026/speakers' || websiteSpeakerPhotoPath.test(path);
@@ -1198,9 +1201,10 @@ function isWebsiteSponsorReadPath(path: string): boolean {
 function isPublicReadApiPath(path: string): boolean {
   return isWebsiteSpeakerReadPath(path)
     || isWebsiteSponsorReadPath(path)
+    || publicMeetupMediaPath.test(path)
     || path === '/api/public/annual-conference/2026/attendance-counter'
     || path === '/api/public/annual-conference/2026/programme'
-    || /^\/api\/public\/annual-conference\/2026\/programme\/speakers\/[0-9a-f-]+\/photo$/.test(path)
+    || programmeSpeakerPhotoPath.test(path)
     || path === '/api/public/annual-conference/2026/ticket-prices'
     || path === '/api/public/meetups'
     || path.startsWith('/api/public/meetups/')
@@ -1311,9 +1315,10 @@ export function isUnauthenticatedApiRequest(path: string, method: string): boole
     || ((method === 'GET' || method === 'HEAD') && (
     isWebsiteSpeakerReadPath(path)
     || isWebsiteSponsorReadPath(path)
+    || publicMeetupMediaPath.test(path)
     || path === '/api/public/annual-conference/2026/attendance-counter'
     || path === '/api/public/annual-conference/2026/programme'
-    || /^\/api\/public\/annual-conference\/2026\/programme\/speakers\/[0-9a-f-]+\/photo$/.test(path)
+    || programmeSpeakerPhotoPath.test(path)
     || path === '/api/public/annual-conference/2026/ticket-prices'
     || path === '/api/public/meetups'
     || path.startsWith('/api/public/meetups/')
@@ -1683,11 +1688,18 @@ app.use('/api/public/*', async (c, next) => {
 
 app.use('/api/public/*', async (c, next) => {
   if ((c.req.method === 'GET' || c.req.method === 'HEAD') && isPublicReadApiPath(c.req.path)) {
-    const search = new URL(c.req.url).search;
-    const validPhotoRevision = (websiteSpeakerPhotoPath.test(c.req.path) || websiteSponsorLogoPath.test(c.req.path))
-      && /^\?v=[A-Za-z0-9_-]{16}$/.test(search);
+    const parsedUrl = new URL(c.req.url);
+    const search = parsedUrl.search;
+    const validPhotoRevision = (
+      websiteSpeakerPhotoPath.test(c.req.path)
+      || websiteSponsorLogoPath.test(c.req.path)
+      || programmeSpeakerPhotoPath.test(c.req.path)
+    ) && /^\?v=[A-Za-z0-9_-]{16}$/.test(search);
+    const validMeetupMediaRevision = publicMeetupMediaPath.test(c.req.path)
+      && parsedUrl.searchParams.size === 1
+      && /^[A-Za-z0-9._:+-]{1,64}$/.test(parsedUrl.searchParams.get('v') ?? '');
 
-    if (search.length > 0 && !validPhotoRevision) {
+    if (search.length > 0 && !validPhotoRevision && !validMeetupMediaRevision) {
       return c.json({ error: 'Query parameters are not supported for this endpoint.' }, 400);
     }
   }
@@ -2021,7 +2033,9 @@ function normalizeEventPhotos(value: unknown): NonNullable<Event['photos']> {
     }
 
     const candidate = photo as { url?: unknown; type?: unknown };
-    const url = safeWebsiteUrl(typeof candidate.url === 'string' ? candidate.url : null);
+    const type = candidate.type === 'folder' ? 'folder' : 'image';
+    const rawUrl = typeof candidate.url === 'string' ? candidate.url : null;
+    const url = type === 'image' ? publicMeetupMediaUrl(rawUrl) : safeWebsiteUrl(rawUrl);
 
     if (!url) {
       return [];
@@ -2029,7 +2043,7 @@ function normalizeEventPhotos(value: unknown): NonNullable<Event['photos']> {
 
     return [{
       url,
-      type: candidate.type === 'folder' ? 'folder' : 'image',
+      type,
     }];
   });
 }
@@ -5532,6 +5546,7 @@ registerAnnualConferenceProgrammeRoutes(app);
 registerAnnualConferenceSpeakerRoutes(app);
 registerAnnualConferenceWebsiteSpeakerRoutes(app);
 registerAnnualConferenceWebsiteSponsorRoutes(app);
+registerPublicMeetupMediaRoutes(app);
 registerAnnualConferenceSpeakerMaterialRoutes(app);
 registerAnnualConferenceTaskResourceRoutes(app);
 registerManagedConferenceCheckout(app);
@@ -9784,6 +9799,7 @@ app.post('/api/events/:eventId/media', async (c) => {
       return c.json({ error: contentValidationError }, 400);
     }
 
+    const previousCoverPath = purpose === 'cover' ? extractSupabaseMeetupMediaPath(event.cover) : null;
     const publicUrl = await uploadMeetupMedia(event.slug ?? event.id, purpose, uploadedFile, c);
     const updatedEvent = purpose === 'cover'
       ? await updateEvent(event.id, { cover: publicUrl }, c)
@@ -9793,6 +9809,10 @@ app.post('/api/events/:eventId/media', async (c) => {
           { url: publicUrl, type: 'image' },
         ],
       }, c);
+
+    if (previousCoverPath && previousCoverPath.startsWith('events/')) {
+      await removeMeetupMedia(previousCoverPath, c).catch(() => undefined);
+    }
 
     await auditAdminAction(c, {
       action: purpose === 'cover' ? 'event.media.cover_upload' : 'event.media.photo_upload',
@@ -9807,7 +9827,7 @@ app.post('/api/events/:eventId/media', async (c) => {
     return c.json({
       event: updatedEvent,
       media: {
-        url: publicUrl,
+        url: publicMeetupMediaUrl(publicUrl) ?? publicUrl,
         type: purpose,
       },
     });

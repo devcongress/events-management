@@ -19,6 +19,8 @@
     "backup:supabase": "node --import tsx scripts/backup-supabase.ts",
     "backup:supabase:check": "node --import tsx scripts/backup-supabase.ts --preflight",
     "backup:supabase:r2": "node --import tsx scripts/upload-supabase-backup.ts",
+    "backup:supabase:storage-r2": "node --import tsx scripts/sync-supabase-storage-backup.ts",
+    "optimize:headshots": "node --import tsx scripts/optimize-conference-headshots.ts",
     "verify:public-api": "tsx scripts/verify-public-meetups-api.ts",
     "verify:migrations": "node --import tsx scripts/verify-supabase-migrations.ts",
     "verify:migrations:offline": "pnpm verify:migrations --offline",

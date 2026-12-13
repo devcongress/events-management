@@ -7,9 +7,10 @@ import { inferEventSeriesType, isEventSeriesType } from '@/lib/event-series';
 import { canonicalizeSystemDesignSchedule } from '@/lib/system-design';
 import { safeHttpUrl, safePublicResourceUrl, safeWebsiteUrl } from '@/lib/safe-url';
 import { isEventFormat } from '@/lib/event-format';
-import { EVENT_ANNOUNCEMENT_FALLBACK_COVER, publicEventCoverUrl } from '@/lib/event-cover';
+import { EVENT_ANNOUNCEMENT_FALLBACK_COVER, publicEventCoverUrl, publicMeetupMediaUrl } from '@/lib/event-cover';
 import { PUBLIC_EVENT_COLLECTION_LIMIT } from '@/lib/public-api-policy';
 import { projectNightPrimaryAction } from '@/lib/project-night-contact';
+import { envValue } from '@/server/env';
 
 type CommunityEventRow = Database['public']['Tables']['community_events']['Row'];
 type CommunityEventInsert = Database['public']['Tables']['community_events']['Insert'];
@@ -71,7 +72,7 @@ export async function getSupabaseCommunityEvents(c?: Context): Promise<Event[] |
 
   if (error) throw new Error('Unable to load community events');
 
-  return data.map(toEvent);
+  return data.map((row) => toEvent(row, c));
 }
 
 export async function getSupabaseCommunityEventById(id: string, c?: Context): Promise<Event | null | undefined> {
@@ -86,7 +87,7 @@ export async function getSupabaseCommunityEventById(id: string, c?: Context): Pr
 
   if (error) throw new Error('Unable to load community event');
 
-  return data ? toEvent(data) : undefined;
+  return data ? toEvent(data, c) : undefined;
 }
 
 export async function getSupabaseCommunityEventBySlug(slug: string, c?: Context): Promise<Event | null | undefined> {
@@ -101,7 +102,7 @@ export async function getSupabaseCommunityEventBySlug(slug: string, c?: Context)
 
   if (error) throw new Error('Unable to load community event');
 
-  return data ? toEvent(data) : undefined;
+  return data ? toEvent(data, c) : undefined;
 }
 
 export async function getSupabaseCommunityEventByExternalId(
@@ -121,7 +122,7 @@ export async function getSupabaseCommunityEventByExternalId(
 
   if (error) throw new Error('Unable to load community event');
 
-  return data ? toEvent(data) : undefined;
+  return data ? toEvent(data, c) : undefined;
 }
 
 export async function getSupabaseCommunityEventByRegistrationUrl(
@@ -139,7 +140,7 @@ export async function getSupabaseCommunityEventByRegistrationUrl(
 
   if (error) throw new Error('Unable to load community event');
 
-  return data ? toEvent(data) : undefined;
+  return data ? toEvent(data, c) : undefined;
 }
 
 export async function createSupabaseCommunityEvent(input: CreateCommunityEventInput, c?: Context): Promise<Event | null> {
@@ -193,7 +194,7 @@ export async function createSupabaseCommunityEvent(input: CreateCommunityEventIn
 
     if (fallback.error) throw new Error(fallback.error.message);
 
-    return toEvent(fallback.data);
+    return toEvent(fallback.data, c);
   }
 
   if (error && hasExternalMetadata(input) && isMissingExternalMetadataColumn(error.message)) {
@@ -205,12 +206,12 @@ export async function createSupabaseCommunityEvent(input: CreateCommunityEventIn
 
     if (fallback.error) throw new Error(fallback.error.message);
 
-    return toEvent(fallback.data);
+    return toEvent(fallback.data, c);
   }
 
   if (error) throw new Error(error.message);
 
-  return toEvent(data);
+  return toEvent(data, c);
 }
 
 function hasExternalMetadata(input: CreateCommunityEventInput): boolean {
@@ -297,12 +298,12 @@ export async function updateSupabaseCommunityEvent(
 
     if (fallback.error) throw new Error(fallback.error.message);
 
-    return fallback.data ? toEvent(fallback.data) : undefined;
+    return fallback.data ? toEvent(fallback.data, c) : undefined;
   }
 
   if (error) throw new Error(error.message);
 
-  return data ? toEvent(data) : undefined;
+  return data ? toEvent(data, c) : undefined;
 }
 
 export async function deleteSupabaseCommunityEvent(id: string, c?: Context): Promise<boolean | null> {
@@ -333,7 +334,7 @@ export async function archiveSupabaseCommunityEvent(
 
   if (error) throw new Error(error.message);
 
-  return data?.[0] ? toEvent(data[0] as CommunityEventRow) : undefined;
+  return data?.[0] ? toEvent(data[0] as CommunityEventRow, c) : undefined;
 }
 
 export async function restoreSupabaseArchivedCommunityEvent(id: string, c?: Context): Promise<Event | null | undefined> {
@@ -345,7 +346,7 @@ export async function restoreSupabaseArchivedCommunityEvent(id: string, c?: Cont
 
   if (error) throw new Error(error.message);
 
-  return data?.[0] ? toEvent(data[0] as CommunityEventRow) : undefined;
+  return data?.[0] ? toEvent(data[0] as CommunityEventRow, c) : undefined;
 }
 
 export async function getSupabaseArchivedCommunityEvents(c?: Context): Promise<ArchivedCommunityEvent[] | null> {
@@ -359,7 +360,7 @@ export async function getSupabaseArchivedCommunityEvents(c?: Context): Promise<A
 
   if (listError) throw new Error(listError.message);
 
-  return (data ?? []).map(toArchivedEvent);
+  return (data ?? []).map((row) => toArchivedEvent(row, c));
 }
 
 export async function deleteSupabaseCommunityEventsByImportMatch(
@@ -423,7 +424,7 @@ export async function getSupabasePublicMeetups(origin: string, c?: Context): Pro
 
   if (error) throw new Error('Unable to load public meetups');
 
-  return data.map((row) => toPublicMeetup(row, origin));
+  return data.map((row) => toPublicMeetup(row, origin, c));
 }
 
 export async function getSupabasePublicEvents(
@@ -449,7 +450,7 @@ export async function getSupabasePublicEvents(
 
   return data
     .filter((row) => row.event_ownership === 'devcongress' || row.moderation_status === 'approved')
-    .map(toPublicEvent);
+    .map((row) => toPublicEvent(row, c));
 }
 
 export async function getSupabasePublicEventPreviewMeetups(
@@ -471,11 +472,12 @@ export async function getSupabasePublicEventPreviewMeetups(
 
   return data
     .filter((row) => row.event_ownership === 'devcongress' || row.moderation_status === 'approved')
-    .map((row) => toPublicMeetup(row, origin));
+    .map((row) => toPublicMeetup(row, origin, c));
 }
 
-function toEvent(row: CommunityEventRow): Event {
+function toEvent(row: CommunityEventRow, c?: Context): Event {
   const kinds = cfpKindsSchema.safeParse(row.cfp_allowed_kinds);
+  const supabaseUrl = envValue('VITE_SUPABASE_URL', c);
 
   return {
     cfp_allowed_kinds: kinds.success ? kinds.data : allowedCfpKinds(undefined),
@@ -487,7 +489,7 @@ function toEvent(row: CommunityEventRow): Event {
     event_date: row.starts_at,
     end_date: row.ends_at,
     status: row.status as EventStatus,
-    cover: publicEventCoverUrl(row.cover_url),
+    cover: publicEventCoverUrl(row.cover_url, supabaseUrl),
     location: {
       label: row.location_label ?? undefined,
       name: row.location_name,
@@ -497,7 +499,7 @@ function toEvent(row: CommunityEventRow): Event {
     embed_stream: row.embed_stream,
     registration_url: safeWebsiteUrl(row.registration_url),
     schedule: normalizeSchedule(row.schedule),
-    photos: normalizePhotos(row.photos),
+    photos: normalizePhotos(row.photos, supabaseUrl),
     videos: normalizeVideos(row.videos),
     publish_to_website: row.publish_to_website,
     ownership: row.event_ownership,
@@ -525,8 +527,8 @@ function toEvent(row: CommunityEventRow): Event {
   };
 }
 
-function toArchivedEvent(row: CommunityEventRow): ArchivedCommunityEvent {
-  const event = toEvent(row);
+function toArchivedEvent(row: CommunityEventRow, c?: Context): ArchivedCommunityEvent {
+  const event = toEvent(row, c);
   const now = Date.now();
   const restoreUntil = row.restore_until ? new Date(row.restore_until).getTime() : null;
   const endsAt = new Date(row.ends_at).getTime();
@@ -544,8 +546,9 @@ function toArchivedEvent(row: CommunityEventRow): ArchivedCommunityEvent {
   };
 }
 
-function toPublicEvent(row: CommunityEventRow): PublicEvent {
+function toPublicEvent(row: CommunityEventRow, c?: Context): PublicEvent {
   const external = row.event_ownership === 'external';
+  const supabaseUrl = envValue('VITE_SUPABASE_URL', c);
 
   return {
     id: row.id,
@@ -572,14 +575,15 @@ function toPublicEvent(row: CommunityEventRow): PublicEvent {
     primary_action: projectNightPrimaryAction(row.name),
     organizer_name: external ? (row.organizer_name ?? 'External organizer') : 'DevCongress',
     organizer_website: safeHttpUrl(row.organizer_url),
-    cover_url: publicEventCoverUrl(row.cover_url),
+    cover_url: publicEventCoverUrl(row.cover_url, supabaseUrl),
     updated_at: row.updated_at,
   };
 }
 
-function toPublicMeetup(row: CommunityEventRow, origin: string): PublicMeetup {
+function toPublicMeetup(row: CommunityEventRow, origin: string, c?: Context): PublicMeetup {
+  const supabaseUrl = envValue('VITE_SUPABASE_URL', c);
   const schedule = normalizeSchedule(row.schedule);
-  const speakers = normalizeSpeakers(row.speakers);
+  const speakers = normalizeSpeakers(row.speakers, supabaseUrl);
 
   return {
     id: row.id,
@@ -590,7 +594,7 @@ function toPublicMeetup(row: CommunityEventRow, origin: string): PublicMeetup {
     start: toWebsiteDateTime(row.starts_at),
     end: toWebsiteDateTime(row.ends_at),
     description: row.description ?? '',
-    cover: publicEventCoverUrl(row.cover_url),
+    cover: publicEventCoverUrl(row.cover_url, supabaseUrl),
     location: {
       label: row.location_label ?? undefined,
       name: row.location_name,
@@ -602,7 +606,7 @@ function toPublicMeetup(row: CommunityEventRow, origin: string): PublicMeetup {
     primary_action: projectNightPrimaryAction(row.name),
     speakers,
     schedule,
-    photos: normalizePhotos(row.photos),
+    photos: normalizePhotos(row.photos, supabaseUrl),
     videos: normalizeVideos(row.videos),
     // Historical field name retained for website compatibility; it now counts
     // both kinds of publishable archive presentation.
@@ -649,14 +653,14 @@ function normalizeSchedule(value: Json[]): PublicMeetupScheduleItem[] {
   );
 }
 
-function normalizeSpeakers(value: Json[]): PublicMeetupSpeaker[] {
+function normalizeSpeakers(value: Json[], supabaseUrl?: string | null): PublicMeetupSpeaker[] {
   return value
     .filter(isRecord)
     .map((speaker) => ({
       name: stringValue(speaker.name, 'Speaker'),
       title: stringValue(speaker.title, 'DevCongress community speaker'),
       bio: typeof speaker.bio === 'string' ? speaker.bio : null,
-      image: safeWebsiteUrl(typeof speaker.image === 'string' ? speaker.image : null) ?? '/images/logo.png',
+      image: publicMeetupMediaUrl(typeof speaker.image === 'string' ? speaker.image : null, supabaseUrl) ?? '/images/logo.png',
       talk_title: stringValue(speaker.talk_title, 'Community talk'),
       talk_description: typeof speaker.talk_description === 'string' ? speaker.talk_description : null,
       slides_url: safeHttpUrl(typeof speaker.slides_url === 'string' ? speaker.slides_url : null),
@@ -672,15 +676,17 @@ function normalizeSpeakers(value: Json[]): PublicMeetupSpeaker[] {
     }));
 }
 
-function normalizePhotos(value: Json[]): PublicMeetup['photos'] {
+function normalizePhotos(value: Json[], supabaseUrl?: string | null): PublicMeetup['photos'] {
   return value
     .filter(isRecord)
     .flatMap((photo) => {
-      const url = safeWebsiteUrl(typeof photo.url === 'string' ? photo.url : null);
+      const type = (photo.type === 'folder' ? 'folder' : 'image') as 'folder' | 'image';
+      const rawUrl = typeof photo.url === 'string' ? photo.url : null;
+      const url = type === 'image' ? publicMeetupMediaUrl(rawUrl, supabaseUrl) : safeWebsiteUrl(rawUrl);
 
       return url ? [{
         url,
-        type: (photo.type === 'folder' ? 'folder' : 'image') as 'folder' | 'image',
+        type,
       }] : [];
     });
 }

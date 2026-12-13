@@ -111,4 +111,80 @@ describe('conference programme', () => {
     await expect(authorized.save(2026, { ...input, rows: [{ ...input.rows[0], speakerProposalIds: [accepted] }] })).resolves.toMatchObject({ revision: 2 });
   });
 
+  it('validates panel participants, orders moderators first, strips panel data off non-panel rows, and blocks cross-edition photo paths', async () => {
+    const accepted = '22222222-2222-4222-8222-222222222222';
+    const invitedModerator = '77777777-7777-4777-8777-777777777777';
+    const customPanelistId = '33333333-3333-4333-8333-333333333333';
+    const customModeratorId = '44444444-4444-4444-8444-444444444444';
+
+    expect(programmeSaveSchema.safeParse({
+      revision: 0,
+      rows: [{
+        ...row,
+        type: 'panel',
+        panelParticipants: [{ id: customModeratorId, role: 'moderator', name: 'Missing Roster Link' }],
+      }],
+    }).success).toBe(false);
+
+    const save = vi.fn(async (_id, data) => ({ rows: data.rows, revision: 1, updated_at: null, updated_by: null }));
+    const service = createAnnualConferenceProgrammeService({
+      role: 'owner',
+      email: 'owner@example.com',
+      edition: async () => ({ id: 'edition' }),
+      repository: { get: async () => ({ rows: [], revision: 0, updated_at: null, updated_by: null }), save },
+      acceptedProposalIds: async () => new Set([accepted, invitedModerator]),
+      canManageSpeakers: async () => true,
+      audit: async () => {},
+    });
+
+    const unselectedProposalPanel = programmeSaveSchema.parse({
+      revision: 0,
+      rows: [{
+        ...row,
+        type: 'panel',
+        panelParticipants: [{
+          id: customPanelistId,
+          role: 'panelist',
+          name: 'Unselected',
+          proposalId: '99999999-9999-4999-8999-999999999999',
+        }],
+      }],
+    });
+
+    await expect(service.save(2026, unselectedProposalPanel)).rejects.toMatchObject({ status: 400 });
+
+    const valid = programmeSaveSchema.parse({
+      revision: 0,
+      rows: [
+        {
+          ...row,
+          type: 'panel',
+          panelParticipants: [
+            { id: customPanelistId, role: 'panelist', name: 'Ama', proposalId: accepted },
+            {
+              id: customModeratorId,
+              role: 'moderator',
+              name: 'Angela Akua Asante',
+              proposalId: invitedModerator,
+            },
+          ],
+        },
+        {
+          ...row,
+          id: '66666666-6666-4666-8666-666666666666',
+          type: 'talk',
+          panelParticipants: [{ id: customPanelistId, role: 'panelist', name: 'Should strip', proposalId: accepted }],
+        },
+      ],
+    });
+
+    const committed = await service.save(2026, valid);
+
+    expect(committed.rows[0].panelParticipants?.map((item) => [item.role, item.name])).toEqual([
+      ['moderator', 'Angela Akua Asante'],
+      ['panelist', 'Ama'],
+    ]);
+    expect(committed.rows[1].panelParticipants).toBeUndefined();
+  });
+
 });

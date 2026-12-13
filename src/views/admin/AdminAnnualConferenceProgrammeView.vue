@@ -3,7 +3,7 @@ import { protectedFetch } from '@/src/lib/admin-session-signal';
 import { useQuery } from '@tanstack/vue-query';
 import { z } from 'zod';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, type ComponentPublicInstance } from 'vue';
-import { useRoute } from 'vue-router';
+import { RouterLink, useRoute } from 'vue-router';
 import AnnualConferenceNav from '@/src/components/AnnualConferenceNav.vue';
 import AppDropdown from '@/src/components/AppDropdown.vue';
 import AppMultiSelectDropdown from '@/src/components/AppMultiSelectDropdown.vue';
@@ -11,11 +11,36 @@ import ProgrammeEditorActions from '@/src/components/ProgrammeEditorActions.vue'
 import ConfirmDialog from '@/src/components/ui/ConfirmDialog.vue';
 import ProgrammeTimePicker from '@/src/components/ui/ProgrammeTimePicker.vue';
 import { fetchAdminSession, queryKeys } from '@/src/lib/api';
+import {
+  compressMeetupImageForUpload,
+  HEADSHOT_DIRECT_UPLOAD_MAX_BYTES,
+  HEADSHOT_MAX_EDGE,
+  HEADSHOT_TARGET_MAX_BYTES,
+  validateMeetupImageFile,
+} from '@/src/lib/meetup-media-client';
 import { pendingDraftMatches, pendingMatches, pendingServerMatches, readOutlineDraft, removeOutlineDraft, writeOutlineDraft } from '@/src/lib/outline-draft';
 import { notify } from '@/src/lib/notify';
 import { suggestProgrammeSummary } from '@/src/lib/programme-summary';
 import { TRACK_ROOMS, buildProgrammeTableSlots, parseProgrammeTable, programmeRoomTracks, reorderProgrammeSlots, rowsFromProgrammeSlots, roomConflictsWithSlot, roomLabel, rowRoom, type ProgrammeTableSlot, type TrackRoom } from '@/src/lib/programme-schedule';
-import { isSponsorProgrammeType, programmePartners, programmeRoomLabels, programmeRooms, programmeSaveSchema, programmeSponsorIdSchema, programmeTypes, type ProgrammePartnerId, type ProgrammeRoom, type ProgrammeRow, type ProgrammeSnapshot } from '@/lib/annual-conference-programme';
+import {
+  isPanelProgrammeType,
+  isSponsorProgrammeType,
+  orderPanelParticipants,
+  panelParticipantRoleLabels,
+  panelParticipantRoles,
+  programmePartners,
+  programmeRoomLabels,
+  programmeRooms,
+  programmeSaveSchema,
+  programmeSponsorIdSchema,
+  programmeTypes,
+  type PanelParticipant,
+  type PanelParticipantRole,
+  type ProgrammePartnerId,
+  type ProgrammeRoom,
+  type ProgrammeRow,
+  type ProgrammeSnapshot,
+} from '@/lib/annual-conference-programme';
 
 const options = [
   { value: 'keynote', label: 'Keynote' },
@@ -30,7 +55,21 @@ const options = [
   { value: 'break', label: 'Break' },
 ];
 
-type SpeakerProposal = { id: string; speakerId: string; name: string; title: string; description: string; photoUrl: string | null };
+const panelRoleOptions = [
+  { value: 'moderator', label: 'Moderator' },
+  { value: 'panelist', label: 'Panelist' },
+];
+
+type SpeakerProposal = {
+  id: string;
+  speakerId: string;
+  source?: 'cfp' | 'direct';
+  category?: 'speaker' | 'moderator' | 'panelist';
+  name: string;
+  title: string;
+  description: string;
+  photoUrl: string | null;
+};
 type ProgrammePartnerOption = { id: string; name: string; category: string };
 type State = {
   canManagePhotos: boolean;
@@ -71,6 +110,13 @@ watch(() => session.data.value, (value) => {
   userId.value = value.authenticated ? value.user?.id ?? '' : '';
 }, { immediate: true, flush: 'sync' });
 
+const draftPanelParticipantSchema = z.object({
+  id: z.string(),
+  role: z.enum(panelParticipantRoles),
+  name: z.string(),
+  proposalId: z.string(),
+}).strict();
+
 const rowSchema = z.object({
   id: z.string(),
   time: z.string(),
@@ -85,6 +131,7 @@ const rowSchema = z.object({
   resourceUrl: z.string(),
   speakerProposalIds: z.array(z.string()),
   sponsorIds: z.array(programmeSponsorIdSchema).optional(),
+  panelParticipants: z.array(draftPanelParticipantSchema).optional(),
 }).strict();
 const draftSchema = z.array(rowSchema).max(100);
 const lastPersisted = new Map<string, string>();
@@ -190,9 +237,109 @@ const typeLabel = (type: ProgrammeRow['type']) => options.find((option) => optio
 const activePartners = computed<ProgrammePartnerOption[]>(() => state.value?.sponsorsLoaded ? state.value.sponsors : [...programmePartners]);
 const partnerOptions = computed(() => activePartners.value.map((partner) => ({ value: partner.id, label: `${partner.name} · ${partner.category}` })));
 const isSponsorRow = (row: ProgrammeRow) => isSponsorProgrammeType(row.type);
+const isPanelRow = (row: ProgrammeRow) => isPanelProgrammeType(row.type);
 const sessionSponsors = (row: ProgrammeRow) => isSponsorRow(row) ? (row.sponsorIds ?? []).map((id) => activePartners.value.find((item) => item.id === id) ?? programmePartners.find((item) => item.id === id) ?? { id, name: id, category: 'Partner' }) : [];
 const sessionProposals = (row: ProgrammeRow) => (row.speakerProposalIds ?? []).map((id) => ({ id, proposal: state.value?.proposals.find((item) => item.id === id) }));
-const hasDetails = (row: ProgrammeRow) => Boolean(row.description.trim() || row.resourceUrl.trim() || row.speakerProposalIds.length || (isSponsorRow(row) && row.sponsorIds?.length));
+
+function participantInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter((part) => /[a-z0-9]/i.test(part));
+
+  if (!parts.length) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function proposalCategoryLabel(proposal: SpeakerProposal): string {
+  if (proposal.category === 'moderator') return 'Moderator';
+  if (proposal.category === 'panelist') return 'Panelist';
+
+  return proposal.source === 'direct' ? 'Invited speaker' : 'Speaker';
+}
+
+function proposalOptionLabel(proposal: SpeakerProposal): string {
+  const category = proposalCategoryLabel(proposal);
+  const title = proposal.title.trim();
+
+  if (!title || title.toLowerCase() === category.toLowerCase()) {
+    return `${proposal.name} · ${category}`;
+  }
+
+  return `${proposal.name} · ${category} · ${title}`;
+}
+
+function panelParticipantPreviewPhotoUrl(participant: PanelParticipant): string | null {
+  return state.value?.proposals.find((item) => item.id === participant.proposalId)?.photoUrl ?? null;
+}
+
+type ResolvedPanelParticipant = {
+  id: string;
+  role: PanelParticipantRole;
+  roleLabel: string;
+  name: string;
+  photoUrl: string | null;
+  profileUrl: string;
+  proposal?: SpeakerProposal;
+  unavailableProposal: boolean;
+};
+
+function sessionPanelParticipants(row: ProgrammeRow): ResolvedPanelParticipant[] {
+  if (!isPanelRow(row)) return [];
+
+  if (row.panelParticipants?.length) {
+    return orderPanelParticipants(row.panelParticipants).map((item) => {
+      const proposal = state.value?.proposals.find((candidate) => candidate.id === item.proposalId);
+
+      return {
+        id: item.id,
+        role: item.role,
+        roleLabel: panelParticipantRoleLabels[item.role],
+        name: proposal?.name ?? item.name,
+        photoUrl: panelParticipantPreviewPhotoUrl(item),
+        profileUrl: '',
+        proposal,
+        unavailableProposal: !proposal,
+      };
+    });
+  }
+
+  if (row.speakerProposalIds?.length) {
+    return sessionProposals(row).map((entry) => ({
+      id: entry.id,
+      role: 'panelist',
+      roleLabel: panelParticipantRoleLabels.panelist,
+      name: entry.proposal?.name ?? 'Unavailable speaker',
+      photoUrl: entry.proposal?.photoUrl ?? null,
+      profileUrl: '',
+      proposal: entry.proposal,
+      unavailableProposal: !entry.proposal,
+    }));
+  }
+
+  return [];
+}
+
+const availablePanelProposalOptions = computed(() => {
+  const row = activeDetailRow.value;
+  const current = state.value;
+
+  if (!row || !current) return [];
+  const used = new Set((row.panelParticipants ?? []).map((item) => item.proposalId));
+
+  return current.proposals.map((proposal) => ({
+    value: proposal.id,
+    label: proposalOptionLabel(proposal),
+    disabled: used.has(proposal.id),
+  }));
+});
+
+const hasDetails = (row: ProgrammeRow) => Boolean(
+  row.description.trim()
+  || row.resourceUrl.trim()
+  || row.speakerProposalIds.length
+  || (isPanelRow(row) && row.panelParticipants?.length)
+  || (isSponsorRow(row) && row.sponsorIds?.length),
+);
 const parallelCount = (slot: ProgrammeTableSlot) => slot.rows.length;
 const hasTwoRoomSpan = (slot: ProgrammeTableSlot) => slot.cells.main_hall?.room === 'main_hall_room_2';
 const visibleRooms = (slot: ProgrammeTableSlot) => TRACK_ROOMS.filter((room) => room !== 'room_2' || !hasTwoRoomSpan(slot));
@@ -218,7 +365,12 @@ const pendingTitle = computed(() => {
 
   return title || 'Untitled session';
 });
-const copy = (rows: ProgrammeRow[]) => rows.map((row) => ({ ...row, speakerProposalIds: [...(row.speakerProposalIds ?? [])], sponsorIds: [...(row.sponsorIds ?? [])] }));
+const copy = (rows: ProgrammeRow[]) => rows.map((row) => ({
+  ...row,
+  speakerProposalIds: [...(row.speakerProposalIds ?? [])],
+  sponsorIds: [...(row.sponsorIds ?? [])],
+  ...(row.panelParticipants ? { panelParticipants: row.panelParticipants.map((item) => ({ ...item })) } : {}),
+}));
 const suggestions = reactive(new Map<string, string>());
 const suggestionKey = (rowId: string) => `${year.value}:${rowId}`;
 
@@ -242,6 +394,16 @@ async function loadSpeakers(target: string) {
     if (!response.ok) throw new Error(result.error ?? 'Unable to load accepted proposals.');
     if (!active || epoch !== authEpoch || visits.get(target) !== visit) return;
     current.proposals = result.proposals;
+    for (const draftRow of current.draft) {
+      if (!draftRow.panelParticipants?.length) continue;
+
+      for (const participant of draftRow.panelParticipants) {
+        if (!participant.proposalId) continue;
+        const matched = current.proposals.find((item) => item.id === participant.proposalId);
+
+        if (matched && participant.name !== matched.name) participant.name = matched.name;
+      }
+    }
     if (Array.isArray(result.sponsors)) {
       current.sponsors = result.sponsors;
       current.sponsorsLoaded = true;
@@ -273,11 +435,15 @@ function copyProposal(row: ProgrammeRow, proposal: SpeakerProposal) {
   applyProposal(row, proposal);
 }
 
+const rowHasProposal = (row: ProgrammeRow, proposalId: string) =>
+  row.speakerProposalIds.includes(proposalId)
+  || Boolean(row.panelParticipants?.some((item) => item.proposalId === proposalId));
+
 function pendingActionIsValid(target: string, row: ProgrammeRow, proposal: SpeakerProposal) {
   const current = states.get(target);
 
   return target === year.value && !!current && current.editing && !current.loading && !current.saving
-    && current.draft.includes(row) && current.proposals.includes(proposal) && row.speakerProposalIds.includes(proposal.id);
+    && current.draft.includes(row) && current.proposals.includes(proposal) && rowHasProposal(row, proposal.id);
 }
 
 function confirmCopy() {
@@ -303,6 +469,67 @@ function confirmPhotoRemoval() {
   void updatePhoto(pending.proposal);
 }
 
+function ensurePanelParticipantsSeeded(row: ProgrammeRow) {
+  if (!isPanelRow(row)) return;
+  if (!row.panelParticipants) row.panelParticipants = [];
+  if (!row.speakerProposalIds.length) return;
+
+  const existingProposals = new Set(row.panelParticipants.flatMap((item) => item.proposalId ? [item.proposalId] : []));
+
+  for (const proposalId of row.speakerProposalIds) {
+    if (existingProposals.has(proposalId) || row.panelParticipants.length >= 16) continue;
+    const proposal = state.value?.proposals.find((item) => item.id === proposalId);
+
+    row.panelParticipants.push({
+      id: crypto.randomUUID(),
+      role: 'panelist',
+      name: proposal?.name ?? 'Selected speaker',
+      proposalId,
+    });
+    existingProposals.add(proposalId);
+  }
+  row.speakerProposalIds = [];
+}
+
+function onRowTypeChange(row: ProgrammeRow, value: string | number) {
+  const nextType = value as ProgrammeRow['type'];
+  const wasPanel = isPanelRow(row);
+
+  row.type = nextType;
+  if (isPanelProgrammeType(nextType)) {
+    ensurePanelParticipantsSeeded(row);
+  } else if (wasPanel && !row.speakerProposalIds.length && row.panelParticipants?.length) {
+    const proposalIds = row.panelParticipants.flatMap((item) => item.proposalId ? [item.proposalId] : []);
+
+    if (proposalIds.length) row.speakerProposalIds = [...new Set(proposalIds)];
+  }
+}
+
+function addProposalPanelParticipant(row: ProgrammeRow, proposalIdValue: string | number) {
+  const proposalId = String(proposalIdValue);
+  const current = state.value;
+
+  if (!proposalId || !current?.canManagePhotos) return;
+  const proposal = current.proposals.find((item) => item.id === proposalId);
+
+  if (!proposal) return;
+  if (!row.panelParticipants) row.panelParticipants = [];
+  if (row.panelParticipants.length >= 16) return;
+  if (row.panelParticipants.some((item) => item.proposalId === proposal.id)) return;
+
+  row.panelParticipants.push({
+    id: crypto.randomUUID(),
+    role: proposal.category === 'moderator' ? 'moderator' : 'panelist',
+    name: proposal.name,
+    proposalId: proposal.id,
+  });
+}
+
+function removePanelParticipant(row: ProgrammeRow, participantId: string) {
+  if (!row.panelParticipants) return;
+  row.panelParticipants = row.panelParticipants.filter((item) => item.id !== participantId);
+}
+
 async function updatePhoto(proposal: SpeakerProposal, event?: Event) {
   const target = year.value;
   const current = states.get(target);
@@ -313,15 +540,43 @@ async function updatePhoto(proposal: SpeakerProposal, event?: Event) {
   current.photoBusy = proposal.speakerId;
   current.photoError = '';
   try {
-    const body = file ? new FormData() : undefined;
+    let uploadFile = file;
 
-    if (file) body?.append('file', file);
+    if (file) {
+      const validation = validateMeetupImageFile(file);
+
+      if (validation) throw new Error(validation);
+      if (file.size > HEADSHOT_DIRECT_UPLOAD_MAX_BYTES) {
+        const compressed = await compressMeetupImageForUpload(file, {
+          maxEdge: HEADSHOT_MAX_EDGE,
+          targetMaxBytes: HEADSHOT_TARGET_MAX_BYTES,
+        });
+
+        if (compressed.size < file.size || file.size > 5 * 1024 * 1024) {
+          uploadFile = compressed;
+        }
+      }
+    }
+    const body = uploadFile ? new FormData() : undefined;
+
+    if (uploadFile) body?.append('file', uploadFile);
     const response = await protectedFetch(`/api/annual-conference/${target}/programme/speakers/${proposal.speakerId}/photo`, { method: file ? 'PUT' : 'DELETE', credentials: 'include', body });
     const result = await response.json();
 
     if (!response.ok) throw new Error(result.error ?? 'Unable to update photo.');
     for (const item of current.proposals) {
-      if (item.speakerId === proposal.speakerId) item.photoUrl = result.photoUrl ? `${result.photoUrl}?updated=${++photoVersion}` : null;
+      if (item.speakerId === proposal.speakerId) {
+        if (!result.photoUrl) {
+          item.photoUrl = null;
+        } else {
+          const nextUrl = new URL(result.photoUrl, window.location.origin);
+
+          nextUrl.searchParams.set('updated', String(++photoVersion));
+          item.photoUrl = result.photoUrl.startsWith('/')
+            ? `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`
+            : nextUrl.toString();
+        }
+      }
     }
   } catch (error) {
     current.photoError = error instanceof Error ? error.message : 'Unable to update photo.';
@@ -864,6 +1119,9 @@ async function toggleDetails(id: string) {
 
     return;
   }
+  const targetRow = state.value?.draft.find((row) => row.id === id);
+
+  if (targetRow && isPanelRow(targetRow)) ensurePanelParticipantsSeeded(targetRow);
   detailsTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   activeDetailRowId.value = id;
   await nextTick();
@@ -1040,7 +1298,36 @@ async function save() {
   const identity = userId.value;
   const epoch = authEpoch;
   const submitted = JSON.stringify(current.draft);
-  const normalizedDraft = current.draft.map((row) => isSponsorRow(row) ? row : { ...row, sponsorIds: undefined });
+  const normalizedDraft = current.draft.map((row) => {
+    const base: ProgrammeRow = isSponsorRow(row) ? { ...row } : { ...row, sponsorIds: undefined };
+
+    if (!isPanelRow(base)) {
+      delete base.panelParticipants;
+
+      return base;
+    }
+
+    if (!base.panelParticipants?.length) {
+      delete base.panelParticipants;
+
+      return base;
+    }
+
+    return {
+      ...base,
+      speakerProposalIds: [],
+      panelParticipants: orderPanelParticipants(base.panelParticipants.map((item) => {
+        const proposal = current.proposals.find((candidate) => candidate.id === item.proposalId);
+
+        return {
+          id: item.id,
+          role: item.role,
+          name: proposal ? proposal.name : item.name.trim(),
+          proposalId: item.proposalId,
+        };
+      })),
+    };
+  });
   const parsed = programmeSaveSchema.safeParse({ revision: current.snapshot?.revision, rows: normalizedDraft });
 
   if (!parsed.success) {
@@ -1052,7 +1339,7 @@ async function save() {
     current.error = issue?.message ?? 'Check the programme rows.';
     if (invalidRow) {
       mobileEditingRows.set(target, invalidRow.id);
-      if (['description', 'resourceTitle', 'resourceUrl', 'speakerProposalIds', 'sponsorIds', 'room'].includes(field)) {
+      if (['description', 'resourceTitle', 'resourceUrl', 'speakerProposalIds', 'sponsorIds', 'panelParticipants', 'room'].includes(field)) {
         activeDetailRowId.value = invalidRow.id;
       }
       if (year.value === target) {
@@ -1061,6 +1348,8 @@ async function save() {
           const slot = editSlots.value.find((item) => item.rows.some((row) => row.id === invalidRow.id));
 
           if (slot) focusEditorField(`[data-slot-key="${slot.key}"] .programme-time-trigger`);
+        } else if (field === 'panelParticipants') {
+          focusEditorField('[data-panel-roster-picker] button');
         } else {
           const selectors: Record<string, string> = {
             type: '.programme-type-field button',
@@ -1368,7 +1657,14 @@ async function save() {
                           <span class="programme-all-pill">All rooms</span>
                           <div class="programme-type-field">
                             <span class="sr-only">Type</span>
-                            <AppDropdown v-model="slot.allRow.type" aria-label="Type" :options="options" :disabled="state.saving || state.loading" trigger-class="programme-type-trigger" />
+                            <AppDropdown
+                              :model-value="slot.allRow.type"
+                              aria-label="Type"
+                              :options="options"
+                              :disabled="state.saving || state.loading"
+                              trigger-class="programme-type-trigger"
+                              @update:model-value="onRowTypeChange(slot.allRow, $event)"
+                            />
                           </div>
                           <div class="programme-cell-actions">
                             <button
@@ -1377,7 +1673,7 @@ async function save() {
                               :class="{ 'has-data': hasDetails(slot.allRow), 'is-open': isExpanded(slot.allRow.id) }"
                               :aria-expanded="isExpanded(slot.allRow.id)"
                               aria-controls="programme-details-drawer"
-                              :title="isExpanded(slot.allRow.id) ? 'Hide details' : 'Description and resource'"
+                              :title="isExpanded(slot.allRow.id) ? 'Hide details' : 'Description, speakers and resource'"
                               @click="toggleDetails(slot.allRow.id)"
                             >
                               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10" /></svg>
@@ -1395,6 +1691,32 @@ async function save() {
                             </button>
                           </div>
                         </div>
+                      </div>
+                      <div
+                        v-if="(isPanelRow(slot.allRow) && sessionPanelParticipants(slot.allRow).length) || (!isPanelRow(slot.allRow) && slot.allRow.speakerProposalIds.length) || (slot.allRow.description && slot.allRow.type !== 'break')"
+                        class="programme-cell-live-meta"
+                      >
+                        <div v-if="isPanelRow(slot.allRow) && sessionPanelParticipants(slot.allRow).length" class="programme-display-speakers">
+                          <span
+                            v-for="person in sessionPanelParticipants(slot.allRow)"
+                            :key="person.id"
+                            class="programme-display-speaker"
+                          >
+                            <img v-if="person.photoUrl" :src="person.photoUrl" alt="" />
+                            <span v-else class="programme-display-initials" aria-hidden="true">{{ participantInitials(person.name) }}</span>
+                            <span>{{ person.name || 'Unnamed participant' }}</span>
+                            <span class="programme-role-tag" :class="{ 'programme-role-tag--moderator': person.role === 'moderator' }">{{ person.roleLabel }}</span>
+                          </span>
+                        </div>
+                        <div v-else-if="slot.allRow.speakerProposalIds.length" class="programme-display-speakers">
+                          <template v-for="item in sessionProposals(slot.allRow)" :key="item.id">
+                            <span v-if="item.proposal" class="programme-display-speaker">
+                              <img v-if="item.proposal.photoUrl" :src="item.proposal.photoUrl" alt="" />
+                              {{ item.proposal.name }}
+                            </span>
+                          </template>
+                        </div>
+                        <p v-if="slot.allRow.description && slot.allRow.type !== 'break'" class="programme-cell-snippet">{{ slot.allRow.description }}</p>
                       </div>
                     </div>
                   </fieldset>
@@ -1444,11 +1766,12 @@ async function save() {
                           <div class="programme-type-field">
                             <span class="sr-only">Type</span>
                             <AppDropdown
-                              v-model="slot.cells[room]!.type"
+                              :model-value="slot.cells[room]!.type"
                               aria-label="Type"
                               :options="options"
                               :disabled="state.saving || state.loading"
                               trigger-class="programme-type-trigger"
+                              @update:model-value="onRowTypeChange(slot.cells[room]!, $event)"
                             />
                           </div>
                           <div class="programme-cell-actions">
@@ -1499,8 +1822,23 @@ async function save() {
                           @input="onTitleInput(slot.cells[room]!, $event)"
                         />
 
-                        <div v-if="slot.cells[room]!.speakerProposalIds.length || (slot.cells[room]!.description && slot.cells[room]!.type !== 'break') || slot.cells[room]!.resourceUrl" class="programme-cell-live-meta">
-                          <div v-if="slot.cells[room]!.speakerProposalIds.length" class="programme-display-speakers">
+                        <div
+                          v-if="(isPanelRow(slot.cells[room]!) && sessionPanelParticipants(slot.cells[room]!).length) || (!isPanelRow(slot.cells[room]!) && slot.cells[room]!.speakerProposalIds.length) || (slot.cells[room]!.description && slot.cells[room]!.type !== 'break') || slot.cells[room]!.resourceUrl"
+                          class="programme-cell-live-meta"
+                        >
+                          <div v-if="isPanelRow(slot.cells[room]!) && sessionPanelParticipants(slot.cells[room]!).length" class="programme-display-speakers">
+                            <span
+                              v-for="person in sessionPanelParticipants(slot.cells[room]!)"
+                              :key="person.id"
+                              class="programme-display-speaker"
+                            >
+                              <img v-if="person.photoUrl" :src="person.photoUrl" alt="" />
+                              <span v-else class="programme-display-initials" aria-hidden="true">{{ participantInitials(person.name) }}</span>
+                              <span>{{ person.name || 'Unnamed participant' }}</span>
+                              <span class="programme-role-tag" :class="{ 'programme-role-tag--moderator': person.role === 'moderator' }">{{ person.roleLabel }}</span>
+                            </span>
+                          </div>
+                          <div v-else-if="slot.cells[room]!.speakerProposalIds.length" class="programme-display-speakers">
                             <template v-for="item in sessionProposals(slot.cells[room]!)" :key="item.id">
                               <span v-if="item.proposal" class="programme-display-speaker">
                                 <img v-if="item.proposal.photoUrl" :src="item.proposal.photoUrl" alt="" />
@@ -1588,6 +1926,33 @@ async function save() {
                       <p v-if="slot.allRow.speaker" class="programme-cell-speaker">{{ slot.allRow.speaker }}</p>
                       <h2>{{ slot.allRow.title }}</h2>
                       <p v-if="slot.allRow.description && slot.allRow.type !== 'break'" class="programme-cell-desc">{{ slot.allRow.description }}</p>
+                      <div v-if="isPanelRow(slot.allRow) && sessionPanelParticipants(slot.allRow).length" class="programme-display-speakers">
+                        <template v-for="person in sessionPanelParticipants(slot.allRow)" :key="person.id">
+                          <span v-if="!person.unavailableProposal" class="programme-display-speaker">
+                            <img v-if="person.photoUrl" :src="person.photoUrl" alt="" />
+                            <span v-else class="programme-display-initials" aria-hidden="true">{{ participantInitials(person.name) }}</span>
+                            <a
+                              v-if="person.profileUrl"
+                              :href="person.profileUrl"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              class="programme-display-person-link"
+                            >{{ person.name }}</a>
+                            <span v-else>{{ person.name }}</span>
+                            <span class="programme-role-tag" :class="{ 'programme-role-tag--moderator': person.role === 'moderator' }">{{ person.roleLabel }}</span>
+                          </span>
+                          <span v-else-if="!state.speakersLoading" class="programme-display-speaker">{{ state.speakersError ? 'Speakers unavailable' : 'Unavailable proposal' }}</span>
+                        </template>
+                      </div>
+                      <div v-else-if="slot.allRow.speakerProposalIds?.length" class="programme-display-speakers">
+                        <template v-for="item in sessionProposals(slot.allRow)" :key="item.id">
+                          <span v-if="item.proposal" class="programme-display-speaker">
+                            <img v-if="item.proposal.photoUrl" :src="item.proposal.photoUrl" alt="" />
+                            {{ item.proposal.name }}
+                          </span>
+                          <span v-else-if="!state.speakersLoading" class="programme-display-speaker">{{ state.speakersError ? 'Speakers unavailable' : 'Unavailable proposal' }}</span>
+                        </template>
+                      </div>
                       <a v-if="slot.allRow.resourceUrl" :href="slot.allRow.resourceUrl" target="_blank" rel="noopener noreferrer">{{ slot.allRow.resourceTitle || 'Open resource' }}</a>
                       <div v-if="slot.allRow.sponsorIds?.length" class="programme-display-speakers">
                         <span v-for="sponsor in sessionSponsors(slot.allRow)" :key="sponsor.id" class="programme-display-speaker">Supported by {{ sponsor.name }}</span>
@@ -1614,7 +1979,25 @@ async function save() {
                     <p v-if="slot.cells[room]!.speaker" class="programme-cell-speaker">{{ slot.cells[room]!.speaker }}</p>
                     <h2>{{ slot.cells[room]!.title }}</h2>
                     <p v-if="slot.cells[room]!.description && slot.cells[room]!.type !== 'break'" class="programme-cell-desc">{{ slot.cells[room]!.description }}</p>
-                    <div v-if="slot.cells[room]!.speakerProposalIds?.length" class="programme-display-speakers">
+                    <div v-if="isPanelRow(slot.cells[room]!) && sessionPanelParticipants(slot.cells[room]!).length" class="programme-display-speakers">
+                      <template v-for="person in sessionPanelParticipants(slot.cells[room]!)" :key="person.id">
+                        <span v-if="!person.unavailableProposal" class="programme-display-speaker">
+                          <img v-if="person.photoUrl" :src="person.photoUrl" alt="" />
+                          <span v-else class="programme-display-initials" aria-hidden="true">{{ participantInitials(person.name) }}</span>
+                          <a
+                            v-if="person.profileUrl"
+                            :href="person.profileUrl"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="programme-display-person-link"
+                          >{{ person.name }}</a>
+                          <span v-else>{{ person.name }}</span>
+                          <span class="programme-role-tag" :class="{ 'programme-role-tag--moderator': person.role === 'moderator' }">{{ person.roleLabel }}</span>
+                        </span>
+                        <span v-else-if="!state.speakersLoading" class="programme-display-speaker">{{ state.speakersError ? 'Speakers unavailable' : 'Unavailable proposal' }}</span>
+                      </template>
+                    </div>
+                    <div v-else-if="slot.cells[room]!.speakerProposalIds?.length" class="programme-display-speakers">
                       <template v-for="item in sessionProposals(slot.cells[room]!)" :key="item.id">
                         <span v-if="item.proposal" class="programme-display-speaker">
                           <img v-if="item.proposal.photoUrl" :src="item.proposal.photoUrl" alt="" />
@@ -1707,11 +2090,101 @@ async function save() {
                     @update:model-value="activeDetailRow.room = $event as ProgrammeRoom"
                   />
                 </div>
-                <div class="programme-speakers">
+                <div v-if="isPanelRow(activeDetailRow)" class="programme-panel-section">
+                  <div class="programme-panel-header">
+                    <span class="programme-panel-title">Moderator &amp; panelists</span>
+                    <RouterLink
+                      :to="{ path: `/admin/c/${year}/speakers`, query: { section: 'participation' } }"
+                      class="text-action text-xs font-semibold text-dc-pink underline"
+                    >
+                      Manage in Speakers ↗
+                    </RouterLink>
+                  </div>
+                  <p class="programme-help">
+                    {{ state.canManagePhotos
+                      ? 'Pick moderators and panelists from the confirmed Speakers Participation lineup.'
+                      : 'Panel assignments require programme management access.' }}
+                  </p>
+
+                  <div v-if="state.proposals.length" data-panel-roster-picker class="programme-panel-proposal-picker">
+                    <AppDropdown
+                      :model-value="''"
+                      aria-label="Add confirmed speaker, moderator, or panelist to panel"
+                      placeholder="Add from confirmed lineup…"
+                      density="compact"
+                      :options="availablePanelProposalOptions"
+                      :disabled="state.speakersLoading || !!state.speakersError || !state.canManagePhotos || state.saving || state.loading || (activeDetailRow.panelParticipants?.length ?? 0) >= 16 || !availablePanelProposalOptions.some((option) => !option.disabled)"
+                      teleport
+                      @update:model-value="addProposalPanelParticipant(activeDetailRow, $event)"
+                    />
+                  </div>
+                  <p v-else-if="!state.speakersLoading && !state.speakersError" class="programme-help">
+                    No confirmed speakers, moderators, or panelists yet. Add them in Speakers → Participation first.
+                  </p>
+                  <p v-if="state.speakersLoading" class="programme-help">Loading confirmed lineup…</p>
+                  <p v-else-if="state.speakersError" role="alert" class="programme-error">{{ state.speakersError }} <button type="button" @click="loadSpeakers(year)">Try again</button></p>
+
+                  <div v-if="activeDetailRow.panelParticipants?.length" class="programme-panel-list">
+                    <div
+                      v-for="participant in activeDetailRow.panelParticipants"
+                      :key="participant.id"
+                      :data-panel-participant="participant.id"
+                      class="programme-panel-card"
+                      :class="{ 'programme-panel-card--moderator': participant.role === 'moderator' }"
+                    >
+                      <div class="programme-panel-card-top">
+                        <img
+                          v-if="panelParticipantPreviewPhotoUrl(participant)"
+                          :src="panelParticipantPreviewPhotoUrl(participant)!"
+                          :alt="participant.name ? `Photo of ${participant.name}` : 'Participant photo'"
+                          class="programme-photo"
+                        />
+                        <span v-else class="programme-photo programme-photo--initials" aria-hidden="true">
+                          {{ participantInitials(state.proposals.find((item) => item.id === participant.proposalId)?.name ?? participant.name) }}
+                        </span>
+
+                        <div class="programme-panel-identity">
+                          <strong>{{ state.proposals.find((item) => item.id === participant.proposalId)?.name ?? participant.name }}</strong>
+                          <span v-if="state.proposals.find((item) => item.id === participant.proposalId)" class="programme-panel-proposal-meta">
+                            {{ proposalCategoryLabel(state.proposals.find((item) => item.id === participant.proposalId)!) }} · {{ state.proposals.find((item) => item.id === participant.proposalId)?.title }}
+                          </span>
+                          <span v-else-if="!state.speakersLoading" class="programme-panel-unavailable">
+                            Person is no longer in the confirmed lineup and is hidden publicly.
+                          </span>
+                        </div>
+
+                        <div class="programme-panel-card-controls">
+                          <AppDropdown
+                            v-model="participant.role"
+                            aria-label="Participant role"
+                            density="slim"
+                            menu-align="right"
+                            :options="panelRoleOptions"
+                            :disabled="!state.canManagePhotos || state.saving || state.loading"
+                            teleport
+                            trigger-class="programme-panel-role-trigger"
+                          />
+                          <button
+                            type="button"
+                            class="programme-panel-remove"
+                            :disabled="!state.canManagePhotos || state.saving || state.loading"
+                            :aria-label="`Remove ${participant.name || 'participant'}`"
+                            title="Remove from panel"
+                            @click="removePanelParticipant(activeDetailRow, participant.id)"
+                          >
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <p v-else class="programme-panel-empty">No moderator or panelists selected yet.</p>
+                </div>
+                <div v-else class="programme-speakers">
                   <AppMultiSelectDropdown
                     :model-value="activeDetailRow.speakerProposalIds"
-                    :options="[...state.proposals.map((proposal) => ({ value: proposal.id, label: `${proposal.name} · ${proposal.title}` })), ...activeDetailRow.speakerProposalIds.filter((id) => !state?.proposals.some((proposal) => proposal.id === id)).map((id) => ({ value: id, label: `Unavailable proposal (${id})` }))]"
-                    label="Accepted speaker proposals"
+                    :options="[...state.proposals.map((proposal) => ({ value: proposal.id, label: proposalOptionLabel(proposal) })), ...activeDetailRow.speakerProposalIds.filter((id) => !state?.proposals.some((proposal) => proposal.id === id)).map((id) => ({ value: id, label: `Unavailable speaker (${id})` }))]"
+                    label="Confirmed speakers"
                     placeholder="No speakers selected"
                     :disabled="state.speakersLoading || !!state.speakersError || !state.canManagePhotos"
                     teleport
@@ -2704,6 +3177,250 @@ async function save() {
   object-fit: cover;
 }
 
+.programme-display-initials {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: #f5f2e8;
+  border: 1px solid #e0ddd4;
+  color: #444;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  flex: none;
+}
+
+.programme-display-person-link {
+  color: #b10d62;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: .16em;
+}
+
+.programme-role-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid #e0ddd4;
+  background: #faf8f2;
+  color: #555;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.programme-role-tag--moderator {
+  border-color: #d8c92b;
+  background: #fefce8;
+  color: #111;
+}
+
+/* PANEL PARTICIPANTS SECTION IN DRAWER */
+.programme-panel-section {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.programme-panel-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.programme-panel-title {
+  color: #111;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.programme-panel-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.programme-panel-add-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid #d5d1c7;
+  border-radius: 6px;
+  background: #fff;
+  color: #111;
+  font-size: 12.5px;
+  font-weight: 700;
+  transition: background-color 150ms cubic-bezier(.4, 0, .2, 1), border-color 150ms cubic-bezier(.4, 0, .2, 1);
+}
+
+.programme-panel-add-btn:disabled {
+  opacity: .45;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .programme-panel-add-btn:enabled:hover {
+    background: #faf8f2;
+    border-color: #bfb9ac;
+  }
+}
+
+.programme-panel-proposal-picker {
+  min-width: 0;
+}
+
+.programme-panel-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.programme-panel-card {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #e0ddd4;
+  border-radius: 8px;
+  background: #faf8f2;
+}
+
+.programme-panel-card--moderator {
+  border-color: #dfd367;
+  background: #fefef5;
+}
+
+.programme-panel-card-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.programme-photo--initials {
+  display: inline-grid;
+  place-items: center;
+  background: #ede9dd;
+  border: 1px solid #dcd7c9;
+  color: #333;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .02em;
+}
+
+.programme-panel-identity {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  font-size: 13.5px;
+}
+
+.programme-panel-identity strong {
+  color: #111;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.programme-panel-proposal-meta {
+  color: #555;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.programme-panel-unavailable {
+  color: #a00035;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.programme-panel-card-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.programme-panel-card-controls :deep(.programme-panel-role-trigger) {
+  min-height: 32px !important;
+  padding: 3px 8px !important;
+  border-radius: 6px !important;
+  border-color: #d8d4c9 !important;
+  background: #fff !important;
+  font-size: 12.5px !important;
+  font-weight: 700 !important;
+}
+
+.programme-panel-card--moderator .programme-panel-card-controls :deep(.programme-panel-role-trigger) {
+  border-color: #d8c92b !important;
+  background: #fefce8 !important;
+}
+
+.programme-panel-remove {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: hsl(var(--destructive) / .8);
+  transition: background-color 150ms cubic-bezier(.4, 0, .2, 1), color 150ms cubic-bezier(.4, 0, .2, 1);
+}
+
+.programme-panel-remove svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .programme-panel-remove:enabled:hover {
+    background: hsl(var(--destructive) / .08);
+    color: hsl(var(--destructive));
+  }
+}
+
+.programme-panel-card-bottom {
+  display: grid;
+  gap: 4px;
+}
+
+.programme-panel-input.app-form-control {
+  min-height: 36px;
+  height: 36px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #fff;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.programme-panel-input--url.app-form-control {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.programme-panel-empty {
+  padding: 10px 12px;
+  border: 1px dashed #d8d4c9;
+  border-radius: 6px;
+  background: #faf8f2;
+  color: #666;
+  font-size: 13px;
+  font-weight: 400;
+}
+
 .programme-edit-button {
   display: inline-flex;
   align-items: center;
@@ -3082,8 +3799,29 @@ async function save() {
   }
 
   .programme-paste-trigger,
-  .programme-foot-btn {
+  .programme-foot-btn,
+  .programme-panel-add-btn {
     min-height: 44px;
+  }
+
+  .programme-panel-card-top {
+    flex-wrap: wrap;
+  }
+
+  .programme-panel-card-controls {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .programme-panel-remove {
+    width: 44px;
+    height: 44px;
+  }
+
+  .programme-panel-input.app-form-control {
+    min-height: 44px;
+    height: 44px;
+    font-size: 16px;
   }
 }
 
@@ -3091,6 +3829,8 @@ async function save() {
   .programme-cell-editor,
   .programme-cell-add,
   .programme-edit-button,
+  .programme-panel-add-btn,
+  .programme-panel-remove,
   .programme-inline-speaker.app-form-control::placeholder,
   .programme-drawer-enter-active,
   .programme-drawer-leave-active,

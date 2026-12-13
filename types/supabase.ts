@@ -756,7 +756,9 @@ export interface Database {
           edition_id: string;
           speaker_submission_id: string | null;
           speaker_name: string;
-          speaker_email: string;
+          speaker_email: string | null;
+          participant_category: 'speaker' | 'moderator' | 'panelist';
+          profile_url: string | null;
           title: string;
           topic: string;
           session_type:
@@ -785,7 +787,13 @@ export interface Database {
           created_at: string;
           updated_at: string;
         };
-        Insert: Omit<Database['public']['Tables']['annual_conference_sessions']['Row'], 'id' | 'created_at' | 'updated_at'> & { id?: string; created_at?: string; updated_at?: string };
+        Insert: Omit<Database['public']['Tables']['annual_conference_sessions']['Row'], 'id' | 'participant_category' | 'profile_url' | 'created_at' | 'updated_at'> & {
+          id?: string;
+          participant_category?: 'speaker' | 'moderator' | 'panelist';
+          profile_url?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
         Update: Partial<Database['public']['Tables']['annual_conference_sessions']['Insert']>;
         Relationships: [];
       };
