@@ -14,7 +14,7 @@ import {
 
 describe('annual conference leaf capabilities', () => {
   it('gives owners all known leaves even with denials and grants restricted members nothing by default', () => {
-    expect(effectiveAnnualConferenceCapabilities({ role: 'owner', overrides: [{ capability: 'finance.view', enabled: false }] })).toEqual(ANNUAL_CONFERENCE_CAPABILITIES);
+    expect(effectiveAnnualConferenceCapabilities({ role: 'owner', overrides: [{ capability: 'programme.view', enabled: false }] })).toEqual(ANNUAL_CONFERENCE_CAPABILITIES);
     expect(effectiveAnnualConferenceCapabilities({ role: 'member', isPlanningOwner: true })).toEqual([]);
     expect(effectiveAnnualConferenceCapabilities({ role: 'member', grants: ['speakers.delivery.retry'] })).toEqual(['speakers.delivery.view', 'speakers.delivery.retry']);
   });
@@ -93,10 +93,10 @@ describe('annual conference capability gates', () => {
     const cycle: { any: unknown[] } = { any: [] };
 
     cycle.any.push(cycle);
-    for (const invalid of [null, {}, { all: [] }, { any: [] }, { not: { capability: 'finance.view' } },
-      { capability: 'registration.view' }, { capability: 'unknown' }, { capability: 'finance.view', any: [] }, cycle]) {
-      expect(evaluateAnnualConferenceCapabilityGate(['finance.view'], invalid)).toBe(false);
-      expect(evaluateAnnualConferenceCapabilityGate(['finance.view'], { any: [{ capability: 'finance.view' }, invalid] })).toBe(false);
+    for (const invalid of [null, {}, { all: [] }, { any: [] }, { not: { capability: 'programme.view' } },
+      { capability: 'registration.view' }, { capability: 'unknown' }, { capability: 'programme.view', any: [] }, cycle]) {
+      expect(evaluateAnnualConferenceCapabilityGate(['programme.view'], invalid)).toBe(false);
+      expect(evaluateAnnualConferenceCapabilityGate(['programme.view'], { any: [{ capability: 'programme.view' }, invalid] })).toBe(false);
     }
   });
 

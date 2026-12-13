@@ -16,6 +16,7 @@ import {
 import { readData, updateData } from '@/lib/mock-db';
 import { getSupabaseAdminClient, isSupabaseRuntimeEnabled } from '@/lib/supabase/server';
 import { createAnnualConferenceProgrammeRepository } from '@/server/annual-conference-programme-repository';
+import { downloadCachedStorageObject, evictCachedStorageObject } from '@/server/http/storage-edge-cache';
 
 const SPONSORS_MOCK_FILE = 'annual-conference-website-sponsors';
 const SEEDED_EDITIONS_MOCK_FILE = 'annual-conference-website-sponsors-seeded';
@@ -211,6 +212,7 @@ export function createAnnualConferenceWebsiteSponsorsRepository(c?: Context) {
       .from(DEVCON26_SOCIAL_CARD_BUCKET)
       .remove([storagePath])
       .catch(() => undefined);
+    await evictCachedStorageObject(c, DEVCON26_SOCIAL_CARD_BUCKET, storagePath);
   }
 
   async function ensureSeeded(editionId: string, year: number): Promise<boolean> {
@@ -357,18 +359,20 @@ export function createAnnualConferenceWebsiteSponsorsRepository(c?: Context) {
         return { bytes, contentType };
       }
 
-      const download = await getSupabaseAdminClient(c).storage
-        .from(DEVCON26_SOCIAL_CARD_BUCKET)
-        .download(sponsor.logo_storage_path);
+      const cached = await downloadCachedStorageObject(
+        c,
+        DEVCON26_SOCIAL_CARD_BUCKET,
+        sponsor.logo_storage_path,
+        { maxBytes: MAX_WEBSITE_SPONSOR_LOGO_BYTES },
+      );
 
-      if (download.error || !download.data) return null;
+      if (!cached) return null;
 
-      const bytes = new Uint8Array(await download.data.arrayBuffer());
-      const contentType = sniffWebsiteSponsorLogoType(bytes);
+      const contentType = sniffWebsiteSponsorLogoType(cached.bytes);
 
-      if (!contentType || bytes.byteLength > MAX_WEBSITE_SPONSOR_LOGO_BYTES) return null;
+      if (!contentType || cached.bytes.byteLength > MAX_WEBSITE_SPONSOR_LOGO_BYTES) return null;
 
-      return { bytes, contentType };
+      return { bytes: cached.bytes, contentType };
     },
 
     async create(input: {

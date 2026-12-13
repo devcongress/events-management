@@ -6,14 +6,7 @@ describe('monthly finance retirement', () => {
     expect(app.routes.filter((route) => route.path.startsWith('/api/events/:eventId/finance'))).toEqual([]);
   });
 
-  it('retains Annual Conference finance reads and mutations', () => {
-    const financeRoutes = app.routes.filter((route) => route.path.startsWith('/api/annual-conference/:year/finance'));
-
-    expect(financeRoutes.map(({ method, path }) => `${method} ${path}`)).toEqual(expect.arrayContaining([
-      'GET /api/annual-conference/:year/finance',
-      'POST /api/annual-conference/:year/finance/budgets',
-      'POST /api/annual-conference/:year/finance/entries',
-      'POST /api/annual-conference/:year/finance/entries/:entryId/receipts',
-    ]));
+  it('does not register Annual Conference finance endpoints', () => {
+    expect(app.routes.filter((route) => route.path.startsWith('/api/annual-conference/:year/finance'))).toEqual([]);
   });
 });

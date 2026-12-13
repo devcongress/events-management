@@ -52,7 +52,9 @@ const DATABASE_DUMPS = [
 
 type BackupArguments = {
   help: boolean;
+  inventoryOutput: string | null;
   preflight: boolean;
+  skipStorage: boolean;
 };
 
 type BackupConfig = {
@@ -84,12 +86,22 @@ type DatabaseSummary = {
 type StorageSummary = {
   bucket: string;
   bytes: number;
+  mode: 'full' | 'inventory-only';
   objects: number;
+};
+
+export type StorageObjectEntry = {
+  id: string;
+  path: string;
+  size: number;
+  updatedAt: string | null;
 };
 
 export function parseBackupArguments(args: string[]): BackupArguments {
   let help = false;
+  let inventoryOutput: string | null = null;
   let preflight = false;
+  let skipStorage = false;
 
   for (const argument of args) {
     if (argument === '--') continue;
@@ -101,11 +113,22 @@ export function parseBackupArguments(args: string[]): BackupArguments {
       preflight = true;
       continue;
     }
+    if (argument === '--skip-storage') {
+      skipStorage = true;
+      continue;
+    }
+    if (argument.startsWith('--inventory-output=')) {
+      const target = argument.slice('--inventory-output='.length).trim();
+
+      if (!target) throw new Error('--inventory-output requires a file path.');
+      inventoryOutput = target;
+      continue;
+    }
 
     throw new Error(`Unknown argument: ${argument}`);
   }
 
-  return { help, preflight };
+  return { help, inventoryOutput, preflight, skipStorage };
 }
 
 export function parseBucketNames(value: string | undefined): string[] {
@@ -309,8 +332,21 @@ async function runCommand(command: string, args: string[], secrets: string[] = [
   });
 }
 
+function databaseSecrets(config: BackupConfig): string[] {
+  const rawPassword = new URL(config.databaseUrl).password;
+  let decodedPassword = rawPassword;
+
+  try {
+    decodedPassword = decodeURIComponent(rawPassword);
+  } catch {
+    decodedPassword = rawPassword;
+  }
+
+  return [...new Set([config.databaseUrl, rawPassword, decodedPassword, config.serviceRoleKey].filter(Boolean))];
+}
+
 async function checkDependencies(config: BackupConfig) {
-  const secrets = [config.databaseUrl, new URL(config.databaseUrl).password, config.serviceRoleKey];
+  const secrets = databaseSecrets(config);
   const supabase = await runCommand('supabase', ['--version'], secrets);
   const docker = await runCommand('docker', ['version', '--format', '{{.Server.Version}}'], secrets);
   const age = await runCommand('age', ['--version'], secrets);
@@ -330,7 +366,7 @@ async function checkDependencies(config: BackupConfig) {
 
 async function dumpDatabase(config: BackupConfig, databaseDirectory: string): Promise<DatabaseSummary> {
   await mkdir(databaseDirectory, { recursive: true, mode: 0o700 });
-  const databasePassword = new URL(config.databaseUrl).password;
+  const secrets = databaseSecrets(config);
   const completedDumps: string[] = [];
   let migrationHistory: DatabaseSummary['migrationHistory'] = 'included';
 
@@ -346,7 +382,7 @@ async function dumpDatabase(config: BackupConfig, databaseDirectory: string): Pr
         '--file',
         join(databaseDirectory, dump.name),
         ...dump.args,
-      ], [config.databaseUrl, databasePassword, config.serviceRoleKey]);
+      ], secrets);
       completedDumps.push(`database/${dump.name}`);
     } catch (error) {
       if (!dump.optionalSchema || !isMissingSchemaDumpError(error)) throw error;
@@ -366,8 +402,11 @@ async function dumpDatabase(config: BackupConfig, databaseDirectory: string): Pr
   return { dumps: completedDumps, migrationHistory };
 }
 
-async function listStorageObjects(client: SupabaseClient, bucket: string): Promise<string[]> {
-  const objects: string[] = [];
+export async function listStorageObjectEntries(
+  client: SupabaseClient,
+  bucket: string,
+): Promise<StorageObjectEntry[]> {
+  const objects: StorageObjectEntry[] = [];
   const pageSize = 100;
 
   async function visit(prefix: string): Promise<void> {
@@ -385,8 +424,21 @@ async function listStorageObjects(client: SupabaseClient, bucket: string): Promi
       for (const entry of result.data) {
         const objectPath = prefix ? `${prefix}/${entry.name}` : entry.name;
 
-        if (entry.id === null) await visit(objectPath);
-        else objects.push(objectPath);
+        if (entry.id === null) {
+          await visit(objectPath);
+        } else {
+          const rawSize = (entry.metadata as { size?: unknown } | null)?.size;
+          const size = typeof rawSize === 'number' && Number.isFinite(rawSize)
+            ? rawSize
+            : Number(rawSize ?? 0) || 0;
+
+          objects.push({
+            id: String(entry.id),
+            path: objectPath,
+            size,
+            updatedAt: typeof entry.updated_at === 'string' ? entry.updated_at : null,
+          });
+        }
       }
 
       if (result.data.length < pageSize) break;
@@ -395,7 +447,11 @@ async function listStorageObjects(client: SupabaseClient, bucket: string): Promi
 
   await visit('');
 
-  return objects.sort();
+  return objects.sort((left, right) => left.path.localeCompare(right.path));
+}
+
+async function listStorageObjects(client: SupabaseClient, bucket: string): Promise<string[]> {
+  return (await listStorageObjectEntries(client, bucket)).map((entry) => entry.path);
 }
 
 async function downloadStorageBucket(
@@ -438,7 +494,7 @@ async function downloadStorageBucket(
 
   if (failedWorker) throw failedWorker.reason;
 
-  return { bucket, bytes: downloadedBytes, objects: objectPaths.length };
+  return { bucket, bytes: downloadedBytes, mode: 'full', objects: objectPaths.length };
 }
 
 export function createBackupStorageClient(supabaseUrl: string, serviceRoleKey: string): SupabaseClient {
@@ -446,6 +502,51 @@ export function createBackupStorageClient(supabaseUrl: string, serviceRoleKey: s
     auth: { autoRefreshToken: false, persistSession: false },
     realtime: { transport: WebSocket },
   });
+}
+
+async function inventoryStorage(
+  config: BackupConfig,
+  storageDirectory: string,
+  externalInventoryOutput?: string | null,
+): Promise<StorageSummary[]> {
+  await mkdir(storageDirectory, { recursive: true, mode: 0o700 });
+  const client = createBackupStorageClient(config.supabaseUrl, config.serviceRoleKey);
+  const summaries: StorageSummary[] = [];
+  const inventory: Record<string, StorageObjectEntry[]> = {};
+
+  for (const bucket of config.buckets) {
+    console.log(`Storage: listing ${bucket} inventory without downloading blobs`);
+    const entries = await listStorageObjectEntries(client, bucket);
+
+    for (const entry of entries) {
+      safeStorageDestination(join(storageDirectory, bucket), entry.path);
+    }
+    const totalBytes = entries.reduce((sum, entry) => sum + entry.size, 0);
+
+    inventory[bucket] = entries;
+    summaries.push({
+      bucket,
+      bytes: totalBytes,
+      mode: 'inventory-only',
+      objects: entries.length,
+    });
+    console.log(`Storage inventory: ${bucket} — ${entries.length} objects (${totalBytes} bytes listed, 0 bytes downloaded)`);
+  }
+
+  const payload = `${JSON.stringify({ mode: 'inventory-only', buckets: inventory }, null, 2)}\n`;
+
+  await writeFile(join(storageDirectory, 'inventory.json'), payload, { mode: 0o600 });
+  if (externalInventoryOutput) {
+    const resolvedOut = resolve(externalInventoryOutput);
+
+    if (isPathInside(REPO_ROOT, resolvedOut)) {
+      throw new Error('--inventory-output must be outside the repository.');
+    }
+    await mkdir(dirname(resolvedOut), { recursive: true, mode: 0o700 });
+    await writeFile(resolvedOut, payload, { mode: 0o600 });
+  }
+
+  return summaries;
 }
 
 async function downloadStorage(config: BackupConfig, storageDirectory: string): Promise<StorageSummary[]> {
@@ -515,6 +616,7 @@ async function createManifest(
   createdAt: string,
   database: DatabaseSummary,
   storage: StorageSummary[],
+  storageMode: 'full' | 'inventory-only',
 ) {
   const gitResult = await runCommand('git', ['rev-parse', 'HEAD']);
   const supabaseResult = await runCommand('supabase', ['--version']);
@@ -527,6 +629,7 @@ async function createManifest(
     gitCommit: gitResult.stdout.trim(),
     supabaseCliVersion: supabaseResult.stdout.trim(),
     consistency: 'Logical backup; database dump components and Storage objects are captured sequentially.',
+    storageMode,
     database,
     storage,
     files,
@@ -543,7 +646,10 @@ function backupTimestamp(date = new Date()): string {
   return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
 }
 
-async function executeBackup(config: BackupConfig) {
+async function executeBackup(
+  config: BackupConfig,
+  options: { inventoryOutput?: string | null; skipStorage?: boolean } = {},
+) {
   await mkdir(config.outputDirectory, { recursive: true, mode: 0o700 });
   const outputRoot = await realpath(config.outputDirectory);
 
@@ -560,14 +666,18 @@ async function executeBackup(config: BackupConfig) {
   const temporaryArchive = join(outputRoot, `.supabase-${timestamp}-${randomUUID()}.tar.gz`);
   const temporaryEncryptedArchive = `${temporaryArchive}.age`;
   const finalArchive = join(outputRoot, `events-management-supabase-${timestamp}.tar.gz.age`);
+  const skipStorage = options.skipStorage ?? false;
+  const storageMode = skipStorage ? 'inventory-only' : 'full';
   let completed = false;
 
   try {
     await chmod(stagingDirectory, 0o700);
     const database = await dumpDatabase(config, join(stagingDirectory, 'database'));
-    const storage = await downloadStorage(config, join(stagingDirectory, 'storage'));
+    const storage = skipStorage
+      ? await inventoryStorage(config, join(stagingDirectory, 'storage'), options.inventoryOutput)
+      : await downloadStorage(config, join(stagingDirectory, 'storage'));
 
-    await createManifest(config, stagingDirectory, createdAt, database, storage);
+    await createManifest(config, stagingDirectory, createdAt, database, storage, storageMode);
 
     console.log('Archive: packaging plaintext staging data');
     await runCommand('tar', ['-czf', temporaryArchive, '-C', stagingDirectory, '.']);
@@ -618,7 +728,10 @@ async function main() {
     return;
   }
 
-  await executeBackup(config);
+  await executeBackup(config, {
+    inventoryOutput: args.inventoryOutput,
+    skipStorage: args.skipStorage,
+  });
 }
 
 const invokedPath = process.argv[1] ? pathToFileURL(resolve(process.argv[1])).href : '';

@@ -15,6 +15,7 @@ import {
   getSupabaseAnnualConferenceSocialCardCollection,
   getSupabasePublicAnnualConferenceSocialCard,
   issueSupabaseAnnualConferenceSocialCardDelivery,
+  removeSocialCardStorageObject,
   updateSupabaseAnnualConferenceSocialCard,
   uploadSupabaseAnnualConferenceSocialCardPhoto,
 } from '@/lib/supabase/annual-conference-social-cards';
@@ -23,6 +24,7 @@ import { requireAdmin } from '@/lib/supabase/admin-auth';
 import { getAnnualConferenceEditionByYear } from '@/server/annual-conference-request';
 import { envValue } from '@/server/env';
 import type { AppBindings } from '@/server/http/app-bindings';
+import { downloadCachedStorageObject } from '@/server/http/storage-edge-cache';
 import { recordProtectedMutationAudit } from '@/server/protected-mutation';
 import { secureSharedSecret } from '@/lib/security/shared-secret';
 import { verifyAnnualConferenceSocialCardBuyerGrant } from '@/lib/annual-conference-social-card-buyer-grant';
@@ -266,14 +268,24 @@ export function registerAnnualConferenceSocialCardRoutes(app: Hono<AppBindings>)
     if (fileError) return c.json({ error: fileError }, 400);
 
     try {
+      const previousPath = card.photo_path;
       const photoPath = await uploadSupabaseAnnualConferenceSocialCardPhoto(card.id, file, c);
       const updated = await updateSupabaseAnnualConferenceSocialCard(card.id, { photoPath }, c);
 
-      if (!updated) return unavailable(c);
+      if (!updated) {
+        await removeSocialCardStorageObject(photoPath, c);
+
+        return unavailable(c);
+      }
+      if (previousPath && previousPath !== photoPath) {
+        await removeSocialCardStorageObject(previousPath, c);
+      }
 
       return c.json({ card: managementCardResponse(updated) });
-    } catch {
-      return c.json({ error: 'Unable to save the social-card photo.' }, 500);
+    } catch (cause) {
+      const mismatch = cause instanceof Error && cause.message.includes('Image content does not match');
+
+      return c.json({ error: mismatch ? cause.message : 'Unable to save the social-card photo.' }, mismatch ? 400 : 500);
     }
   });
 
@@ -287,12 +299,16 @@ export function registerAnnualConferenceSocialCardRoutes(app: Hono<AppBindings>)
 
     if (card === undefined) return unavailable(c);
     if (!card?.photo_path) return c.json({ error: 'Social-card image not found.' }, 404);
-    const result = await getSupabaseAdminClient(c).storage.from(DEVCON26_SOCIAL_CARD_BUCKET).download(card.photo_path);
+    const cached = await downloadCachedStorageObject(c, DEVCON26_SOCIAL_CARD_BUCKET, card.photo_path, {
+      maxBytes: 5 * 1024 * 1024,
+      requireRasterImage: true,
+    });
 
-    if (result.error) return c.json({ error: 'Social-card image not found.' }, 404);
-    c.header('Content-Type', result.data.type || 'application/octet-stream');
+    if (!cached) return c.json({ error: 'Social-card image not found.' }, 404);
+    c.header('Content-Type', cached.contentType);
+    c.header('X-Content-Type-Options', 'nosniff');
 
-    return c.body(await result.data.arrayBuffer());
+    return c.body(cached.bytes);
   });
 
   app.post('/api/annual-conference/:year/social-cards/deliveries', async (c) => {
@@ -402,14 +418,24 @@ export function registerAnnualConferenceSocialCardRoutes(app: Hono<AppBindings>)
 
     if (fileError) return c.json({ error: fileError }, 400);
     try {
+      const previousPath = card.photo_path;
       const photoPath = await uploadSupabaseAnnualConferenceSocialCardPhoto(card.id, file, c);
       const updated = await updateSupabaseAnnualConferenceSocialCard(card.id, { photoPath }, c);
 
-      if (!updated) return unavailable(c);
+      if (!updated) {
+        await removeSocialCardStorageObject(photoPath, c);
+
+        return unavailable(c);
+      }
+      if (previousPath && previousPath !== photoPath) {
+        await removeSocialCardStorageObject(previousPath, c);
+      }
 
       return c.json({ card: managementCardResponse(updated) });
-    } catch {
-      return c.json({ error: 'Unable to save the social-card photo.' }, 500);
+    } catch (cause) {
+      const mismatch = cause instanceof Error && cause.message.includes('Image content does not match');
+
+      return c.json({ error: mismatch ? cause.message : 'Unable to save the social-card photo.' }, mismatch ? 400 : 500);
     }
   });
 
@@ -420,13 +446,17 @@ export function registerAnnualConferenceSocialCardRoutes(app: Hono<AppBindings>)
     if (card === undefined) return unavailable(c);
     if (!card) return c.json({ error: 'This ticket card is no longer available.' }, 404);
     if (!card.photo_path) return c.json({ error: 'Social-card image not found.' }, 404);
-    const result = await getSupabaseAdminClient(c).storage.from(DEVCON26_SOCIAL_CARD_BUCKET).download(card.photo_path);
+    const cached = await downloadCachedStorageObject(c, DEVCON26_SOCIAL_CARD_BUCKET, card.photo_path, {
+      maxBytes: 5 * 1024 * 1024,
+      requireRasterImage: true,
+    });
 
-    if (result.error) return c.json({ error: 'Social-card image not found.' }, 404);
+    if (!cached) return c.json({ error: 'Social-card image not found.' }, 404);
 
-    c.header('Content-Type', result.data.type || 'application/octet-stream');
+    c.header('Content-Type', cached.contentType);
+    c.header('X-Content-Type-Options', 'nosniff');
 
-    return c.body(await result.data.arrayBuffer());
+    return c.body(cached.bytes);
   });
 
   for (const action of ['publish', 'revoke'] as const) {
@@ -477,14 +507,24 @@ export function registerAnnualConferenceSocialCardRoutes(app: Hono<AppBindings>)
 
     if (fileError) return c.json({ error: fileError }, 400);
     try {
+      const previousPath = card.photo_path;
       const photoPath = await uploadSupabaseAnnualConferenceSocialCardPhoto(card.id, file, c);
       const updated = await updateSupabaseAnnualConferenceSocialCard(card.id, { photoPath }, c);
 
-      if (!updated) return unavailable(c);
+      if (!updated) {
+        await removeSocialCardStorageObject(photoPath, c);
+
+        return unavailable(c);
+      }
+      if (previousPath && previousPath !== photoPath) {
+        await removeSocialCardStorageObject(previousPath, c);
+      }
 
       return c.json({ card: managementCardResponse(updated) });
-    } catch {
-      return c.json({ error: 'Unable to save the social-card photo.' }, 500);
+    } catch (cause) {
+      const mismatch = cause instanceof Error && cause.message.includes('Image content does not match');
+
+      return c.json({ error: mismatch ? cause.message : 'Unable to save the social-card photo.' }, mismatch ? 400 : 500);
     }
   });
 
@@ -495,13 +535,17 @@ export function registerAnnualConferenceSocialCardRoutes(app: Hono<AppBindings>)
     if (card === undefined) return unavailable(c);
     if (card === null) return c.json({ error: 'This social-card link is invalid or has been replaced.' }, 401);
     if (!card.photo_path) return c.json({ error: 'Social-card image not found.' }, 404);
-    const result = await getSupabaseAdminClient(c).storage.from(DEVCON26_SOCIAL_CARD_BUCKET).download(card.photo_path);
+    const cached = await downloadCachedStorageObject(c, DEVCON26_SOCIAL_CARD_BUCKET, card.photo_path, {
+      maxBytes: 5 * 1024 * 1024,
+      requireRasterImage: true,
+    });
 
-    if (result.error) return c.json({ error: 'Social-card image not found.' }, 404);
+    if (!cached) return c.json({ error: 'Social-card image not found.' }, 404);
 
-    c.header('Content-Type', result.data.type || 'application/octet-stream');
+    c.header('Content-Type', cached.contentType);
+    c.header('X-Content-Type-Options', 'nosniff');
 
-    return c.body(await result.data.arrayBuffer());
+    return c.body(cached.bytes);
   });
 
   app.patch(`${managementPath}/publish`, async (c) => {
@@ -572,14 +616,18 @@ export function registerAnnualConferenceSocialCardRoutes(app: Hono<AppBindings>)
 
       return c.json({ error: 'Social-card image not found.' }, 404);
     }
-    const result = await getSupabaseAdminClient(c).storage.from(DEVCON26_SOCIAL_CARD_BUCKET).download(card.photo_path);
+    const cached = await downloadCachedStorageObject(c, DEVCON26_SOCIAL_CARD_BUCKET, card.photo_path, {
+      maxBytes: 5 * 1024 * 1024,
+      requireRasterImage: true,
+    });
 
-    if (result.error) return c.json({ error: 'Social-card image not found.' }, 404);
+    if (!cached) return c.json({ error: 'Social-card image not found.' }, 404);
 
     c.header('Cache-Control', 'public, max-age=300');
-    c.header('Content-Type', result.data.type || 'application/octet-stream');
+    c.header('Content-Type', cached.contentType);
+    c.header('X-Content-Type-Options', 'nosniff');
 
-    return c.body(await result.data.arrayBuffer());
+    return c.body(cached.bytes);
   });
 
   app.post('/api/internal/annual-conference-social-card-emails/retry', async (c) => {

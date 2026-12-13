@@ -20,7 +20,6 @@ import bones17 from "./admin-audit-log.bones.json";
 import bones18 from "./admin-attendance-overview.bones.json";
 import bones19 from "./admin-events-list.bones.json";
 import bones20 from "./admin-registration-workspace.bones.json";
-import bones21 from "./annual-conference-finance.bones.json";
 import bones22 from "./annual-conference-speakers.bones.json";
 import bones23 from "./annual-conference-overview.bones.json";
 import bones24 from "./annual-conference-registrations.bones.json";
@@ -64,7 +63,6 @@ registerBones({
   "admin-attendance-overview": bones18,
   "admin-events-list": bones19,
   "admin-registration-workspace": bones20,
-  "annual-conference-finance": bones21,
   "annual-conference-speakers": bones22,
   "annual-conference-overview": bones23,
   "annual-conference-registrations": bones24,

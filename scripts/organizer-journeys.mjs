@@ -79,7 +79,6 @@ const ownerCapabilities = [
   'speakers.outcomes.view',
   'speakers.outcomes.manage',
   'speakers.outcomes.send',
-  'finance.view',
   'ticketing.overview.view',
   'ticketing.overview.manage',
   'ticketing.orders.view',
@@ -1593,7 +1592,7 @@ try {
       await row.getByRole('button', { name: 'Description and resource' }).click();
       const drawer = page.locator('#programme-details-drawer');
 
-      await drawer.getByRole('button', { name: /Accepted speaker proposals/ }).click();
+      await drawer.getByRole('button', { name: /Confirmed speakers/ }).click();
       await page.getByRole('option', { name: /Ada Example/ }).click();
       await page.getByRole('option', { name: /Sam Example/ }).click();
       await page.getByRole('button', { name: 'Done', exact: true }).click();
@@ -1664,8 +1663,8 @@ try {
     await page.locator('.programme-mobile-toggle').first().click();
     await page.getByRole('button', { name: 'Description and resource' }).click();
     await page.getByText(/linked proposal is no longer available/).waitFor();
-    await page.getByRole('button', { name: /Accepted speaker proposals/ }).click();
-    await page.getByRole('option', { name: /Unavailable proposal/ }).click();
+    await page.getByRole('button', { name: /Confirmed speakers/ }).click();
+    await page.getByRole('option', { name: /Unavailable speaker/ }).click();
     await page.getByRole('button', { name: 'Done', exact: true }).click();
     await page.locator('#programme-details-drawer').getByRole('button', { name: 'Hide details' }).click();
     await page.getByRole('button', { name: 'Save outline' }).click();
@@ -2794,7 +2793,7 @@ try {
         if (scenario.role === "owner") {
           assert.equal(await menu.getByRole("button", { name: "Speakers", exact: true }).count(), 0);
           assert.equal(await menu.getByRole("link", { name: "Registration", exact: true }).getAttribute("href"), "/organizer-console/annual-conference/2026/registrations");
-          assert.equal(await menu.getByText("Finance", { exact: false }).getAttribute("aria-disabled"), "true");
+          assert.equal(await menu.getByText("Finance", { exact: false }).count(), 0);
           const editionPicker = page.getByRole("button", { name: /Edition.*December 2026/ });
 
           await editionPicker.focus();
@@ -5870,7 +5869,7 @@ try {
       await page.setViewportSize({ width: 390, height: 844 });
       responses.set("/api/annual-conference/editions", { body: { editions: [edition] } });
       responses.set("/api/annual-conference/2026/work-plan", {
-        body: { ...workspace, permissions: { ...workspace.permissions, capabilities: ["speakers.proposals.view", capability, "finance.view", "ticketing.overview.view", "ticketing.overview.manage", "ticketing.orders.view", "ticketing.orders.manage", "ticketing.delivery.view", "ticketing.delivery.manage", "ticketing.sponsors.view", "ticketing.sponsors.manage"] } },
+        body: { ...workspace, permissions: { ...workspace.permissions, capabilities: ["speakers.proposals.view", capability, "ticketing.overview.view", "ticketing.overview.manage", "ticketing.orders.view", "ticketing.orders.manage", "ticketing.delivery.view", "ticketing.delivery.manage", "ticketing.sponsors.view", "ticketing.sponsors.manage"] } },
       });
       responses.set("/api/annual-conference/2026/speakers", {
         body: {

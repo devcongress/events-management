@@ -5,6 +5,9 @@ import { safeHeadshotImageUrl, safePublicResourceUrl } from '@/lib/safe-url';
 import {
   compressMeetupImageForUpload,
   formatFileSize,
+  HEADSHOT_DIRECT_UPLOAD_MAX_BYTES,
+  HEADSHOT_MAX_EDGE,
+  HEADSHOT_TARGET_MAX_BYTES,
   SOURCE_IMAGE_MAX_BYTES,
   validateMeetupImageFile,
 } from '../lib/meetup-media-client';
@@ -33,7 +36,7 @@ const photoUrl = ref('');
 const photoError = ref('');
 const linkPreviewFailed = ref(false);
 let photoRequest = 0;
-const DIRECT_UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
+const DIRECT_UPLOAD_MAX_BYTES = HEADSHOT_DIRECT_UPLOAD_MAX_BYTES;
 const hasUnsavedChanges = computed(() => busy.value || link.value !== savedLink.value);
 const linkPreviewUrl = computed(() => (
   data.value?.headshot.source === 'link' ? safeHeadshotImageUrl(data.value.headshot.url) : null
@@ -203,9 +206,16 @@ async function upload(event: Event) {
 
     if (selectedFile.size > DIRECT_UPLOAD_MAX_BYTES) {
       compressing.value = true;
-      uploadFile = await compressMeetupImageForUpload(selectedFile);
+      const compressed = await compressMeetupImageForUpload(selectedFile, {
+        maxEdge: HEADSHOT_MAX_EDGE,
+        targetMaxBytes: HEADSHOT_TARGET_MAX_BYTES,
+      });
+
       compressing.value = false;
-      resizedLabel = ` (resized from ${formatFileSize(selectedFile.size)} to ${formatFileSize(uploadFile.size)})`;
+      if (compressed.size < selectedFile.size || selectedFile.size > 5 * 1024 * 1024) {
+        uploadFile = compressed;
+        resizedLabel = ` (resized from ${formatFileSize(selectedFile.size)} to ${formatFileSize(uploadFile.size)})`;
+      }
     }
     const body = new FormData();
 

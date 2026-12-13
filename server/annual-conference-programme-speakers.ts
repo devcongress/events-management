@@ -1,13 +1,25 @@
 import { createHash } from 'node:crypto';
 import type { Context } from 'hono';
-import { getAnnualConferenceSpeakerSubmissions, type AnnualConferenceSpeakerSubmission } from '@/lib/annual-conference-speakers';
+import {
+  annualConferenceParticipantCategoryLabels,
+  deleteMockSessionHeadshot,
+  getAnnualConferenceSession,
+  getAnnualConferenceSpeakerSubmissions,
+  listDirectAnnualConferenceSessions,
+  readMockSessionHeadshot,
+  saveMockSessionHeadshot,
+  updateAnnualConferenceSessionHeadshot,
+  type AnnualConferenceParticipantCategory,
+  type AnnualConferenceSpeakerSubmission,
+} from '@/lib/annual-conference-speakers';
 import { DEVCON26_SOCIAL_CARD_BUCKET } from '@/lib/annual-conference-social-cards';
 import { readData, updateData } from '@/lib/mock-db';
 import { safeHeadshotImageUrl } from '@/lib/safe-url';
 import { getSupabaseAdminClient, isSupabaseRuntimeEnabled } from '@/lib/supabase/server';
 import { createAnnualConferenceRepository } from '@/server/annual-conference-repository';
 import { createAnnualConferenceProgrammeRepository } from '@/server/annual-conference-programme-repository';
-import type { ProgrammeRow } from '@/lib/annual-conference-programme';
+import { downloadCachedStorageObject, evictCachedStorageObject } from '@/server/http/storage-edge-cache';
+import { isPanelProgrammeType, type ProgrammeRow } from '@/lib/annual-conference-programme';
 
 const FILE = 'annual-conference-programme-photos';
 
@@ -30,7 +42,19 @@ function chunks<T>(items: T[], size = 100): T[][] {
   return result;
 }
 
-export type PublicProgrammeSpeaker = Pick<AnnualConferenceSpeakerSubmission, 'id' | 'speaker_profile_id' | 'speaker_name'>;
+export type PublicProgrammeSpeaker = Pick<AnnualConferenceSpeakerSubmission, 'id' | 'speaker_profile_id' | 'speaker_name'> & {
+  source?: 'cfp' | 'direct';
+  participant_category?: AnnualConferenceParticipantCategory;
+  profile_url?: string | null;
+  website_featured?: boolean;
+};
+
+export type AcceptedProgrammeProposalEntry = PublicProgrammeSpeaker & {
+  edition_id: string;
+  title: string;
+  abstract: string | null;
+  status: 'selected';
+};
 
 export async function publicProgrammeEditionId(year: number, c: Context): Promise<string | null> {
   if (!isSupabaseRuntimeEnabled(c)) {
@@ -57,39 +81,106 @@ export async function publicProgrammeSpeakers(editionId: string, ids: string[], 
   if (!isSupabaseRuntimeEnabled(c)) {
     return (await acceptedProgrammeProposals(editionId, c))
       .filter((item) => ids.includes(item.id) && (!profileId || programmeSpeakerId(item) === profileId))
-      .map(({ id, speaker_profile_id, speaker_name }) => ({ id, speaker_profile_id, speaker_name }));
+      .map(({ id, speaker_profile_id, speaker_name, source, participant_category, profile_url, website_featured }) => ({
+        id,
+        speaker_profile_id,
+        speaker_name,
+        source,
+        participant_category,
+        profile_url,
+        website_featured,
+      }));
   }
   const output: PublicProgrammeSpeaker[] = [];
 
   for (const batch of chunks(ids)) {
-    const result = await getSupabaseAdminClient(c).from('annual_conference_speaker_submissions')
-      .select('id, speaker_profile_id, speaker_name').eq('edition_id', editionId).eq('status', 'selected').in('id', batch);
+    const [submissionsResult, directSessionsResult] = await Promise.all([
+      getSupabaseAdminClient(c).from('annual_conference_speaker_submissions')
+        .select('id, speaker_profile_id, speaker_name').eq('edition_id', editionId).eq('status', 'selected').in('id', batch),
+      getSupabaseAdminClient(c).from('annual_conference_sessions')
+        .select('id, speaker_name, participant_category, profile_url, website_featured')
+        .eq('edition_id', editionId).eq('status', 'confirmed').is('speaker_submission_id', null).in('id', batch),
+    ]);
 
-    if (result.error) throw new Error('Unable to load programme speakers.');
-    output.push(...(result.data ?? []).filter((item) => !profileId || programmeSpeakerId(item) === profileId));
+    if (submissionsResult.error || directSessionsResult.error) throw new Error('Unable to load programme speakers.');
+    output.push(
+      ...(submissionsResult.data ?? [])
+        .map((item) => ({ ...item, source: 'cfp' as const }))
+        .filter((item) => !profileId || programmeSpeakerId(item) === profileId),
+      ...(directSessionsResult.data ?? [])
+        .map((item) => ({
+          id: item.id,
+          speaker_profile_id: null,
+          speaker_name: item.speaker_name,
+          source: 'direct' as const,
+          participant_category: item.participant_category,
+          profile_url: item.profile_url ?? null,
+          website_featured: Boolean(item.website_featured),
+        }))
+        .filter((item) => !profileId || programmeSpeakerId(item) === profileId),
+    );
   }
 
   return output;
 }
 
-export async function acceptedProgrammeProposals(editionId: string, c: Context) {
+export async function acceptedProgrammeProposals(editionId: string, c: Context): Promise<AcceptedProgrammeProposalEntry[]> {
+  let cfpProposals: AcceptedProgrammeProposalEntry[];
+
   if (isSupabaseRuntimeEnabled(c)) {
     const result = await getSupabaseAdminClient(c).from('annual_conference_speaker_submissions')
       .select('id, edition_id, speaker_profile_id, speaker_name, title, abstract, status')
       .eq('edition_id', editionId).eq('status', 'selected');
 
     if (result.error) throw new Error('Unable to load conference speaker proposals.');
+    cfpProposals = (result.data ?? []).map((row) => ({
+      id: row.id,
+      edition_id: row.edition_id,
+      speaker_profile_id: row.speaker_profile_id,
+      speaker_name: row.speaker_name,
+      title: row.title,
+      abstract: row.abstract,
+      status: 'selected' as const,
+      source: 'cfp' as const,
+      participant_category: 'speaker' as const,
+    }));
+  } else {
+    const submissions = await getAnnualConferenceSpeakerSubmissions(editionId);
+    const profiles = new Map(submissions.filter((item) => item.speaker_profile_id).map((item) => [item.speaker_email.trim().toLowerCase(), item.speaker_profile_id!]));
 
-    return (result.data ?? []) as AnnualConferenceSpeakerSubmission[];
+    cfpProposals = submissions.filter((item) => item.status === 'selected').map((item) => ({
+      id: item.id,
+      edition_id: item.edition_id,
+      speaker_profile_id: item.speaker_profile_id ?? profiles.get(item.speaker_email.trim().toLowerCase()) ?? localSpeakerId(item.speaker_email),
+      speaker_name: item.speaker_name,
+      title: item.title,
+      abstract: item.abstract,
+      status: 'selected' as const,
+      source: 'cfp' as const,
+      participant_category: 'speaker' as const,
+    }));
   }
 
-  const submissions = await getAnnualConferenceSpeakerSubmissions(editionId);
-  const profiles = new Map(submissions.filter((item) => item.speaker_profile_id).map((item) => [item.speaker_email.trim().toLowerCase(), item.speaker_profile_id!]));
+  const directSessions = await listDirectAnnualConferenceSessions(editionId);
+  const directEntries: AcceptedProgrammeProposalEntry[] = directSessions.map((session) => {
+    const category = session.participant_category ?? 'speaker';
 
-  return submissions.filter((item) => item.status === 'selected').map((item) => ({
-    ...item,
-    speaker_profile_id: item.speaker_profile_id ?? profiles.get(item.speaker_email.trim().toLowerCase()) ?? localSpeakerId(item.speaker_email),
-  }));
+    return {
+      id: session.id,
+      edition_id: session.edition_id,
+      speaker_profile_id: null,
+      speaker_name: session.speaker_name,
+      title: session.website_role ?? annualConferenceParticipantCategoryLabels[category],
+      abstract: session.bio ?? null,
+      status: 'selected' as const,
+      source: 'direct' as const,
+      participant_category: category,
+      profile_url: session.profile_url ?? null,
+      website_featured: session.website_featured,
+    };
+  });
+
+  return [...cfpProposals, ...directEntries];
 }
 
 export function programmeSpeakerId(proposal: PublicProgrammeSpeaker): string {
@@ -126,6 +217,7 @@ export async function programmeSessionHeadshots(
   const proposalIds = [...byProposalId.keys()];
 
   type SessionHeadshotRow = {
+    id: string;
     speaker_submission_id: string | null;
     headshot_photo_path: string | null;
     headshot_url: string | null;
@@ -135,26 +227,40 @@ export async function programmeSessionHeadshots(
 
   if (!isSupabaseRuntimeEnabled(c)) {
     sessions = (await readData<SessionHeadshotRow & { edition_id: string }>('annual-conference-sessions'))
-      .filter((item) => item.edition_id === editionId && item.status === 'confirmed' && item.speaker_submission_id && byProposalId.has(item.speaker_submission_id));
+      .filter((item) => item.edition_id === editionId && item.status === 'confirmed' && (
+        (item.speaker_submission_id && byProposalId.has(item.speaker_submission_id))
+        || (!item.speaker_submission_id && byProposalId.has(item.id))
+      ));
   } else {
     for (const batch of chunks(proposalIds)) {
-      const query = await getSupabaseAdminClient(c)
-        .from('annual_conference_sessions')
-        .select('speaker_submission_id, headshot_photo_path, headshot_url, status')
-        .eq('edition_id', editionId)
-        .eq('status', 'confirmed')
-        .in('speaker_submission_id', batch);
+      const [cfpQuery, directQuery] = await Promise.all([
+        getSupabaseAdminClient(c)
+          .from('annual_conference_sessions')
+          .select('id, speaker_submission_id, headshot_photo_path, headshot_url, status')
+          .eq('edition_id', editionId)
+          .eq('status', 'confirmed')
+          .in('speaker_submission_id', batch),
+        getSupabaseAdminClient(c)
+          .from('annual_conference_sessions')
+          .select('id, speaker_submission_id, headshot_photo_path, headshot_url, status')
+          .eq('edition_id', editionId)
+          .eq('status', 'confirmed')
+          .is('speaker_submission_id', null)
+          .in('id', batch),
+      ]);
 
-      if (query.error) throw new Error('Unable to load speaker headshots.');
-      sessions.push(...((query.data ?? []) as SessionHeadshotRow[]));
+      if (cfpQuery.error || directQuery.error) throw new Error('Unable to load speaker headshots.');
+      sessions.push(...((cfpQuery.data ?? []) as SessionHeadshotRow[]), ...((directQuery.data ?? []) as SessionHeadshotRow[]));
     }
   }
 
   for (const session of sessions) {
-    const speakerId = session.speaker_submission_id ? byProposalId.get(session.speaker_submission_id) : undefined;
+    const speakerId = session.speaker_submission_id
+      ? byProposalId.get(session.speaker_submission_id)
+      : byProposalId.get(session.id);
 
     if (!speakerId) continue;
-    if (isSupabaseRuntimeEnabled(c) && session.headshot_photo_path) {
+    if (session.headshot_photo_path) {
       result.set(speakerId, { storagePath: session.headshot_photo_path });
       continue;
     }
@@ -167,11 +273,63 @@ export async function programmeSessionHeadshots(
   return result;
 }
 
-export function programmePhotoUrl(origin: string, id: string): string {
-  return `${origin}/api/public/annual-conference/2026/programme/speakers/${id}/photo`;
+export function programmePhotoVersion(storagePath: string): string {
+  return createHash('sha256').update(storagePath).digest('base64url').slice(0, 16);
+}
+
+export function programmePhotoUrl(origin: string, id: string, version?: string | null): string {
+  const base = `${origin}/api/public/annual-conference/2026/programme/speakers/${id}/photo`;
+
+  return version ? `${base}?v=${encodeURIComponent(version)}` : base;
 }
 
 export async function saveProgrammePhoto(id: string, file: File | null, c: Context) {
+  const directSession = await getAnnualConferenceSession(id);
+
+  if (directSession && directSession.status === 'confirmed' && directSession.speaker_submission_id === null) {
+    const previousPath = directSession.headshot_photo_path;
+    const nextPath = file ? `headshots/${directSession.id}/${crypto.randomUUID()}` : null;
+
+    if (!isSupabaseRuntimeEnabled(c)) {
+      if (file && nextPath) {
+        await saveMockSessionHeadshot(directSession.id, nextPath, new Uint8Array(await file.arrayBuffer()), file.type);
+      } else {
+        await deleteMockSessionHeadshot(directSession.id);
+      }
+      const updated = await updateAnnualConferenceSessionHeadshot(directSession.id, directSession.headshot_revision ?? 0, {
+        headshot_url: null,
+        headshot_photo_path: nextPath,
+      });
+
+      if (!updated) throw new ProgrammePhotoConflict('Speaker photo changed. Refresh and try again.');
+
+      return;
+    }
+    const client = getSupabaseAdminClient(c);
+
+    if (file && nextPath) {
+      const uploaded = await client.storage.from(DEVCON26_SOCIAL_CARD_BUCKET).upload(nextPath, await file.arrayBuffer(), { contentType: file.type, upsert: false });
+
+      if (uploaded.error) throw new Error('Unable to upload speaker photo.');
+    }
+    const updated = await updateAnnualConferenceSessionHeadshot(directSession.id, directSession.headshot_revision ?? 0, {
+      headshot_url: null,
+      headshot_photo_path: nextPath,
+    });
+
+    if (!updated) {
+      if (nextPath) await client.storage.from(DEVCON26_SOCIAL_CARD_BUCKET).remove([nextPath]);
+
+      throw new ProgrammePhotoConflict('Speaker photo changed. Refresh and try again.');
+    }
+    if (previousPath) {
+      await client.storage.from(DEVCON26_SOCIAL_CARD_BUCKET).remove([previousPath]);
+      await evictCachedStorageObject(c, DEVCON26_SOCIAL_CARD_BUCKET, previousPath);
+    }
+
+    return;
+  }
+
   if (!isSupabaseRuntimeEnabled(c)) {
     const photo = file ? { id, path: crypto.randomUUID(), data: Buffer.from(await file.arrayBuffer()).toString('base64'), type: file.type } : null;
 
@@ -203,22 +361,34 @@ export async function saveProgrammePhoto(id: string, file: File | null, c: Conte
 
     throw new ProgrammePhotoConflict('Speaker photo changed. Refresh and try again.');
   }
-  if (oldPath) await client.storage.from(DEVCON26_SOCIAL_CARD_BUCKET).remove([oldPath]);
+  if (oldPath) {
+    await client.storage.from(DEVCON26_SOCIAL_CARD_BUCKET).remove([oldPath]);
+    await evictCachedStorageObject(c, DEVCON26_SOCIAL_CARD_BUCKET, oldPath);
+  }
 }
 
 export async function readProgrammePhoto(id: string, path: string, c: Context): Promise<Blob | null> {
   if (!isSupabaseRuntimeEnabled(c)) {
     const item = (await readData<Photo>(FILE)).find((photo) => photo.id === id && photo.path === path);
 
-    return item?.data ? new Blob([Buffer.from(item.data, 'base64')], { type: item.type }) : null;
+    if (item?.data) return new Blob([Buffer.from(item.data, 'base64')], { type: item.type });
+    const mockHeadshot = await readMockSessionHeadshot(id, path);
+
+    return mockHeadshot ? new Blob([mockHeadshot.bytes], { type: mockHeadshot.contentType }) : null;
   }
-  const result = await getSupabaseAdminClient(c).storage.from(DEVCON26_SOCIAL_CARD_BUCKET).download(path);
+  const cached = await downloadCachedStorageObject(c, DEVCON26_SOCIAL_CARD_BUCKET, path, {
+    maxBytes: 5 * 1024 * 1024,
+    requireRasterImage: true,
+  });
 
-  if (result.error) throw new Error('Unable to load speaker photo.');
+  if (!cached) return null;
 
-  return result.data;
+  return new Blob([cached.bytes], { type: cached.contentType });
 }
 
 export function referencedProposalIds(rows: ProgrammeRow[]): Set<string> {
-  return new Set(rows.flatMap((row) => row.speakerProposalIds ?? []));
+  return new Set(rows.flatMap((row) => [
+    ...(row.speakerProposalIds ?? []),
+    ...(isPanelProgrammeType(row.type) ? (row.panelParticipants ?? []).map((item) => item.proposalId) : []),
+  ]));
 }

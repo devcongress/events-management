@@ -27,13 +27,6 @@ const speakersSource = readFileSync(
   ),
   "utf8",
 );
-const financeSource = readFileSync(
-  new URL(
-    "./views/admin/AdminAnnualConferenceFinanceView.vue",
-    import.meta.url,
-  ),
-  "utf8",
-);
 
 describe("Annual Conference route skeletons", () => {
   it("uses the shared accessible Boneyard boundary", () => {
@@ -65,9 +58,6 @@ describe("Annual Conference route skeletons", () => {
     );
     expect(speakersSource).toContain(
       'v-else-if="speakersQuery.isLoading.value" name="annual-conference-speakers"',
-    );
-    expect(financeSource).toContain(
-      'v-else-if="financeQuery.isLoading.value" name="annual-conference-finance"',
     );
     expect(volunteersSource).toMatch(
       /const canLoadVolunteerApplications = computed\(\s*\(\)\s*=>\s*canReviewApplications\.value\s*&&\s*year\.value\s*===\s*['"]2026['"]\s*,?\s*\);/u,

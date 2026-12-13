@@ -11,9 +11,15 @@ import {
 } from './backup-supabase';
 
 describe('Supabase backup safeguards', () => {
-  it('parses preflight and help without accepting unknown flags', () => {
-    expect(parseBackupArguments(['--preflight'])).toEqual({ help: false, preflight: true });
-    expect(parseBackupArguments(['--help'])).toEqual({ help: true, preflight: false });
+  it('parses preflight, skip-storage, inventory-output, and help without accepting unknown flags', () => {
+    expect(parseBackupArguments(['--preflight'])).toEqual({ help: false, inventoryOutput: null, preflight: true, skipStorage: false });
+    expect(parseBackupArguments(['--help'])).toEqual({ help: true, inventoryOutput: null, preflight: false, skipStorage: false });
+    expect(parseBackupArguments(['--skip-storage', '--inventory-output=/tmp/inv.json'])).toEqual({
+      help: false,
+      inventoryOutput: '/tmp/inv.json',
+      preflight: false,
+      skipStorage: true,
+    });
     expect(() => parseBackupArguments(['--execute'])).toThrow('Unknown argument');
   });
 

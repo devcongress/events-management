@@ -16,6 +16,8 @@ vi.mock('@/server/http/public-intake-protection', () => ({ enforcePublicRateLimi
 import { registerAnnualConferenceSpeakerBadgeRoutes } from './annual-conference-speaker-badges';
 
 const photoVersion = createHash('sha256').update('cards/card/original.jpg').digest('base64url');
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const JPEG_BYTES = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
 
 function app() {
   const instance = new Hono<AppBindings>();
@@ -83,7 +85,7 @@ describe('speaker badge access', () => {
     const path = 'headshots/session/current';
 
     mocks.session.mockResolvedValue({ id: 'session', edition_id: 'edition', speaker_submission_id: 'submission', status: 'confirmed', headshot_photo_path: path });
-    mocks.download.mockResolvedValue({ data: new Blob(['headshot'], { type: 'image/png' }), error: null });
+    mocks.download.mockResolvedValue({ data: new Blob([PNG_BYTES, 'headshot'], { type: 'image/png' }), error: null });
     for (const base of ['/api/conferences/2026/speaker-intake/token/badge', '/api/annual-conference/2026/speaker-badges/session']) {
       const result = await app().request(base);
 
@@ -92,7 +94,7 @@ describe('speaker badge access', () => {
 
       expect(photo.status).toBe(200);
       expect(photo.headers.get('content-type')).toBe('image/png');
-      expect(await photo.text()).toBe('headshot');
+      expect(Buffer.from(await photo.arrayBuffer()).subarray(PNG_BYTES.length).toString('utf8')).toBe('headshot');
     }
     expect(mocks.download).toHaveBeenCalledWith(path);
   });
@@ -100,13 +102,13 @@ describe('speaker badge access', () => {
   it('prioritizes a custom photo and restores the headshot on versioned removal', async () => {
     mocks.session.mockResolvedValue({ id: 'session', edition_id: 'edition', speaker_submission_id: 'submission', status: 'confirmed', headshot_photo_path: 'headshots/session/current' });
     mocks.ensure.mockResolvedValue({ id: 'card', display_name: 'Speaker', crop_x: 0.5, crop_y: 0.5, crop_scale: 1, photo_path: 'cards/card/original.jpg', revoked_at: null });
-    mocks.download.mockResolvedValue({ data: new Blob(['custom'], { type: 'image/jpeg' }), error: null });
+    mocks.download.mockResolvedValue({ data: new Blob([JPEG_BYTES, 'custom'], { type: 'image/jpeg' }), error: null });
     mocks.remove.mockResolvedValue({ display_name: 'Speaker', crop_x: 0.5, crop_y: 0.5, crop_scale: 1, photo_path: null });
     const base = '/api/conferences/2026/speaker-intake/token/badge';
     const current = await app().request(base);
 
     expect(await current.json()).toMatchObject({ card: { photo_source: 'custom', headshot_available: true, photo_version: photoVersion } });
-    expect(await (await app().request(`${base}/photo`)).text()).toBe('custom');
+    expect(Buffer.from(await (await app().request(`${base}/photo`)).arrayBuffer()).subarray(JPEG_BYTES.length).toString('utf8')).toBe('custom');
     expect(mocks.download).toHaveBeenCalledWith('cards/card/original.jpg');
     const reset = await app().request(`${base}/photo`, { method: 'DELETE', headers: { 'X-Badge-Photo-Version': photoVersion } });
 

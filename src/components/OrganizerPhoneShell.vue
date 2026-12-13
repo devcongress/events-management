@@ -29,7 +29,6 @@ const menuIcons: Record<string, string> = {
   programme: 'M5 5h14v15H5zM8 3v4M16 3v4M8 10h2M13 10h3M8 14h2M13 14h3M8 18h2M13 18h3',
   sponsors: 'M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8-4.3-4.1 5.9-.9z',
   ticketing: 'M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4zM13 7v10',
-  finance: 'M4 7h16v12H4zM4 7l2-3h12l2 3M15 13h2',
   home: 'm3 11 9-7 9 7M5 10v10h14V10M9 20v-6h6v6',
   events: 'M4 6h16v14H4zM8 3v6M16 3v6M4 10h16',
   reports: 'M5 20V4h14v16zM8 16v-4M12 16V8M16 16v-6',
@@ -131,8 +130,7 @@ const items = computed(() => [
 const visibleItems = computed(() => items.value.slice(0, 4));
 const overflowItems = computed(() => items.value.slice(4));
 const showMore = computed(() => !props.conference || isOrganizer.value || canTicketing.value || overflowItems.value.length > 0
-  || (Boolean(registration.value) && !items.value.some(item => item.key === 'registration'))
-  || capabilities.value.includes('finance.view'));
+  || (Boolean(registration.value) && !items.value.some(item => item.key === 'registration')));
 
 watch(() => [identity.value, year.value, route.fullPath] as const, () => {
   const currentIdentity = identity.value ?? '';
@@ -347,7 +345,6 @@ function createEdition() {
               <RouterLink v-if="canManageWebsiteSponsors(year, role ?? undefined)" :to="annualConferencePath('sponsors', year)" @click="closeMenu()"><svg class="conference-phone-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="menuIcons['sponsors']" /></svg><span>Sponsors</span></RouterLink>
               <RouterLink v-if="registration && !items.some(item => item.key === 'registration')" :to="registration" @click="closeMenu()"><svg class="conference-phone-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="menuIcons['registration']" /></svg><span>{{ registration.endsWith('/check-in') ? 'Check-in' : 'Registration' }}</span></RouterLink>
               <RouterLink v-if="canTicketing" :to="annualConferencePath('ticketing', year)" @click="closeMenu()"><svg class="conference-phone-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="menuIcons['ticketing']" /></svg><span>Ticketing</span></RouterLink>
-              <div v-if="capabilities.includes('finance.view')" class="conference-phone-menu__disabled" aria-disabled="true"><svg class="conference-phone-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="menuIcons['finance']" /></svg>Finance<small>Unavailable</small></div>
             </nav>
             <nav v-if="isOrganizer" aria-label="Organizer destinations">
               <template v-if="conference">
@@ -509,7 +506,7 @@ function createEdition() {
     border-bottom: 1px solid #eeeae1;
   }
 
-  .conference-phone-menu__panel nav a, .conference-phone-menu__disabled, .conference-phone-menu__panel nav button, .conference-phone-menu__content > button {
+  .conference-phone-menu__panel nav a, .conference-phone-menu__panel nav button, .conference-phone-menu__content > button {
     display: flex;
     min-height: 44px;
     width: 100%;
@@ -523,14 +520,6 @@ function createEdition() {
     text-align: left;
     text-decoration: none;
     font-size: 15px;
-  }
-
-  .conference-phone-menu__disabled {
-    color: #888;
-  }
-
-  .conference-phone-menu__disabled small {
-    margin-left: auto;
   }
 
   .conference-phone-menu__icon,

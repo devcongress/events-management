@@ -1,4 +1,5 @@
 import type { Context } from 'hono';
+import { evictCachedStorageObject } from '@/server/http/storage-edge-cache';
 import { getSupabaseAdminClient, isSupabaseServerConfigured } from './server';
 
 const MEETUP_MEDIA_BUCKET = 'meetup-media';
@@ -173,6 +174,7 @@ export async function uploadEventSubmissionCover(
 export async function removeMeetupMedia(path: string, c?: Context): Promise<void> {
   if (!path || !isMeetupMediaConfigured(c)) return;
   await getSupabaseAdminClient(c).storage.from(MEETUP_MEDIA_BUCKET).remove([path]);
+  await evictCachedStorageObject(c, MEETUP_MEDIA_BUCKET, path);
 }
 
 function slugify(value: string): string {

@@ -5,6 +5,7 @@ import type { AppBindings } from '@/server/http/app-bindings';
 
 const state = vi.hoisted(() => ({
   adminRole: null as 'owner' | 'organizer' | 'member' | 'volunteer' | null,
+  canManageParticipation: true,
   sessions: [] as AnnualConferenceSession[],
 }));
 
@@ -17,11 +18,26 @@ vi.mock('@/lib/supabase/admin-auth', () => ({
 
     return allowedRoles.includes(state.adminRole) ? null : c.json({ error: 'Forbidden' }, 403);
   },
+  getAdminSession: async () => (state.adminRole
+    ? { authenticated: true, role: state.adminRole, email: `${state.adminRole}@example.com`, membership_id: 'mem-1' }
+    : { authenticated: false }),
 }));
 
 vi.mock('@/server/annual-conference-request', () => ({
   getAnnualConferenceEditionByYear: async (year: number) =>
     year === 2026 ? { id: '20260000-0000-4000-8000-000000000001', year: 2026, label: 'December 2026', name: 'DevCon26' } : null,
+  requireAnnualConferenceCapability: async (
+    c: { json: (body: object, status: number) => Response },
+    _year: number,
+    capability: string,
+  ) => {
+    if (!state.adminRole) return c.json({ error: 'Unauthorized' }, 401);
+    if (capability === 'speakers.participation.manage' && !state.canManageParticipation) {
+      return c.json({ error: 'Forbidden' }, 403);
+    }
+
+    return null;
+  },
 }));
 
 vi.mock('@/server/protected-mutation', () => ({
@@ -106,6 +122,7 @@ registerAnnualConferenceWebsiteSpeakerRoutes(app);
 describe('annual conference website speakers routes', () => {
   beforeEach(() => {
     state.adminRole = null;
+    state.canManageParticipation = true;
     state.sessions = [
       makeSession({}),
       makeSession({
@@ -191,6 +208,39 @@ describe('annual conference website speakers routes', () => {
 
       expect(forbidden.status).toBe(403);
     }
+
+    state.adminRole = 'organizer';
+    state.canManageParticipation = false;
+    const organizerWithoutManage = await app.request(
+      'http://localhost/api/annual-conference/2026/speaker-sessions/bf8fc371-e3ec-4e0a-9973-5f99ceecde66/website-lineup',
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: 'Principal AI Engineer', organization: 'DevCongress', bio: 'Organizer-added bio.' }),
+      },
+    );
+
+    expect(organizerWithoutManage.status).toBe(403);
+
+    state.canManageParticipation = true;
+    const organizerDetailsUpdate = await app.request(
+      'http://localhost/api/annual-conference/2026/speaker-sessions/bf8fc371-e3ec-4e0a-9973-5f99ceecde66/website-lineup',
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ featured: false, role: 'Principal AI Engineer', organization: 'DevCongress', bio: 'Organizer-added bio.' }),
+      },
+    );
+
+    expect(organizerDetailsUpdate.status).toBe(200);
+    expect(await organizerDetailsUpdate.json()).toMatchObject({
+      website_lineup: {
+        featured: false,
+        role: 'Principal AI Engineer',
+        organization: 'DevCongress',
+        bio: 'Organizer-added bio.',
+      },
+    });
 
     state.adminRole = 'owner';
     const add = await app.request(

@@ -2,9 +2,9 @@
 
 ## Status
 
-The Annual Conference Finance UI is currently disabled: authorized users see a disabled navigation item, and direct UI links return to the edition overview. Its implementation, protected APIs, permissions, and ledger records remain intact. Disabling the UI requires no migration.
+The Annual Conference Finance UI, People & Access permission controls, and Hono API routes are retired from the application. Existing PostgreSQL `annual_conference_finance_*` tables and historical rows remain untouched in Supabase so no destructive database migration is required.
 
-Before re-enabling the relational production ledger, its existing prerequisites remain:
+Historical schema migrations retained in the database inventory:
 
 - `20260805010000_annual_conference_finance.sql`
 - `20260808070000_annual_conference_income_lifecycle.sql`

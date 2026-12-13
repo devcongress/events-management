@@ -36,6 +36,7 @@ vi.mock('@/server/protected-mutation', () => ({ recordProtectedMutationAudit: vi
 import { registerAnnualConferenceSocialCardRoutes } from './annual-conference-social-cards';
 
 const managementPhotoPath = '/api/public/annual-conference/2026/social-cards/manage/photo';
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 function app() {
   const instance = new Hono<AppBindings>();
@@ -52,7 +53,7 @@ beforeEach(() => {
     photo_path: '10000000-0000-4000-8000-000000000001/source.png',
   });
   mocks.download.mockResolvedValue({
-    data: new Blob(['private photo'], { type: 'image/png' }),
+    data: new Blob([PNG_BYTES, 'private photo'], { type: 'image/png' }),
     error: null,
   });
   mocks.collection.mockResolvedValue([{ seat_number: 1, display_name: 'Ticket 1', crop_x: 0.5, crop_y: 0.5, crop_scale: 1, public_enabled: false, public_slug: 'public-slug-1234567890123456', photo_available: false }]);
@@ -82,7 +83,7 @@ describe('Annual Conference social-card routes', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(response.headers.get('content-type')).toBe('image/png');
-    await expect(response.text()).resolves.toBe('private photo');
+    expect(Buffer.from(await response.arrayBuffer()).subarray(PNG_BYTES.length).toString('utf8')).toBe('private photo');
     expect(mocks.download).toHaveBeenCalledWith('10000000-0000-4000-8000-000000000001/source.png');
   });
 

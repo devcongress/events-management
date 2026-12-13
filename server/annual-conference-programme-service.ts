@@ -1,4 +1,10 @@
-import type { ProgrammeSave, ProgrammeSnapshot } from '@/lib/annual-conference-programme';
+import {
+  isPanelProgrammeType,
+  orderPanelParticipants,
+  type ProgrammeRow,
+  type ProgrammeSave,
+  type ProgrammeSnapshot,
+} from '@/lib/annual-conference-programme';
 
 export class ProgrammeError extends Error {
   constructor(readonly status: 400 | 403 | 404 | 409, message: string) {
@@ -16,6 +22,34 @@ export function createAnnualConferenceProgrammeService(deps: {
   activeSponsorIds?(id: string, year: number): Promise<Set<string>>;
   canManageSpeakers?(year: number): Promise<boolean>;
 }) {
+  const rowProposalIds = (row: ProgrammeRow) => [
+    ...(row.speakerProposalIds ?? []),
+    ...(isPanelProgrammeType(row.type) ? (row.panelParticipants ?? []).map((item) => item.proposalId) : []),
+  ];
+
+  const normalizeRowForSave = (row: ProgrammeRow): ProgrammeRow => {
+    if (!isPanelProgrammeType(row.type)) {
+      const rest = { ...row };
+
+      delete rest.panelParticipants;
+
+      return rest;
+    }
+
+    if (!row.panelParticipants?.length) {
+      const rest = { ...row };
+
+      delete rest.panelParticipants;
+
+      return rest;
+    }
+
+    return {
+      ...row,
+      panelParticipants: orderPanelParticipants(row.panelParticipants),
+    };
+  };
+
   async function edition(year: number) {
     const result = await deps.edition(year);
 
@@ -32,15 +66,20 @@ export function createAnnualConferenceProgrammeService(deps: {
       const { id } = await edition(year);
 
       let previousRows: ProgrammeSnapshot['rows'] = [];
+      let loadedPreviousRows = false;
 
       if (deps.canManageSpeakers) {
         const current = await deps.repository.get(id);
 
         previousRows = current.rows;
+        loadedPreviousRows = true;
 
         if (current.revision !== input.revision) throw new ProgrammeError(409, 'Programme changed since you started editing. Reload the latest version when ready.');
         const links = (rows: ProgrammeSnapshot['rows']) => JSON.stringify(rows.flatMap((row) => {
           const ids = row.speakerProposalIds ?? [];
+          const panel = isPanelProgrammeType(row.type) && row.panelParticipants?.length ? row.panelParticipants : [];
+
+          if (panel.length) return [[row.id, ids, panel]];
 
           return ids.length ? [[row.id, ids]] : [];
         }).sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
@@ -49,8 +88,9 @@ export function createAnnualConferenceProgrammeService(deps: {
           throw new ProgrammeError(403, 'This account has not been assigned that conference responsibility.');
         }
       }
-      const previousByRow = new Map(previousRows.map((row) => [row.id, new Set(row.speakerProposalIds ?? [])]));
-      const ids = input.rows.flatMap((row) => row.speakerProposalIds.filter((proposalId) => !previousByRow.get(row.id)?.has(proposalId)));
+
+      const previousByRow = new Map(previousRows.map((row) => [row.id, new Set(rowProposalIds(row))]));
+      const ids = input.rows.flatMap((row) => rowProposalIds(row).filter((proposalId) => !previousByRow.get(row.id)?.has(proposalId)));
 
       if (ids.length) {
         const accepted = await deps.acceptedProposalIds?.(id);
@@ -61,8 +101,9 @@ export function createAnnualConferenceProgrammeService(deps: {
       }
 
       if (deps.activeSponsorIds) {
-        if (!deps.canManageSpeakers) {
+        if (!loadedPreviousRows) {
           previousRows = (await deps.repository.get(id)).rows;
+          loadedPreviousRows = true;
         }
         const previousSponsorsByRow = new Map(previousRows.map((row) => [row.id, new Set(row.sponsorIds ?? [])]));
         const addedSponsorIds = input.rows.flatMap((row) => (row.sponsorIds ?? []).filter((sponsorId) => !previousSponsorsByRow.get(row.id)?.has(sponsorId)));
@@ -75,7 +116,12 @@ export function createAnnualConferenceProgrammeService(deps: {
           }
         }
       }
-      const saved = await deps.repository.save(id, input, deps.email);
+
+      const normalizedInput: ProgrammeSave = {
+        ...input,
+        rows: input.rows.map(normalizeRowForSave),
+      };
+      const saved = await deps.repository.save(id, normalizedInput, deps.email);
 
       if (!saved) throw new ProgrammeError(409, 'Programme changed since you started editing. Reload the latest version when ready.');
       try {

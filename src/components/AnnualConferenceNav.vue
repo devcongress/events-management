@@ -104,10 +104,6 @@ const canViewVolunteers = computed(() => year.value === '2026' && hasAnyAnnualCo
   capabilities.value,
   VOLUNTEER_SECTION_CAPABILITIES,
 ));
-const canViewFinance = computed(() => hasAnyAnnualConferenceCapability(
-  capabilities.value,
- ['finance.view'],
-));
 const canViewSpeakers = computed(() => hasAnyAnnualConferenceCapability(
   capabilities.value,
   ['speakers.proposals.view', 'speakers.participation.view', 'speakers.delivery.view', 'speakers.outcomes.view'],
@@ -136,7 +132,6 @@ const links = computed<AnnualConferenceNavLink[]>(() => isRestricted.value ? [
   ...(hasAnyAnnualConferenceCapability(capabilities.value, TICKETING_VIEW_CAPABILITIES)
     ? [{ href: annualConferencePath('ticketing', year.value), label: 'Ticketing', icon: 'tickets' as const }]
     : []),
-  ...(canViewFinance.value ? [{ href: annualConferencePath('finance', year.value), label: 'Finance', icon: 'finance' as const, disabled: true }] : []),
 ]);
 const navViewport = ref<HTMLElement | null>(null);
 const mobileNav = ref<HTMLDetailsElement | null>(null);
@@ -236,7 +231,6 @@ function submitEdition() {
 
 function isActive(href: string): boolean {
   if (href === `${annualConferencePath('', year.value)}?section=badge`) return route.path === annualConferencePath('', year.value) && route.query.section === 'badge';
-  if (href === annualConferencePath('finance', year.value)) return false;
 
   if (href === registrationTarget.value && route.path === annualConferencePath('check-in', year.value)) {
     return true;

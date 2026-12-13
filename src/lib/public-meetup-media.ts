@@ -5,15 +5,23 @@ const YOUTUBE_EMBED_HOSTS = new Set([
   'www.youtube-nocookie.com',
 ]);
 const PUBLIC_MEETUP_MEDIA_PATH = '/storage/v1/object/public/meetup-media/';
+const PROXIED_MEETUP_MEDIA_PATH = '/api/public/media/meetup-media/';
 
 export function versionPublicMeetupMediaUrl(value: string, revision: string): string {
-  try {
-    const url = new URL(value);
+  const isRelativeProxy = value.startsWith(PROXIED_MEETUP_MEDIA_PATH);
 
-    if (!url.pathname.includes(PUBLIC_MEETUP_MEDIA_PATH)) return value;
+  try {
+    const url = isRelativeProxy ? new URL(value, 'https://em.devcongress.org') : new URL(value);
+
+    if (
+      !url.pathname.includes(PUBLIC_MEETUP_MEDIA_PATH)
+      && !url.pathname.startsWith(PROXIED_MEETUP_MEDIA_PATH)
+    ) {
+      return value;
+    }
     url.searchParams.set('v', revision);
 
-    return url.toString();
+    return isRelativeProxy ? `${url.pathname}${url.search}${url.hash}` : url.toString();
   } catch {
     return value;
   }

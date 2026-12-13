@@ -7,12 +7,29 @@ import type { SpeakerSubmissionStatus } from '@/types';
 import type { Database } from '@/types/supabase';
 import type { AnnualConferenceSessionType, AnnualConferenceTopicTrack } from '@/lib/annual-conference-cfp';
 
+import {
+  ANNUAL_CONFERENCE_PARTICIPANT_CATEGORIES,
+  annualConferenceParticipantCategoryLabels,
+  type AnnualConferenceParticipantCategory,
+} from '@/lib/annual-conference-participant-categories';
+
 const SUBMISSIONS_FILE = 'annual-conference-speaker-submissions';
 const LINKS_FILE = 'annual-conference-speaker-intake-links';
 const SESSIONS_FILE = 'annual-conference-sessions';
 const PROFILES_FILE = 'annual-conference-speaker-profiles';
 const EMAIL_WEBHOOK_EVENTS_FILE = 'annual-conference-email-webhook-events';
+const MOCK_HEADSHOTS_FILE = 'annual-conference-session-headshots';
 const TOKEN_BYTES = 32;
+
+export {
+  ANNUAL_CONFERENCE_PARTICIPANT_CATEGORIES,
+  annualConferenceParticipantCategoryLabels,
+  type AnnualConferenceParticipantCategory,
+};
+
+function normalizeParticipantCategory(value: unknown): AnnualConferenceParticipantCategory {
+  return value === 'moderator' || value === 'panelist' ? value : 'speaker';
+}
 
 export type AnnualConferenceEmailKind = 'acceptance' | 'rejection';
 export type AnnualConferenceEmailStatus = 'pending' | 'accepted' | 'delivered' | 'delayed' | 'failed' | 'bounced' | 'suppressed' | 'complained';
@@ -93,9 +110,11 @@ export interface AnnualConferenceSession {
   edition_id: string;
   speaker_submission_id: string | null;
   speaker_name: string;
-  speaker_email: string;
+  speaker_email: string | null;
+  participant_category?: AnnualConferenceParticipantCategory;
+  profile_url?: string | null;
   title: string;
-  topic: AnnualConferenceTopicTrack;
+  topic: AnnualConferenceTopicTrack | string;
   session_type: AnnualConferenceSessionType;
   learning_outcomes: string[];
   abstract: string | null;
@@ -185,14 +204,32 @@ function linkFromMock(value: AnnualConferenceSpeakerIntakeLink): AnnualConferenc
 function sessionFromRow(row: SessionRow): AnnualConferenceSession {
   return {
     ...row,
+    speaker_email: row.speaker_email ?? null,
+    participant_category: normalizeParticipantCategory(row.participant_category),
+    profile_url: row.profile_url ?? null,
     website_featured: Boolean(row.website_featured),
     website_role: row.website_role ?? null,
     website_organization: row.website_organization ?? null,
     website_featured_at: row.website_featured_at ?? null,
     status: row.status === 'archived' ? 'archived' : 'confirmed',
-    topic: row.topic as AnnualConferenceTopicTrack,
+    topic: row.topic,
     session_type: row.session_type as AnnualConferenceSessionType,
     learning_outcomes: Array.isArray(row.learning_outcomes) ? row.learning_outcomes.filter((item): item is string => typeof item === 'string') : [],
+  };
+}
+
+function sessionFromMock(session: AnnualConferenceSession): AnnualConferenceSession {
+  return {
+    ...session,
+    speaker_email: session.speaker_email ?? null,
+    participant_category: normalizeParticipantCategory(session.participant_category),
+    profile_url: session.profile_url ?? null,
+    headshot_photo_path: session.headshot_photo_path ?? null,
+    headshot_revision: session.headshot_revision ?? 0,
+    website_featured: Boolean(session.website_featured),
+    website_role: session.website_role ?? null,
+    website_organization: session.website_organization ?? null,
+    website_featured_at: session.website_featured_at ?? null,
   };
 }
 
@@ -719,13 +756,16 @@ export async function getAnnualConferenceSpeakerIntakeLinkById(id: string): Prom
 }
 
 export async function createAnnualConferenceSession(
-  input: Omit<AnnualConferenceSession, 'id' | 'status' | 'created_at' | 'updated_at' | 'availability_confirmed' | 'technical_requirements' | 'accessibility_requirements' | 'headshot_url' | 'headshot_photo_path' | 'headshot_revision' | 'social_handle' | 'workshop_prerequisites' | 'required_software_equipment' | 'participants_need_laptops' | 'preferred_workshop_capacity' | 'logistics_updated_at' | 'website_featured' | 'website_role' | 'website_organization' | 'website_featured_at'>
-    & Partial<Pick<AnnualConferenceSession, 'availability_confirmed' | 'technical_requirements' | 'accessibility_requirements' | 'headshot_url' | 'social_handle' | 'workshop_prerequisites' | 'required_software_equipment' | 'participants_need_laptops' | 'preferred_workshop_capacity' | 'logistics_updated_at' | 'website_featured' | 'website_role' | 'website_organization' | 'website_featured_at'>>,
+  input: Omit<AnnualConferenceSession, 'id' | 'status' | 'created_at' | 'updated_at' | 'participant_category' | 'profile_url' | 'availability_confirmed' | 'technical_requirements' | 'accessibility_requirements' | 'headshot_url' | 'headshot_photo_path' | 'headshot_revision' | 'social_handle' | 'workshop_prerequisites' | 'required_software_equipment' | 'participants_need_laptops' | 'preferred_workshop_capacity' | 'logistics_updated_at' | 'website_featured' | 'website_role' | 'website_organization' | 'website_featured_at'>
+    & Partial<Pick<AnnualConferenceSession, 'participant_category' | 'profile_url' | 'availability_confirmed' | 'technical_requirements' | 'accessibility_requirements' | 'headshot_url' | 'social_handle' | 'workshop_prerequisites' | 'required_software_equipment' | 'participants_need_laptops' | 'preferred_workshop_capacity' | 'logistics_updated_at' | 'website_featured' | 'website_role' | 'website_organization' | 'website_featured_at'>>,
 ): Promise<AnnualConferenceSession> {
   const createdAt = now();
   const session: AnnualConferenceSession = {
     ...input,
     id: generateId(),
+    speaker_email: input.speaker_email ?? null,
+    participant_category: normalizeParticipantCategory(input.participant_category),
+    profile_url: input.profile_url ?? null,
     availability_confirmed: input.availability_confirmed ?? null,
     technical_requirements: input.technical_requirements ?? null,
     accessibility_requirements: input.accessibility_requirements ?? null,
@@ -790,15 +830,7 @@ export async function getAnnualConferenceSession(id: string): Promise<AnnualConf
 
   const session = (await readData<AnnualConferenceSession>(SESSIONS_FILE)).find((item) => item.id === id);
 
-  return session ? {
-    ...session,
-    headshot_photo_path: session.headshot_photo_path ?? null,
-    headshot_revision: session.headshot_revision ?? 0,
-    website_featured: Boolean(session.website_featured),
-    website_role: session.website_role ?? null,
-    website_organization: session.website_organization ?? null,
-    website_featured_at: session.website_featured_at ?? null,
-  } : undefined;
+  return session ? sessionFromMock(session) : undefined;
 }
 
 export async function listFeaturedWebsiteConferenceSessions(editionId: string): Promise<AnnualConferenceSession[]> {
@@ -819,16 +851,183 @@ export async function listFeaturedWebsiteConferenceSessions(editionId: string): 
 
   return (await readData<AnnualConferenceSession>(SESSIONS_FILE))
     .filter((item) => item.edition_id === editionId && item.status === 'confirmed' && Boolean(item.website_featured))
-    .map((item) => ({
-      ...item,
-      headshot_photo_path: item.headshot_photo_path ?? null,
-      headshot_revision: item.headshot_revision ?? 0,
-      website_featured: true,
-      website_role: item.website_role ?? null,
-      website_organization: item.website_organization ?? null,
-      website_featured_at: item.website_featured_at ?? null,
-    }))
+    .map((item) => ({ ...sessionFromMock(item), website_featured: true }))
     .sort((a, b) => (a.website_featured_at ?? '').localeCompare(b.website_featured_at ?? '') || a.id.localeCompare(b.id));
+}
+
+export async function listDirectAnnualConferenceSessions(editionId: string): Promise<AnnualConferenceSession[]> {
+  if (isSupabaseRuntimeEnabled()) {
+    const { data, error } = await getSupabaseAdminClient()
+      .from('annual_conference_sessions')
+      .select('*')
+      .eq('edition_id', editionId)
+      .eq('status', 'confirmed')
+      .is('speaker_submission_id', null)
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true });
+
+    if (error) throw new Error('Unable to load invited conference speakers.');
+
+    return (data ?? []).map(sessionFromRow);
+  }
+
+  return (await readData<AnnualConferenceSession>(SESSIONS_FILE))
+    .filter((item) => item.edition_id === editionId && item.status === 'confirmed' && !item.speaker_submission_id)
+    .map(sessionFromMock)
+    .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+}
+
+export async function createDirectAnnualConferenceSession(input: {
+  edition_id: string;
+  speaker_name: string;
+  participant_category: AnnualConferenceParticipantCategory;
+  website_role: string | null;
+  website_organization?: string | null;
+  bio: string | null;
+  profile_url: string | null;
+  speaker_email: string | null;
+  website_featured?: boolean;
+}): Promise<AnnualConferenceSession> {
+  const featured = Boolean(input.website_featured);
+  const title = input.website_role?.trim() || annualConferenceParticipantCategoryLabels[input.participant_category];
+
+  return createAnnualConferenceSession({
+    edition_id: input.edition_id,
+    speaker_submission_id: null,
+    speaker_name: input.speaker_name.trim(),
+    speaker_email: input.speaker_email?.trim() || null,
+    participant_category: input.participant_category,
+    profile_url: input.profile_url?.trim() || null,
+    title,
+    topic: 'Invited',
+    session_type: '40-minute long talk',
+    learning_outcomes: [],
+    abstract: null,
+    bio: input.bio?.trim() || null,
+    slides_url: null,
+    availability_confirmed: true,
+    website_featured: featured,
+    website_role: input.website_role?.trim() || null,
+    website_organization: input.website_organization?.trim() || null,
+    website_featured_at: featured ? now() : null,
+  });
+}
+
+export async function updateDirectAnnualConferenceSession(
+  id: string,
+  updates: {
+    speaker_name: string;
+    participant_category: AnnualConferenceParticipantCategory;
+    website_role: string | null;
+    website_organization?: string | null;
+    bio: string | null;
+    profile_url: string | null;
+    speaker_email: string | null;
+    website_featured?: boolean;
+  },
+): Promise<AnnualConferenceSession | null> {
+  const existing = await getAnnualConferenceSession(id);
+
+  if (!existing || existing.status !== 'confirmed' || existing.speaker_submission_id !== null) return null;
+  const timestamp = now();
+  const nextRole = updates.website_role?.trim() || null;
+  const nextFeatured = updates.website_featured === undefined ? existing.website_featured : updates.website_featured;
+  const payload = {
+    speaker_name: updates.speaker_name.trim(),
+    participant_category: updates.participant_category,
+    title: nextRole || annualConferenceParticipantCategoryLabels[updates.participant_category],
+    website_role: nextRole,
+    ...(updates.website_organization === undefined
+      ? {}
+      : { website_organization: updates.website_organization?.trim() || null }),
+    bio: updates.bio?.trim() || null,
+    profile_url: updates.profile_url?.trim() || null,
+    speaker_email: updates.speaker_email?.trim() || null,
+    website_featured: nextFeatured,
+    website_featured_at: nextFeatured ? (existing.website_featured_at ?? timestamp) : null,
+    updated_at: timestamp,
+  };
+
+  if (isSupabaseRuntimeEnabled()) {
+    const { data, error } = await getSupabaseAdminClient()
+      .from('annual_conference_sessions')
+      .update(payload)
+      .eq('id', id)
+      .eq('status', 'confirmed')
+      .is('speaker_submission_id', null)
+      .select('*')
+      .maybeSingle();
+
+    if (error) throw new Error('Unable to update conference speaker.');
+
+    return data ? sessionFromRow(data) : null;
+  }
+
+  return updateData<AnnualConferenceSession, AnnualConferenceSession | null>(SESSIONS_FILE, (items) => {
+    const index = items.findIndex((item) => item.id === id);
+
+    if (index < 0 || items[index].status !== 'confirmed' || items[index].speaker_submission_id) {
+      return { data: items, result: null };
+    }
+    const next = [...items];
+
+    next[index] = sessionFromMock({ ...next[index], ...payload });
+
+    return { data: next, result: next[index] };
+  });
+}
+
+export async function deleteDirectAnnualConferenceSession(id: string): Promise<AnnualConferenceSession | null> {
+  const existing = await getAnnualConferenceSession(id);
+
+  if (!existing || existing.speaker_submission_id !== null) return null;
+  if (isSupabaseRuntimeEnabled()) {
+    const { data, error } = await getSupabaseAdminClient()
+      .from('annual_conference_sessions')
+      .delete()
+      .eq('id', id)
+      .is('speaker_submission_id', null)
+      .select('*')
+      .maybeSingle();
+
+    if (error) throw new Error('Unable to remove conference speaker.');
+
+    return data ? sessionFromRow(data) : null;
+  }
+
+  return updateData<AnnualConferenceSession, AnnualConferenceSession | null>(SESSIONS_FILE, (items) => {
+    const target = items.find((item) => item.id === id && !item.speaker_submission_id);
+
+    if (!target) return { data: items, result: null };
+
+    return { data: items.filter((item) => item.id !== id), result: sessionFromMock(target) };
+  });
+}
+
+type MockSessionHeadshot = { session_id: string; path: string; data: string; type: string };
+
+export async function saveMockSessionHeadshot(sessionId: string, path: string, bytes: Uint8Array, contentType: string): Promise<void> {
+  const encoded = Buffer.from(bytes).toString('base64');
+
+  await updateData<MockSessionHeadshot, null>(MOCK_HEADSHOTS_FILE, (items) => ({
+    data: [...items.filter((item) => item.session_id !== sessionId), { session_id: sessionId, path, data: encoded, type: contentType }],
+    result: null,
+  }));
+}
+
+export async function readMockSessionHeadshot(sessionId: string, path: string): Promise<{ bytes: Uint8Array<ArrayBuffer>; contentType: string } | null> {
+  const entry = (await readData<MockSessionHeadshot>(MOCK_HEADSHOTS_FILE)).find((item) => item.session_id === sessionId && item.path === path);
+
+  if (!entry) return null;
+
+  return { bytes: Uint8Array.from(Buffer.from(entry.data, 'base64')), contentType: entry.type };
+}
+
+export async function deleteMockSessionHeadshot(sessionId: string): Promise<void> {
+  await updateData<MockSessionHeadshot, null>(MOCK_HEADSHOTS_FILE, (items) => ({
+    data: items.filter((item) => item.session_id !== sessionId),
+    result: null,
+  }));
 }
 
 export async function updateAnnualConferenceSessionWebsiteLineup(

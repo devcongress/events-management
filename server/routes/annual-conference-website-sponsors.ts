@@ -15,6 +15,7 @@ import {
   createAnnualConferenceWebsiteSponsorsRepository,
   projectOrganizerWebsiteSponsor,
   projectPublicWebsiteSponsor,
+  websiteSponsorLogoVersion,
 } from '@/server/annual-conference-website-sponsors-repository';
 import { envValue } from '@/server/env';
 import type { AppBindings } from '@/server/http/app-bindings';
@@ -135,9 +136,14 @@ export function registerAnnualConferenceWebsiteSponsorRoutes(app: Hono<AppBindin
       const logo = await repository.readLogoBytes(sponsor);
 
       if (!logo) return c.json({ error: 'Sponsor logo not found.' }, 404);
+      const requestedVersion = c.req.query('v')?.trim() ?? '';
+      const currentVersion = websiteSponsorLogoVersion(sponsor) ?? '';
+      const cacheControl = requestedVersion && requestedVersion === currentVersion
+        ? 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400'
+        : 'public, max-age=300, s-maxage=3600, stale-while-revalidate=3600';
 
       c.header('Content-Type', logo.contentType);
-      c.header('Cache-Control', 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400');
+      c.header('Cache-Control', cacheControl);
       c.header('X-Content-Type-Options', 'nosniff');
 
       return c.body(new Uint8Array(logo.bytes));

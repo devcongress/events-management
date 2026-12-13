@@ -71,13 +71,6 @@ import {
   ANNUAL_CONFERENCE_WORKSTREAMS,
 } from '@/lib/annual-conference-work-plan';
 import {
-  ANNUAL_CONFERENCE_FINANCE_CATEGORIES,
-  ANNUAL_CONFERENCE_FINANCE_ENTRY_KINDS,
-  ANNUAL_CONFERENCE_FINANCE_EXPENSE_STATUSES,
-  ANNUAL_CONFERENCE_FINANCE_INCOME_STATUSES,
-  type AnnualConferenceFinanceEntryInput,
-} from '@/lib/annual-conference-finance';
-import {
   ANNUAL_CONFERENCE_CAPABILITIES,
 } from '@/lib/annual-conference-capabilities';
 import { createEventFormSchema, toCreateEventApiPayload } from '@/src/lib/event-form';
@@ -215,7 +208,7 @@ import {
   validateParticipantDisplayName,
 } from '@/lib/system-design-participant-identity';
 import { safeHttpUrl, safePublicResourceUrl, safeWebsiteUrl } from '@/lib/safe-url';
-import { EVENT_ANNOUNCEMENT_FALLBACK_COVER, publicEventCoverUrl } from '@/lib/event-cover';
+import { EVENT_ANNOUNCEMENT_FALLBACK_COVER, extractSupabaseMeetupMediaPath, publicEventCoverUrl, publicMeetupMediaUrl } from '@/lib/event-cover';
 import { checkPublicEventAvailability } from '@/lib/public-event-availability';
 import { resolveEventStatus, withResolvedEventStatus } from '@/lib/event-status';
 import { adminRolesForApiRequest } from '@/server/admin-api-access';
@@ -223,10 +216,6 @@ import { createAnnualConferenceRepository } from '@/server/annual-conference-rep
 import { createEventSubmissionRequestAdapter } from '@/server/event-submissions/request-adapter';
 import { createOperationsReadModel, OperationsReadModelError } from '@/server/operations-read-model';
 import { recordProtectedMutationAudit } from '@/server/protected-mutation';
-import {
-  AnnualConferenceFinanceServiceError,
-  annualConferenceFinanceErrorStatus,
-} from '@/server/annual-conference-finance-service';
 import { generateId, now } from '@/lib/utils';
 import { isEventCheckInDay, CHECK_IN_DAY_MESSAGE } from '@/lib/event-check-in';
 import { envValue } from '@/server/env';
@@ -259,7 +248,6 @@ import {
 } from '@/server/http/public-intake-protection';
 import { acquireSpeakerIntakeSubmissionLock } from '@/server/http/speaker-intake-lock';
 import {
-  annualConferenceFinanceServiceForRequest,
   annualConferenceSchedulerServiceForRequest,
   annualConferenceServiceErrorResponse,
   annualConferenceServiceForRequest,
@@ -269,6 +257,7 @@ import {
 import { registerAnnualConferenceSpeakerRoutes } from '@/server/routes/annual-conference-speakers';
 import { registerAnnualConferenceWebsiteSpeakerRoutes } from '@/server/routes/annual-conference-website-speakers';
 import { registerAnnualConferenceWebsiteSponsorRoutes } from '@/server/routes/annual-conference-website-sponsors';
+import { registerPublicMeetupMediaRoutes } from '@/server/routes/public-meetup-media';
 import { registerAnnualConferenceSpeakerMaterialRoutes } from '@/server/routes/annual-conference-speaker-materials';
 import { registerAnnualConferenceTaskResourceRoutes } from '@/server/routes/annual-conference-task-resources';
 import { registerManagedConferenceCheckout } from '@/server/routes/managed-conference-checkout';
@@ -756,52 +745,6 @@ const annualConferenceAccessGrantBatchSchema = z.object({
   changes: z.array(annualConferenceAccessGrantSchema).min(1).max(ANNUAL_CONFERENCE_CAPABILITIES.length)
     .refine((changes) => new Set(changes.map((change) => change.capability)).size === changes.length),
 }).strict();
-const annualConferenceFinanceBudgetSchema = z.object({
-  category: z.enum(ANNUAL_CONFERENCE_FINANCE_CATEGORIES),
-  label: z.string().trim().min(1, 'Budget label is required.').max(160),
-  amount_minor: z.number().int().min(0).max(9_000_000_000_000),
-}).strict();
-const annualConferenceFinanceEntrySchema = z.object({
-  kind: z.enum(ANNUAL_CONFERENCE_FINANCE_ENTRY_KINDS),
-  category: z.enum(ANNUAL_CONFERENCE_FINANCE_CATEGORIES),
-  description: z.string().trim().min(1, 'Description is required.').max(200),
-  amount_minor: z.number().int().min(1).max(9_000_000_000_000),
-  status: z.enum([
-    ...ANNUAL_CONFERENCE_FINANCE_EXPENSE_STATUSES,
-    ...ANNUAL_CONFERENCE_FINANCE_INCOME_STATUSES,
-  ] as [string, ...string[]]),
-  vendor: z.string().trim().max(160).nullable().optional(),
-  entry_date: z.string().date().nullable().optional(),
-  notes: z.string().trim().max(2000).nullable().optional(),
-}).strict().superRefine((value, context) => {
-  const allowedStatuses = value.kind === 'expense'
-    ? ANNUAL_CONFERENCE_FINANCE_EXPENSE_STATUSES
-    : ANNUAL_CONFERENCE_FINANCE_INCOME_STATUSES;
-
-  if (!allowedStatuses.includes(value.status as never)) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['status'],
-      message: value.kind === 'expense'
-        ? 'Choose a valid expense status.'
-        : 'Choose a valid income status.',
-    });
-  }
-});
-const annualConferenceFinanceIncomeExpectationAmendmentSchema = z.object({
-  amount_minor: z.number().int().min(1).max(9_000_000_000_000),
-  reason: z.string().trim().min(1, 'Explain why the expected amount changed.').max(500),
-}).strict();
-const annualConferenceFinanceIncomeReceiptSchema = z.object({
-  amount_minor: z.number().int().min(1).max(9_000_000_000_000),
-  received_date: z.string().date(),
-  payment_reference: z.string().trim().max(160).nullable().optional(),
-  notes: z.string().trim().max(500).nullable().optional(),
-  idempotency_key: z.string().uuid(),
-}).strict();
-const annualConferenceFinanceIncomeCancellationSchema = z.object({
-  reason: z.string().trim().min(1, 'Explain why this expectation is no longer expected.').max(500),
-}).strict();
 const adminTokenExchangeSchema = z.object({
   access_token: z.string().trim().min(20).max(8192),
 }).strict();
@@ -1186,6 +1129,8 @@ function registrationCorsOrigin(origin: string | undefined, c: Context): string 
 
 const websiteSpeakerPhotoPath = /^\/api\/public\/annual-conference\/2026\/speakers\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/photo$/i;
 const websiteSponsorLogoPath = /^\/api\/public\/annual-conference\/2026\/sponsors\/[a-z0-9][a-z0-9_-]{0,63}\/logo$/;
+const programmeSpeakerPhotoPath = /^\/api\/public\/annual-conference\/2026\/programme\/speakers\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/photo$/i;
+const publicMeetupMediaPath = /^\/api\/public\/media\/meetup-media\/.+$/;
 
 function isWebsiteSpeakerReadPath(path: string): boolean {
   return path === '/api/public/annual-conference/2026/speakers' || websiteSpeakerPhotoPath.test(path);
@@ -1198,9 +1143,10 @@ function isWebsiteSponsorReadPath(path: string): boolean {
 function isPublicReadApiPath(path: string): boolean {
   return isWebsiteSpeakerReadPath(path)
     || isWebsiteSponsorReadPath(path)
+    || publicMeetupMediaPath.test(path)
     || path === '/api/public/annual-conference/2026/attendance-counter'
     || path === '/api/public/annual-conference/2026/programme'
-    || /^\/api\/public\/annual-conference\/2026\/programme\/speakers\/[0-9a-f-]+\/photo$/.test(path)
+    || programmeSpeakerPhotoPath.test(path)
     || path === '/api/public/annual-conference/2026/ticket-prices'
     || path === '/api/public/meetups'
     || path.startsWith('/api/public/meetups/')
@@ -1311,9 +1257,10 @@ export function isUnauthenticatedApiRequest(path: string, method: string): boole
     || ((method === 'GET' || method === 'HEAD') && (
     isWebsiteSpeakerReadPath(path)
     || isWebsiteSponsorReadPath(path)
+    || publicMeetupMediaPath.test(path)
     || path === '/api/public/annual-conference/2026/attendance-counter'
     || path === '/api/public/annual-conference/2026/programme'
-    || /^\/api\/public\/annual-conference\/2026\/programme\/speakers\/[0-9a-f-]+\/photo$/.test(path)
+    || programmeSpeakerPhotoPath.test(path)
     || path === '/api/public/annual-conference/2026/ticket-prices'
     || path === '/api/public/meetups'
     || path.startsWith('/api/public/meetups/')
@@ -1683,11 +1630,18 @@ app.use('/api/public/*', async (c, next) => {
 
 app.use('/api/public/*', async (c, next) => {
   if ((c.req.method === 'GET' || c.req.method === 'HEAD') && isPublicReadApiPath(c.req.path)) {
-    const search = new URL(c.req.url).search;
-    const validPhotoRevision = (websiteSpeakerPhotoPath.test(c.req.path) || websiteSponsorLogoPath.test(c.req.path))
-      && /^\?v=[A-Za-z0-9_-]{16}$/.test(search);
+    const parsedUrl = new URL(c.req.url);
+    const search = parsedUrl.search;
+    const validPhotoRevision = (
+      websiteSpeakerPhotoPath.test(c.req.path)
+      || websiteSponsorLogoPath.test(c.req.path)
+      || programmeSpeakerPhotoPath.test(c.req.path)
+    ) && /^\?v=[A-Za-z0-9_-]{16}$/.test(search);
+    const validMeetupMediaRevision = publicMeetupMediaPath.test(c.req.path)
+      && parsedUrl.searchParams.size === 1
+      && /^[A-Za-z0-9._:+-]{1,64}$/.test(parsedUrl.searchParams.get('v') ?? '');
 
-    if (search.length > 0 && !validPhotoRevision) {
+    if (search.length > 0 && !validPhotoRevision && !validMeetupMediaRevision) {
       return c.json({ error: 'Query parameters are not supported for this endpoint.' }, 400);
     }
   }
@@ -2021,7 +1975,9 @@ function normalizeEventPhotos(value: unknown): NonNullable<Event['photos']> {
     }
 
     const candidate = photo as { url?: unknown; type?: unknown };
-    const url = safeWebsiteUrl(typeof candidate.url === 'string' ? candidate.url : null);
+    const type = candidate.type === 'folder' ? 'folder' : 'image';
+    const rawUrl = typeof candidate.url === 'string' ? candidate.url : null;
+    const url = type === 'image' ? publicMeetupMediaUrl(rawUrl) : safeWebsiteUrl(rawUrl);
 
     if (!url) {
       return [];
@@ -2029,7 +1985,7 @@ function normalizeEventPhotos(value: unknown): NonNullable<Event['photos']> {
 
     return [{
       url,
-      type: candidate.type === 'folder' ? 'folder' : 'image',
+      type,
     }];
   });
 }
@@ -5532,6 +5488,7 @@ registerAnnualConferenceProgrammeRoutes(app);
 registerAnnualConferenceSpeakerRoutes(app);
 registerAnnualConferenceWebsiteSpeakerRoutes(app);
 registerAnnualConferenceWebsiteSponsorRoutes(app);
+registerPublicMeetupMediaRoutes(app);
 registerAnnualConferenceSpeakerMaterialRoutes(app);
 registerAnnualConferenceTaskResourceRoutes(app);
 registerManagedConferenceCheckout(app);
@@ -5550,169 +5507,6 @@ registerDevcon26TestCheckoutRoutes(app);
 registerVolunteerFollowUpRoutes(app);
 registerVolunteerBroadcastRoutes(app);
 registerSpeakerBlastRoutes(app, { getEvent: getEventById, audience: monthlySpeakerBlastAudience, audit: auditAdminAction });
-
-app.get('/api/annual-conference/:year/finance', async (c) => {
-  const adminError = await requireAdmin(c, ['owner', 'organizer', 'member']);
-
-  if (adminError) return adminError;
-  const yearParam = c.req.param('year');
-
-  if (!/^\d{4}$/.test(yearParam)) {
-    return c.json({ error: 'Conference year must use four digits.' }, 400);
-  }
-  const capabilityError = await requireAnnualConferenceCapability(c, Number(yearParam), 'finance.view');
-
-  if (capabilityError) return capabilityError;
-
-  try {
-    const service = await annualConferenceFinanceServiceForRequest(c);
-
-    return c.json(await service.getFinance(Number(yearParam)));
-  } catch (error) {
-    if (error instanceof AnnualConferenceFinanceServiceError) {
-      return c.json({ error: error.message }, annualConferenceFinanceErrorStatus(error));
-    }
-
-    return internalErrorResponse(c, 'annual_conference_finance_read_failed', error, 'Unable to load conference finance.');
-  }
-});
-
-app.post('/api/annual-conference/:year/finance/budgets', async (c) => {
-  const adminError = await requireAdmin(c, ['owner']);
-
-  if (adminError) return adminError;
-  const yearParam = c.req.param('year');
-
-  if (!/^\d{4}$/.test(yearParam)) {
-    return c.json({ error: 'Conference year must use four digits.' }, 400);
-  }
-  const parsed = annualConferenceFinanceBudgetSchema.safeParse(await c.req.json().catch(() => null));
-
-  if (!parsed.success) {
-    return c.json({ error: parsed.error.issues[0]?.message ?? 'Check the budget details.' }, 400);
-  }
-
-  try {
-    const service = await annualConferenceFinanceServiceForRequest(c);
-
-    return c.json(await service.createBudgetLine(Number(yearParam), parsed.data), 201);
-  } catch (error) {
-    if (error instanceof AnnualConferenceFinanceServiceError) {
-      return c.json({ error: error.message }, annualConferenceFinanceErrorStatus(error));
-    }
-
-    return internalErrorResponse(c, 'annual_conference_finance_budget_create_failed', error, 'Unable to save the budget line.');
-  }
-});
-
-app.post('/api/annual-conference/:year/finance/entries', async (c) => {
-  const adminError = await requireAdmin(c, ['owner']);
-
-  if (adminError) return adminError;
-  const yearParam = c.req.param('year');
-
-  if (!/^\d{4}$/.test(yearParam)) {
-    return c.json({ error: 'Conference year must use four digits.' }, 400);
-  }
-  const parsed = annualConferenceFinanceEntrySchema.safeParse(await c.req.json().catch(() => null));
-
-  if (!parsed.success) {
-    return c.json({ error: parsed.error.issues[0]?.message ?? 'Check the finance record.' }, 400);
-  }
-
-  try {
-    const service = await annualConferenceFinanceServiceForRequest(c);
-
-    return c.json(await service.createEntry(Number(yearParam), parsed.data as AnnualConferenceFinanceEntryInput), 201);
-  } catch (error) {
-    if (error instanceof AnnualConferenceFinanceServiceError) {
-      return c.json({ error: error.message }, annualConferenceFinanceErrorStatus(error));
-    }
-
-    return internalErrorResponse(c, 'annual_conference_finance_entry_create_failed', error, 'Unable to save the finance record.');
-  }
-});
-
-app.patch('/api/annual-conference/:year/finance/entries/:entryId/expected', async (c) => {
-  const adminError = await requireAdmin(c, ['owner']);
-
-  if (adminError) return adminError;
-  const yearParam = c.req.param('year');
-
-  if (!/^\d{4}$/.test(yearParam)) return c.json({ error: 'Conference year must use four digits.' }, 400);
-  const entryId = z.string().uuid().safeParse(c.req.param('entryId'));
-
-  if (!entryId.success) return c.json({ error: 'Finance record identifier is invalid.' }, 400);
-  const parsed = annualConferenceFinanceIncomeExpectationAmendmentSchema.safeParse(await c.req.json().catch(() => null));
-
-  if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? 'Check the revised expected amount.' }, 400);
-
-  try {
-    const service = await annualConferenceFinanceServiceForRequest(c);
-
-    return c.json(await service.amendIncomeExpectation(Number(yearParam), entryId.data, parsed.data));
-  } catch (error) {
-    if (error instanceof AnnualConferenceFinanceServiceError) {
-      return c.json({ error: error.message }, annualConferenceFinanceErrorStatus(error));
-    }
-
-    return internalErrorResponse(c, 'annual_conference_finance_income_amend_failed', error, 'Unable to amend the expected income.');
-  }
-});
-
-app.post('/api/annual-conference/:year/finance/entries/:entryId/receipts', async (c) => {
-  const adminError = await requireAdmin(c, ['owner']);
-
-  if (adminError) return adminError;
-  const yearParam = c.req.param('year');
-
-  if (!/^\d{4}$/.test(yearParam)) return c.json({ error: 'Conference year must use four digits.' }, 400);
-  const entryId = z.string().uuid().safeParse(c.req.param('entryId'));
-
-  if (!entryId.success) return c.json({ error: 'Finance record identifier is invalid.' }, 400);
-  const parsed = annualConferenceFinanceIncomeReceiptSchema.safeParse(await c.req.json().catch(() => null));
-
-  if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? 'Check the payment receipt.' }, 400);
-
-  try {
-    const service = await annualConferenceFinanceServiceForRequest(c);
-
-    return c.json(await service.recordIncomeReceipt(Number(yearParam), entryId.data, parsed.data), 201);
-  } catch (error) {
-    if (error instanceof AnnualConferenceFinanceServiceError) {
-      return c.json({ error: error.message }, annualConferenceFinanceErrorStatus(error));
-    }
-
-    return internalErrorResponse(c, 'annual_conference_finance_income_receipt_create_failed', error, 'Unable to record the payment receipt.');
-  }
-});
-
-app.post('/api/annual-conference/:year/finance/entries/:entryId/cancel', async (c) => {
-  const adminError = await requireAdmin(c, ['owner']);
-
-  if (adminError) return adminError;
-  const yearParam = c.req.param('year');
-
-  if (!/^\d{4}$/.test(yearParam)) return c.json({ error: 'Conference year must use four digits.' }, 400);
-  const entryId = z.string().uuid().safeParse(c.req.param('entryId'));
-
-  if (!entryId.success) return c.json({ error: 'Finance record identifier is invalid.' }, 400);
-  const parsed = annualConferenceFinanceIncomeCancellationSchema.safeParse(await c.req.json().catch(() => null));
-
-  if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? 'Explain why this expectation is no longer expected.' }, 400);
-
-  try {
-    const service = await annualConferenceFinanceServiceForRequest(c);
-
-    return c.json(await service.cancelIncomeExpectation(Number(yearParam), entryId.data, parsed.data));
-  } catch (error) {
-    if (error instanceof AnnualConferenceFinanceServiceError) {
-      return c.json({ error: error.message }, annualConferenceFinanceErrorStatus(error));
-    }
-
-    return internalErrorResponse(c, 'annual_conference_finance_income_cancel_failed', error, 'Unable to cancel the expected income.');
-  }
-});
 
 app.post('/api/annual-conference/:year/phases', async (c) => {
   const adminError = await requireAdmin(c, ['owner', 'organizer', 'volunteer', 'member']);
@@ -9784,6 +9578,7 @@ app.post('/api/events/:eventId/media', async (c) => {
       return c.json({ error: contentValidationError }, 400);
     }
 
+    const previousCoverPath = purpose === 'cover' ? extractSupabaseMeetupMediaPath(event.cover) : null;
     const publicUrl = await uploadMeetupMedia(event.slug ?? event.id, purpose, uploadedFile, c);
     const updatedEvent = purpose === 'cover'
       ? await updateEvent(event.id, { cover: publicUrl }, c)
@@ -9793,6 +9588,10 @@ app.post('/api/events/:eventId/media', async (c) => {
           { url: publicUrl, type: 'image' },
         ],
       }, c);
+
+    if (previousCoverPath && previousCoverPath.startsWith('events/')) {
+      await removeMeetupMedia(previousCoverPath, c).catch(() => undefined);
+    }
 
     await auditAdminAction(c, {
       action: purpose === 'cover' ? 'event.media.cover_upload' : 'event.media.photo_upload',
@@ -9807,7 +9606,7 @@ app.post('/api/events/:eventId/media', async (c) => {
     return c.json({
       event: updatedEvent,
       media: {
-        url: publicUrl,
+        url: publicMeetupMediaUrl(publicUrl) ?? publicUrl,
         type: purpose,
       },
     });

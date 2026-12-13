@@ -4,18 +4,20 @@ import { z } from 'zod';
 import {
   getAnnualConferenceSession,
   listFeaturedWebsiteConferenceSessions,
+  readMockSessionHeadshot,
   updateAnnualConferenceSessionWebsiteLineup,
   type AnnualConferenceSession,
 } from '@/lib/annual-conference-speakers';
 import { DEVCON26_SOCIAL_CARD_BUCKET } from '@/lib/annual-conference-social-cards';
-import { safeHeadshotImageUrl } from '@/lib/safe-url';
-import { requireAdmin } from '@/lib/supabase/admin-auth';
-import { getSupabaseAdminClient, isSupabaseRuntimeEnabled } from '@/lib/supabase/server';
-import { getAnnualConferenceEditionByYear } from '@/server/annual-conference-request';
+import { safeHeadshotImageUrl, safeHttpUrl } from '@/lib/safe-url';
+import { getAdminSession, requireAdmin } from '@/lib/supabase/admin-auth';
+import { isSupabaseRuntimeEnabled } from '@/lib/supabase/server';
+import { getAnnualConferenceEditionByYear, requireAnnualConferenceCapability } from '@/server/annual-conference-request';
 import { envValue } from '@/server/env';
 import type { AppBindings } from '@/server/http/app-bindings';
 import { internalErrorResponse } from '@/server/http/internal-error-response';
 import { publicAppOrigin } from '@/server/http/public-app-origin';
+import { downloadCachedStorageObject } from '@/server/http/storage-edge-cache';
 import { recordProtectedMutationAudit } from '@/server/protected-mutation';
 
 const PUBLIC_SPEAKERS_PATH = '/api/public/annual-conference/2026/speakers';
@@ -25,7 +27,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 
 const websiteLineupUpdateSchema = z.object({
-  featured: z.boolean(),
+  featured: z.boolean().optional(),
   role: z.string().trim().max(120, 'Role must be 120 characters or fewer.').nullable().optional(),
   organization: z.string().trim().max(120, 'Organization must be 120 characters or fewer.').nullable().optional(),
   bio: z.string().trim().max(4000, 'Speaker bio must be 4000 characters or fewer.').nullable().optional(),
@@ -43,17 +45,6 @@ function publicOrigin(c: Context<AppBindings>): string {
   }
 
   return url.origin;
-}
-
-function sniffImageType(bytes: Uint8Array): string | null {
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
-  if (bytes.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((byte, i) => bytes[i] === byte)) return 'image/png';
-  const ascii = (start: number, end: number) => String.fromCharCode(...bytes.slice(start, end));
-
-  if (bytes.length >= 12 && ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return 'image/webp';
-  if (bytes.length >= 16 && ascii(4, 8) === 'ftyp' && ['avif', 'avis'].includes(ascii(8, 12))) return 'image/avif';
-
-  return null;
 }
 
 function photoVersionFor(session: Pick<AnnualConferenceSession, 'headshot_photo_path' | 'headshot_revision'>): string | null {
@@ -77,9 +68,11 @@ function projectPublicSpeaker(session: AnnualConferenceSession, origin: string) 
   return {
     id: session.id,
     name: session.speaker_name.trim(),
+    category: session.participant_category ?? 'speaker',
     role: session.website_role?.trim() || null,
     organization: session.website_organization?.trim() || null,
     bio: session.bio?.trim() || '',
+    profileUrl: session.profile_url ? safeHttpUrl(session.profile_url) : null,
     photoUrl,
     photoVersion: version,
   };
@@ -139,30 +132,32 @@ export function registerAnnualConferenceWebsiteSpeakerRoutes(app: Hono<AppBindin
       ) {
         return c.json({ error: 'Speaker photo not found.' }, 404);
       }
-      if (!isSupabaseRuntimeEnabled(c)) return c.json({ error: 'Speaker photo unavailable.' }, 404);
+      const cached = isSupabaseRuntimeEnabled(c)
+        ? await downloadCachedStorageObject(c, DEVCON26_SOCIAL_CARD_BUCKET, session.headshot_photo_path, {
+            maxBytes: MAX_PHOTO_BYTES,
+            requireRasterImage: true,
+          })
+        : await readMockSessionHeadshot?.(session.id, session.headshot_photo_path) ?? null;
 
-      const result = await getSupabaseAdminClient(c).storage
-        .from(DEVCON26_SOCIAL_CARD_BUCKET)
-        .download(session.headshot_photo_path);
+      if (!cached) return c.json({ error: 'Speaker photo not found.' }, 404);
+      const requestedVersion = c.req.query('v')?.trim() ?? '';
+      const currentVersion = photoVersionFor(session) ?? '';
+      const cacheControl = requestedVersion && requestedVersion === currentVersion
+        ? 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400'
+        : 'public, max-age=300, s-maxage=3600, stale-while-revalidate=3600';
 
-      if (result.error || !result.data) return c.json({ error: 'Speaker photo not found.' }, 404);
-      const bytes = new Uint8Array(await result.data.arrayBuffer());
-      const contentType = sniffImageType(bytes);
-
-      if (!contentType || bytes.length > MAX_PHOTO_BYTES) return c.json({ error: 'Speaker photo unavailable.' }, 503);
-
-      c.header('Content-Type', contentType);
-      c.header('Cache-Control', 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400');
+      c.header('Content-Type', cached.contentType);
+      c.header('Cache-Control', cacheControl);
       c.header('X-Content-Type-Options', 'nosniff');
 
-      return c.body(bytes);
+      return c.body(cached.bytes);
     } catch (error) {
       return internalErrorResponse(c, 'public_annual_conference_speaker_photo_failed', error, 'Unable to load speaker photo.');
     }
   });
 
   app.patch(ORGANIZER_LINEUP_PATH, async (c) => {
-    const adminError = await requireAdmin(c, ['owner']);
+    const adminError = await requireAdmin(c, ['owner', 'organizer', 'member']);
 
     if (adminError) return adminError;
     const yearParam = c.req.param('year') ?? '';
@@ -171,6 +166,16 @@ export function registerAnnualConferenceWebsiteSpeakerRoutes(app: Hono<AppBindin
     if (!/^\d{4}$/.test(yearParam)) return c.json({ error: 'Conference year must use four digits.' }, 400);
     if (!UUID_PATTERN.test(sessionId)) return c.json({ error: 'Speaker session not found.' }, 404);
     const year = Number(yearParam);
+    const adminSession = c.get('adminSession') ?? await getAdminSession(c);
+
+    if (!adminSession.authenticated) return c.json({ error: 'Conference access required.' }, 401);
+    const isOwner = adminSession.role === 'owner';
+
+    if (!isOwner) {
+      const capabilityError = await requireAnnualConferenceCapability(c, year, 'speakers.participation.manage');
+
+      if (capabilityError) return capabilityError;
+    }
     const parsed = websiteLineupUpdateSchema.safeParse(await c.req.json().catch(() => null));
 
     if (!parsed.success) {
@@ -186,14 +191,20 @@ export function registerAnnualConferenceWebsiteSpeakerRoutes(app: Hono<AppBindin
       if (!existing || existing.edition_id !== edition.id || existing.status !== 'confirmed') {
         return c.json({ error: 'Confirmed speaker session not found.' }, 404);
       }
+      if (!isOwner && parsed.data.featured !== undefined && parsed.data.featured !== existing.website_featured) {
+        return c.json({ error: 'Only an Owner can publish or unpublish speakers on the website.' }, 403);
+      }
 
+      const nextFeatured = isOwner && parsed.data.featured !== undefined
+        ? parsed.data.featured
+        : existing.website_featured;
       const nextRole = parsed.data.role === undefined ? existing.website_role : normalizeOptionalLabel(parsed.data.role);
       const nextOrg = parsed.data.organization === undefined
         ? existing.website_organization
         : normalizeOptionalLabel(parsed.data.organization);
       const nextBio = parsed.data.bio === undefined ? existing.bio : normalizeOptionalLabel(parsed.data.bio);
       const updated = await updateAnnualConferenceSessionWebsiteLineup(existing.id, {
-        website_featured: parsed.data.featured,
+        website_featured: nextFeatured,
         website_role: nextRole,
         website_organization: nextOrg,
         ...(parsed.data.bio === undefined ? {} : { bio: nextBio }),

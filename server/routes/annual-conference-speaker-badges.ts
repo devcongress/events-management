@@ -3,10 +3,11 @@ import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import { getAnnualConferenceSession, getAnnualConferenceSpeakerIntakeLink, getAnnualConferenceSpeakerSubmission } from '@/lib/annual-conference-speakers';
 import { DEVCON26_SOCIAL_CARD_BUCKET, normalizeDevcon26SocialCardName, validateDevcon26SocialCardCrop, validateDevcon26SocialCardImage } from '@/lib/annual-conference-social-cards';
-import { ensureSpeakerSocialCard, removeSpeakerSocialCardPhoto, updateSupabaseAnnualConferenceSocialCard, uploadSupabaseAnnualConferenceSocialCardPhoto, type AnnualConferenceSocialCard } from '@/lib/supabase/annual-conference-social-cards';
+import { ensureSpeakerSocialCard, removeSocialCardStorageObject, removeSpeakerSocialCardPhoto, updateSupabaseAnnualConferenceSocialCard, uploadSupabaseAnnualConferenceSocialCardPhoto, type AnnualConferenceSocialCard } from '@/lib/supabase/annual-conference-social-cards';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { getAnnualConferenceEditionByYear, requireAnnualConferenceCapability } from '@/server/annual-conference-request';
 import { enforcePublicRateLimit, publicClientKey } from '@/server/http/public-intake-protection';
+import { downloadCachedStorageObject } from '@/server/http/storage-edge-cache';
 import type { AppBindings } from '@/server/http/app-bindings';
 
 const workspace = '/api/conferences/:year/speaker-intake/:token/badge';
@@ -57,13 +58,20 @@ async function resolveCard(c: Context<AppBindings>, organizer: boolean) {
   if (!sessionId) return null;
   const session = await getAnnualConferenceSession(sessionId);
 
-  if (!session || session.edition_id !== edition.id || session.status !== 'confirmed' || !session.speaker_submission_id) return null;
-  const submission = await getAnnualConferenceSpeakerSubmission(session.speaker_submission_id);
+  if (!session || session.edition_id !== edition.id || session.status !== 'confirmed') return null;
+  let speakerName = session.speaker_name;
 
-  if (!submission || submission.edition_id !== edition.id || submission.status !== 'selected' || submission.selected_session_id !== session.id) return null;
-  if (!organizer && (!link || link.speaker_submission_id !== submission.id || submission.selected_intake_link_id !== link.id)) return null;
+  if (session.speaker_submission_id) {
+    const submission = await getAnnualConferenceSpeakerSubmission(session.speaker_submission_id);
 
-  const card = await ensureSpeakerSocialCard({ editionId: edition.id, sessionId: session.id, name: submission.speaker_name }, c);
+    if (!submission || submission.edition_id !== edition.id || submission.status !== 'selected' || submission.selected_session_id !== session.id) return null;
+    if (!organizer && (!link || link.speaker_submission_id !== submission.id || submission.selected_intake_link_id !== link.id)) return null;
+    speakerName = submission.speaker_name;
+  } else if (!organizer) {
+    return null;
+  }
+
+  const card = await ensureSpeakerSocialCard({ editionId: edition.id, sessionId: session.id, name: speakerName }, c);
   const headshotPrefix = `headshots/${session.id}/`;
   const headshotName = session.headshot_photo_path?.startsWith(headshotPrefix) ? session.headshot_photo_path.slice(headshotPrefix.length) : null;
   const headshotPath = headshotName && /^[a-zA-Z0-9-]+$/.test(headshotName) ? session.headshot_photo_path : null;
@@ -125,12 +133,16 @@ export function registerAnnualConferenceSpeakerBadgeRoutes(app: Hono<AppBindings
       const path = card.photo_path || resolved?.headshotPath;
 
       if (!path) return c.json({ error: 'Badge photo not found.' }, 404);
-      const result = await getSupabaseAdminClient(c).storage.from(DEVCON26_SOCIAL_CARD_BUCKET).download(path);
+      const cached = await downloadCachedStorageObject(c, DEVCON26_SOCIAL_CARD_BUCKET, path, {
+        maxBytes: 5 * 1024 * 1024,
+        requireRasterImage: true,
+      });
 
-      if (result.error || !result.data) return c.json({ error: 'Badge photo not found.' }, 404);
-      c.header('Content-Type', result.data.type || 'application/octet-stream');
+      if (!cached) return c.json({ error: 'Badge photo not found.' }, 404);
+      c.header('Content-Type', cached.contentType);
+      c.header('X-Content-Type-Options', 'nosniff');
 
-      return c.body(await result.data.arrayBuffer());
+      return c.body(cached.bytes);
     });
   }
   app.patch(workspace, async (c) => {
@@ -173,10 +185,26 @@ export function registerAnnualConferenceSpeakerBadgeRoutes(app: Hono<AppBindings
     const error = validateDevcon26SocialCardImage(file);
 
     if (error) return c.json({ error }, 400);
-    const photoPath = await uploadSupabaseAnnualConferenceSocialCardPhoto(card.id, file, c);
+    const previousPath = card.photo_path;
+    let photoPath: string;
+
+    try {
+      photoPath = await uploadSupabaseAnnualConferenceSocialCardPhoto(card.id, file, c);
+    } catch (cause) {
+      const mismatch = cause instanceof Error && cause.message.includes('Image content does not match');
+
+      return c.json({ error: mismatch ? cause.message : 'Unable to save badge photo.' }, mismatch ? 400 : 503);
+    }
     const updated = await updateSupabaseAnnualConferenceSocialCard(card.id, { photoPath }, c);
 
-    if (!updated) return c.json({ error: 'Unable to save badge photo.' }, 503);
+    if (!updated) {
+      await removeSocialCardStorageObject(photoPath, c);
+
+      return c.json({ error: 'Unable to save badge photo.' }, 503);
+    }
+    if (previousPath && previousPath !== photoPath) {
+      await removeSocialCardStorageObject(previousPath, c);
+    }
 
     return c.json({ card: response(updated, resolved!.headshotPath) });
   });

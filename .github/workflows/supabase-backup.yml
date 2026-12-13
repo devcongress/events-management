@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: '17 2 * * *'
   workflow_dispatch:
+    inputs:
+      full_storage_archive:
+        description: 'Bundle full Storage blobs inside the .tar.gz.age archive (uses Storage egress)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -62,10 +68,25 @@ jobs:
       - name: Create encrypted backup
         id: backup
         run: |
-          pnpm backup:supabase
+          inventory_file="${SUPABASE_BACKUP_DIR}/latest-storage-inventory.json"
+          if [ "${{ inputs.full_storage_archive }}" = "true" ]; then
+            pnpm backup:supabase
+          else
+            pnpm backup:supabase -- --skip-storage --inventory-output="${inventory_file}"
+            echo "inventory_file=${inventory_file}" >> "${GITHUB_OUTPUT}"
+          fi
           archive_path="$(find "${SUPABASE_BACKUP_DIR}" -maxdepth 1 -type f -name 'events-management-supabase-*.tar.gz.age' -print -quit)"
           test -n "${archive_path}"
           echo "archive_path=${archive_path}" >> "${GITHUB_OUTPUT}"
 
       - name: Upload and apply retention
         run: pnpm backup:supabase:r2 -- "${{ steps.backup.outputs.archive_path }}" --prune
+
+      - name: Incrementally mirror new Storage objects to R2
+        run: |
+          if [ -n "${{ steps.backup.outputs.inventory_file }}" ] && [ -f "${{ steps.backup.outputs.inventory_file }}" ]; then
+            pnpm backup:supabase:storage-r2 -- --inventory-file="${{ steps.backup.outputs.inventory_file }}"
+            rm -f "${{ steps.backup.outputs.inventory_file }}"
+          else
+            pnpm backup:supabase:storage-r2
+          fi

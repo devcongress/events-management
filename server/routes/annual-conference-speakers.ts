@@ -19,17 +19,22 @@ import {
   type AnnualConferenceCapabilityOverride,
 } from '@/lib/annual-conference-capabilities';
 import {
+  annualConferenceParticipantCategoryLabels,
   annualConferenceSpeakerWorkspaceToken,
   annualConferenceSpeakerWorkspaceTokenMatches,
   applyAnnualConferenceDecisionEmailProviderEvent,
   acceptAnnualConferenceSpeakerSubmission,
   createAnnualConferenceSpeakerSubmission,
+  createDirectAnnualConferenceSession,
+  deleteDirectAnnualConferenceSession,
+  deleteMockSessionHeadshot,
   getAnnualConferenceSession,
   getAnnualConferenceSpeakerIntakeLink,
   getAnnualConferenceSpeakerIntakeLinkById,
   getAnnualConferenceSpeakerSubmission,
   getAnnualConferenceSpeakerSubmissions,
   insertAnnualConferenceEmailWebhookEvent,
+  listDirectAnnualConferenceSessions,
   rejectAnnualConferenceSpeakerSubmission,
   replaceAnnualConferenceDecisionEmailRecipient,
   rotateAnnualConferenceSpeakerWorkspace,
@@ -37,10 +42,14 @@ import {
   updateAnnualConferenceSessionLogistics,
   updateAnnualConferenceSpeakerIntakeDeadlines,
   updateAnnualConferenceSpeakerSubmission,
+  updateDirectAnnualConferenceSession,
+  type AnnualConferenceSession,
   type AnnualConferenceSpeakerSubmission,
 } from '@/lib/annual-conference-speakers';
 import { getAnnualConferenceAccessGrants } from '@/lib/supabase/annual-conference-access-grants';
+import { removeSocialCardStorageObject } from '@/lib/supabase/annual-conference-social-cards';
 import { getAdminSession, requireAdmin } from '@/lib/supabase/admin-auth';
+import { createAnnualConferenceProgrammeRepository } from '@/server/annual-conference-programme-repository';
 import { createAnnualConferenceRepository } from '@/server/annual-conference-repository';
 import { CFP_SUBMISSION_TURNSTILE_ACTION } from '@/lib/turnstile';
 import { safePublicResourceUrl } from '@/lib/safe-url';
@@ -85,7 +94,53 @@ import {
   conferenceSpeakerReplacementEmailSchema,
   conferenceSpeakerSubmissionCreateSchema,
   conferenceSpeakerSubmissionDecisionSchema,
+  directConferenceSpeakerSchema,
 } from './annual-conference-speakers/schemas';
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function projectDirectSessionParticipationEntry(directSession: AnnualConferenceSession) {
+  const category = directSession.participant_category ?? 'speaker';
+
+  return {
+    id: directSession.id,
+    edition_id: directSession.edition_id,
+    source: 'direct' as const,
+    participant_category: category,
+    profile_url: directSession.profile_url ?? null,
+    speaker_name: directSession.speaker_name,
+    speaker_email: directSession.speaker_email ?? '',
+    title: directSession.website_role ?? annualConferenceParticipantCategoryLabels[category],
+    topic: directSession.topic,
+    session_type: directSession.session_type,
+    status: 'selected' as const,
+    proposal_schema_version: 2 as const,
+    selected_session_id: directSession.id,
+    workspace_access: 'unavailable' as const,
+    logistics: {
+      slides_url: null,
+      availability_confirmed: true,
+      technical_requirements: null,
+      accessibility_requirements: null,
+      headshot_url: directSession.headshot_url,
+      headshot_photo_available: Boolean(directSession.headshot_photo_path),
+      headshot_revision: directSession.headshot_revision ?? 0,
+      social_handle: directSession.social_handle,
+      workshop_prerequisites: null,
+      required_software_equipment: null,
+      participants_need_laptops: null,
+      preferred_workshop_capacity: null,
+      updated_at: directSession.updated_at,
+    },
+    website_lineup: {
+      featured: directSession.website_featured,
+      role: directSession.website_role,
+      organization: directSession.website_organization,
+      bio: directSession.bio,
+      featured_at: directSession.website_featured_at,
+    },
+  };
+}
 
 function speakerSubmissionCounts(submissions: Array<Pick<AnnualConferenceSpeakerSubmission, 'status'>>) {
   return submissions.reduce((counts, submission) => {
@@ -216,6 +271,9 @@ export function registerAnnualConferenceSpeakerRoutes(app: Hono<AppBindings>): v
 
         return {
           ...identity,
+          source: 'cfp' as const,
+          participant_category: acceptedSession?.participant_category ?? 'speaker',
+          profile_url: acceptedSession?.profile_url ?? null,
           topic: submission.topic,
           session_type: submission.session_type,
           selected_session_id: submission.selected_session_id,
@@ -227,6 +285,7 @@ export function registerAnnualConferenceSpeakerRoutes(app: Hono<AppBindings>): v
             accessibility_requirements: acceptedSession.accessibility_requirements,
             headshot_url: acceptedSession.headshot_url,
             headshot_photo_available: Boolean(acceptedSession.headshot_photo_path),
+            headshot_revision: acceptedSession.headshot_revision ?? 0,
             social_handle: acceptedSession.social_handle,
             workshop_prerequisites: acceptedSession.workshop_prerequisites,
             required_software_equipment: acceptedSession.required_software_equipment,
@@ -243,6 +302,17 @@ export function registerAnnualConferenceSpeakerRoutes(app: Hono<AppBindings>): v
           } : null,
         };
       }));
+      const directParticipationEntries = section === 'participation' && typeof listDirectAnnualConferenceSessions === 'function'
+        ? (await listDirectAnnualConferenceSessions(edition.id)).map(projectDirectSessionParticipationEntry)
+        : [];
+      const combinedSubmissions = section === 'participation'
+        ? [...submissionDetails, ...directParticipationEntries]
+        : submissionDetails;
+      const counts = speakerSubmissionCounts(visibleSubmissions);
+
+      if (section === 'participation') {
+        counts.selected += directParticipationEntries.length;
+      }
 
       return c.json({
         edition: { year: edition.year, label: edition.label, name: edition.name },
@@ -260,8 +330,8 @@ export function registerAnnualConferenceSpeakerRoutes(app: Hono<AppBindings>): v
           configured: annualConferenceEmailConfigured(c),
           workspace_links_configured: annualConferenceWorkspaceEmailConfigured(c),
         },
-        counts: speakerSubmissionCounts(visibleSubmissions),
-        submissions: submissionDetails,
+        counts,
+        submissions: combinedSubmissions,
       });
     } catch (error) {
       return internalErrorResponse(
@@ -1143,6 +1213,211 @@ export function registerAnnualConferenceSpeakerRoutes(app: Hono<AppBindings>): v
           ? message
           : 'Unable to save presenter details. Please check the form and try again.',
       }, message.includes('no longer available') ? 410 : 400);
+    }
+  });
+
+  app.post('/api/annual-conference/:year/speakers/direct', async (c) => {
+    const adminError = await requireAdmin(c, ['owner', 'organizer', 'member']);
+
+    if (adminError) return adminError;
+    const yearParam = c.req.param('year') ?? '';
+
+    if (!/^\d{4}$/.test(yearParam)) return c.json({ error: 'Conference year must use four digits.' }, 400);
+    const year = Number(yearParam);
+    const capabilityError = await requireAnnualConferenceCapability(c, year, 'speakers.participation.manage');
+
+    if (capabilityError) return capabilityError;
+    const parsed = directConferenceSpeakerSchema.safeParse(await c.req.json().catch(() => null));
+
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? 'Check the speaker details.' }, 400);
+    }
+    const adminSession = c.get('adminSession') ?? await getAdminSession(c);
+
+    if (!adminSession.authenticated) return c.json({ error: 'Conference access required.' }, 401);
+    if (parsed.data.website_featured && adminSession.role !== 'owner') {
+      return c.json({ error: 'Only an Owner can publish speakers on the website.' }, 403);
+    }
+
+    try {
+      const edition = await getAnnualConferenceEditionByYear(year, c);
+
+      if (!edition) return c.json({ error: `Annual conference ${year} was not found.` }, 404);
+      const created = await createDirectAnnualConferenceSession({
+        edition_id: edition.id,
+        speaker_name: parsed.data.name,
+        participant_category: parsed.data.category,
+        website_role: parsed.data.role,
+        website_organization: parsed.data.organization,
+        bio: parsed.data.bio,
+        profile_url: parsed.data.profile_url,
+        speaker_email: parsed.data.email,
+        website_featured: adminSession.role === 'owner' ? Boolean(parsed.data.website_featured) : false,
+      });
+
+      await recordProtectedMutationAudit(c, {
+        action: 'annual_conference.speakers.direct.create',
+        targetType: 'annual_conference_session',
+        targetId: created.id,
+        metadata: {
+          edition_year: year,
+          participant_category: created.participant_category ?? 'speaker',
+          website_featured: created.website_featured,
+        },
+      }).catch(() => undefined);
+
+      return c.json({ speaker: projectDirectSessionParticipationEntry(created) }, 201);
+    } catch (error) {
+      return internalErrorResponse(c, 'annual_conference_direct_speaker_create_failed', error, 'Unable to add conference speaker.');
+    }
+  });
+
+  app.patch('/api/annual-conference/:year/speakers/direct/:sessionId', async (c) => {
+    const adminError = await requireAdmin(c, ['owner', 'organizer', 'member']);
+
+    if (adminError) return adminError;
+    const yearParam = c.req.param('year') ?? '';
+    const sessionId = c.req.param('sessionId') ?? '';
+
+    if (!/^\d{4}$/.test(yearParam)) return c.json({ error: 'Conference year must use four digits.' }, 400);
+    if (!UUID_PATTERN.test(sessionId)) return c.json({ error: 'Speaker not found.' }, 404);
+    const year = Number(yearParam);
+    const capabilityError = await requireAnnualConferenceCapability(c, year, 'speakers.participation.manage');
+
+    if (capabilityError) return capabilityError;
+    const parsed = directConferenceSpeakerSchema.safeParse(await c.req.json().catch(() => null));
+
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? 'Check the speaker details.' }, 400);
+    }
+    const adminSession = c.get('adminSession') ?? await getAdminSession(c);
+
+    if (!adminSession.authenticated) return c.json({ error: 'Conference access required.' }, 401);
+
+    try {
+      const edition = await getAnnualConferenceEditionByYear(year, c);
+
+      if (!edition) return c.json({ error: `Annual conference ${year} was not found.` }, 404);
+      const existing = await getAnnualConferenceSession(sessionId);
+
+      if (!existing || existing.edition_id !== edition.id || existing.status !== 'confirmed' || existing.speaker_submission_id !== null) {
+        return c.json({ error: 'Invited speaker not found.' }, 404);
+      }
+      if (parsed.data.website_featured !== undefined && parsed.data.website_featured !== existing.website_featured && adminSession.role !== 'owner') {
+        return c.json({ error: 'Only an Owner can publish speakers on the website.' }, 403);
+      }
+      const updated = await updateDirectAnnualConferenceSession(existing.id, {
+        speaker_name: parsed.data.name,
+        participant_category: parsed.data.category,
+        website_role: parsed.data.role,
+        website_organization: parsed.data.organization,
+        bio: parsed.data.bio,
+        profile_url: parsed.data.profile_url,
+        speaker_email: parsed.data.email,
+        ...(adminSession.role === 'owner' && parsed.data.website_featured !== undefined
+          ? { website_featured: parsed.data.website_featured }
+          : {}),
+      });
+
+      if (!updated) return c.json({ error: 'Invited speaker not found.' }, 404);
+      if (isSupabaseRuntimeEnabled(c) && existing.speaker_name !== updated.speaker_name) {
+        await getSupabaseAdminClient(c)
+          .from('annual_conference_social_cards' as never)
+          .update({ display_name: updated.speaker_name } as never)
+          .eq('edition_id', edition.id)
+          .eq('session_id', updated.id);
+      }
+
+      await recordProtectedMutationAudit(c, {
+        action: 'annual_conference.speakers.direct.update',
+        targetType: 'annual_conference_session',
+        targetId: updated.id,
+        metadata: {
+          edition_year: year,
+          participant_category: updated.participant_category ?? 'speaker',
+          website_featured: updated.website_featured,
+        },
+      }).catch(() => undefined);
+
+      return c.json({ speaker: projectDirectSessionParticipationEntry(updated) });
+    } catch (error) {
+      return internalErrorResponse(c, 'annual_conference_direct_speaker_update_failed', error, 'Unable to update conference speaker.');
+    }
+  });
+
+  app.delete('/api/annual-conference/:year/speakers/direct/:sessionId', async (c) => {
+    const adminError = await requireAdmin(c, ['owner', 'organizer', 'member']);
+
+    if (adminError) return adminError;
+    const yearParam = c.req.param('year') ?? '';
+    const sessionId = c.req.param('sessionId') ?? '';
+
+    if (!/^\d{4}$/.test(yearParam)) return c.json({ error: 'Conference year must use four digits.' }, 400);
+    if (!UUID_PATTERN.test(sessionId)) return c.json({ error: 'Speaker not found.' }, 404);
+    const year = Number(yearParam);
+    const capabilityError = await requireAnnualConferenceCapability(c, year, 'speakers.participation.manage');
+
+    if (capabilityError) return capabilityError;
+
+    try {
+      const edition = await getAnnualConferenceEditionByYear(year, c);
+
+      if (!edition) return c.json({ error: `Annual conference ${year} was not found.` }, 404);
+      const existing = await getAnnualConferenceSession(sessionId);
+
+      if (!existing || existing.edition_id !== edition.id || existing.speaker_submission_id !== null) {
+        return c.json({ error: 'Invited speaker not found.' }, 404);
+      }
+      const programme = await createAnnualConferenceProgrammeRepository(c).get(edition.id);
+      const referencingSessions = programme.rows
+        .filter((row) =>
+          (row.speakerProposalIds ?? []).includes(existing.id)
+          || (row.panelParticipants ?? []).some((item) => item.proposalId === existing.id),
+        )
+        .map((row) => row.title);
+
+      if (referencingSessions.length) {
+        return c.json({
+          error: 'Remove this person from the programme outline before deleting them.',
+          referencingSessions,
+        }, 409);
+      }
+      let badgePhotoPath: string | null = null;
+
+      if (isSupabaseRuntimeEnabled(c)) {
+        const cardQuery = await getSupabaseAdminClient(c)
+          .from('annual_conference_social_cards' as never)
+          .select('photo_path')
+          .eq('edition_id', edition.id)
+          .eq('session_id', existing.id)
+          .maybeSingle() as unknown as { data: { photo_path: string | null } | null };
+
+        badgePhotoPath = cardQuery.data?.photo_path ?? null;
+      }
+      const deleted = await deleteDirectAnnualConferenceSession(existing.id);
+
+      if (!deleted) return c.json({ error: 'Invited speaker not found.' }, 404);
+      if (deleted.headshot_photo_path) {
+        if (isSupabaseRuntimeEnabled(c)) await removeSocialCardStorageObject(deleted.headshot_photo_path, c).catch(() => undefined);
+        else await deleteMockSessionHeadshot(deleted.id).catch(() => undefined);
+      }
+      if (badgePhotoPath && isSupabaseRuntimeEnabled(c)) {
+        await removeSocialCardStorageObject(badgePhotoPath, c).catch(() => undefined);
+      }
+
+      await recordProtectedMutationAudit(c, {
+        action: 'annual_conference.speakers.direct.delete',
+        targetType: 'annual_conference_session',
+        targetId: deleted.id,
+        metadata: {
+          edition_year: year,
+          participant_category: deleted.participant_category ?? 'speaker',
+        },
+      }).catch(() => undefined);
+
+      return c.json({ deleted: true, id: deleted.id });
+    } catch (error) {
+      return internalErrorResponse(c, 'annual_conference_direct_speaker_delete_failed', error, 'Unable to remove conference speaker.');
     }
   });
 }

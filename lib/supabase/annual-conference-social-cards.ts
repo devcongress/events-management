@@ -3,6 +3,7 @@ import { completeTestDispatchOrigin } from '@/server/complete-test-dispatch';
 import type { Context } from 'hono';
 import { DEVCON26_SOCIAL_CARD_BUCKET, hashDevcon26SocialCardCapability, type Devcon26SocialCardRole } from '@/lib/annual-conference-social-cards';
 import { getSupabaseAdminClient, isSupabaseRuntimeEnabled } from '@/lib/supabase/server';
+import { evictCachedStorageObject, sniffRasterImageType } from '@/server/http/storage-edge-cache';
 
 export type AnnualConferenceSocialCard = {
   is_test?: boolean;
@@ -271,13 +272,25 @@ export async function updateSupabaseAnnualConferenceSocialCard(id: string, input
 
 export async function uploadSupabaseAnnualConferenceSocialCardPhoto(cardId: string, file: File, c?: Context): Promise<string> {
   if (!isSupabaseRuntimeEnabled(c)) throw new Error('Social-card media storage is not configured.');
-  const extension = file.type === 'image/jpeg' ? 'jpg' : file.type.slice('image/'.length);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const detectedType = sniffRasterImageType(bytes);
+
+  if (!detectedType || detectedType !== file.type) {
+    throw new Error('Image content does not match the selected raster image type.');
+  }
+  const extension = detectedType === 'image/jpeg' ? 'jpg' : detectedType.slice('image/'.length);
   const path = `cards/${cardId}/${crypto.randomUUID()}.${extension}`;
-  const { error } = await getSupabaseAdminClient(c).storage.from(DEVCON26_SOCIAL_CARD_BUCKET).upload(path, await file.arrayBuffer(), { contentType: file.type, cacheControl: '31536000', upsert: false });
+  const { error } = await getSupabaseAdminClient(c).storage.from(DEVCON26_SOCIAL_CARD_BUCKET).upload(path, bytes, { contentType: detectedType, cacheControl: '31536000', upsert: false });
 
   if (error) throw new Error(error.message);
 
   return path;
+}
+
+export async function removeSocialCardStorageObject(photoPath: string | null | undefined, c?: Context): Promise<void> {
+  if (!photoPath || !isSupabaseRuntimeEnabled(c)) return;
+  await getSupabaseAdminClient(c).storage.from(DEVCON26_SOCIAL_CARD_BUCKET).remove([photoPath]).catch(() => undefined);
+  await evictCachedStorageObject(c, DEVCON26_SOCIAL_CARD_BUCKET, photoPath);
 }
 
 /**
@@ -301,6 +314,7 @@ export async function removeSpeakerSocialCardPhoto(id: string, photoPath: string
     const removed = await client.storage.from(DEVCON26_SOCIAL_CARD_BUCKET).remove([photoPath]);
 
     if (removed.error) throw new Error(removed.error.message);
+    await evictCachedStorageObject(c, DEVCON26_SOCIAL_CARD_BUCKET, photoPath);
   } catch {
     // Restore the reference only if another request has not already replaced it.
     await client.from('annual_conference_social_cards' as never)

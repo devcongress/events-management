@@ -122,7 +122,7 @@ describe("admin API role policy", () => {
     ]);
     expect(
       adminRolesForApiRequest("/api/annual-conference/2026/finance", "GET"),
-    ).toEqual(["owner", "organizer", "member"]);
+    ).toEqual(["owner", "organizer"]);
     expect(
       adminRolesForApiRequest("/api/annual-conference/2026/finance", "GET"),
     ).not.toContain("volunteer");

@@ -479,7 +479,7 @@ describe('annual conference volunteer API access', () => {
     const { default: app } = await import('./app');
     const changes = [
       { capability: 'speakers.proposals.view', enabled: true },
-      { capability: 'finance.view', enabled: false },
+      { capability: 'programme.view', enabled: false },
     ];
     const response = await app.request('http://localhost/api/annual-conference/2026/access-grants/10000000-0000-4000-8000-000000000001', {
       method: 'PATCH',
