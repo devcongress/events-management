@@ -3840,19 +3840,6 @@
         {
           "kind": "function",
           "schema": "public",
-          "name": "create_conference_checkout_hold_for_mode",
-          "argumentTypes": "uuid, text, text, integer, jsonb, uuid, text, text",
-          "result": "annual_conference_ticket_orders",
-          "language": "plpgsql",
-          "bodySha256": "0cb9f5848b5b8138b73b830861c8ddc7aacfdb95cdb0f6ba63bc11199453b95b",
-          "securityDefiner": true,
-          "searchPath": "public",
-          "private": true,
-          "serviceExecute": false
-        },
-        {
-          "kind": "function",
-          "schema": "public",
           "name": "create_annual_conference_flexible_checkout_hold",
           "argumentTypes": "uuid, text, text, integer, jsonb, uuid",
           "result": "annual_conference_ticket_orders",
@@ -8199,19 +8186,6 @@
         {
           "kind": "function",
           "schema": "public",
-          "name": "create_conference_referral_checkout",
-          "argumentTypes": "uuid, text, text, text, jsonb, uuid, text, bigint, text",
-          "result": "jsonb",
-          "language": "plpgsql",
-          "bodySha256": "aad6019bee63dfd32e2c947ff09256741937c4d65a573503c261fcaeb7105a7a",
-          "securityDefiner": true,
-          "searchPath": "public",
-          "private": true,
-          "serviceExecute": true
-        },
-        {
-          "kind": "function",
-          "schema": "public",
           "name": "list_conference_referral_batches",
           "argumentTypes": "uuid, integer, integer",
           "result": "jsonb",
@@ -8535,6 +8509,38 @@
           "bodySha256": "6cba1077d1ef05dd05988579372e9b3c491f05de499e69909bafdb780b58562c",
           "securityDefiner": false,
           "searchPath": "\"\"",
+          "private": true,
+          "serviceExecute": true
+        }
+      ]
+    },
+    {
+      "file": "20261213210000_checkout_hold_18_minutes.sql",
+      "sha256": "6368eda576180d893aff62904b0217760cf76bb5bd83ebb8846c77bb9df5d9cc",
+      "checks": [
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "create_conference_checkout_hold_for_mode",
+          "argumentTypes": "uuid, text, text, integer, jsonb, uuid, text, text",
+          "result": "annual_conference_ticket_orders",
+          "language": "plpgsql",
+          "bodySha256": "ef9746bce4a8a68d586cab2267fe7e8790b2c493efb1453610902b3af4812f6a",
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": false
+        },
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "create_conference_referral_checkout",
+          "argumentTypes": "uuid, text, text, text, jsonb, uuid, text, bigint, text",
+          "result": "jsonb",
+          "language": "plpgsql",
+          "bodySha256": "3ee114e68ae5bb51d449a68f42a058807b42935fd8041a28e8892c6d39448a9b",
+          "securityDefiner": true,
+          "searchPath": "public",
           "private": true,
           "serviceExecute": true
         }
