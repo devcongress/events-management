@@ -27,14 +27,10 @@ const mobileSource = readFileSync(
 );
 
 describe('annual conference ticketing operations UI', () => {
-  it('keeps the general Finance link disabled and allows the scoped member route', () => {
-    expect(navSource).toContain("label: 'Finance', icon: 'finance' as const, disabled: true");
-    expect(navSource.indexOf("label: 'Registration'")).toBeLessThan(navSource.indexOf("label: 'Finance'"));
-    expect(navSource).not.toContain('>Disabled</span>');
-    expect(mobileSource).not.toContain('<small>Disabled</small>');
+  it('removes the retired Finance navigation and route from conference UI', () => {
+    expect(navSource).not.toContain("label: 'Finance'");
     expect(mobileSource).not.toContain("<span>Finance</span>");
-    expect(routerSource).toMatch(/name: "admin-annual-conference-finance",\s*component:[^\n]+\s*beforeEnter: \(to\) => restrictedConferenceSession\(\)/);
-    expect(readFileSync(new URL('./views/admin/AdminAnnualConferenceFinanceView.vue', import.meta.url), 'utf8')).toContain('fetchAnnualConferenceFinance');
+    expect(routerSource).not.toContain('admin-annual-conference-finance');
   });
 
   it('keeps check-in independent and opens Ticketing for any section viewer', () => {

@@ -459,14 +459,6 @@ export const router = createRouter({
       component: () => import("./views/admin/AdminAnnualConferenceSponsorsView.vue"),
     },
     {
-      path: adminPath("annual-conference/:year(\\d{4})/finance"),
-      name: "admin-annual-conference-finance",
-      component: () => import("./views/admin/AdminAnnualConferenceFinanceView.vue"),
-      beforeEnter: (to) => restrictedConferenceSession()
-        ? true
-        : annualConferencePath("", String(to.params.year)),
-    },
-    {
       path: adminPath("annual-conference/:year(\\d{4})/ticketing"),
       name: "admin-annual-conference-ticketing",
       component: () => import("./views/admin/AdminAnnualConferenceTicketingView.vue"),
@@ -922,7 +914,6 @@ router.afterEach((to) => {
   } else if (
     to.name === "admin-annual-conference" ||
     to.name === "admin-annual-conference-work-plan" ||
-    to.name === "admin-annual-conference-finance" ||
     to.name === "admin-annual-conference-programme" ||
     to.name === "admin-annual-conference-sponsors" ||
     to.name === "admin-annual-conference-volunteers" ||

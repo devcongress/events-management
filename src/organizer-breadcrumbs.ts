@@ -63,7 +63,6 @@ const breadcrumbRoutes = new Set([
   'admin-annual-conference-registrations',
   'admin-annual-conference-check-in',
   'admin-annual-conference-volunteers',
-  'admin-annual-conference-finance',
 ]);
 
 const eventLeaves: Record<string, string> = {

@@ -24,7 +24,6 @@ export const ANNUAL_CONFERENCE_CAPABILITIES = [
   'speakers.outcomes.view',
   'speakers.outcomes.manage',
   'speakers.outcomes.send',
-  'finance.view',
   'ticketing.overview.view',
   'ticketing.overview.manage',
   'ticketing.orders.view',
@@ -187,7 +186,6 @@ export const ANNUAL_CONFERENCE_CAPABILITY_SECTIONS: readonly AnnualConferenceCap
     { label: 'Complimentary', actions: [['ticketing.complimentary.view', 'View'], ['ticketing.complimentary.manage', 'Manage']] },
     { label: 'Coupons', actions: [['ticketing.coupons.view', 'View'], ['ticketing.coupons.manage', 'Manage']] },
   ] },
-  { section: 'Finance', subsections: [{ label: 'Finance', actions: [['finance.view', 'View']] }] },
   { section: 'Check-in', subsections: [{ label: 'Check-in', actions: [['ticketing.check_in', 'Manage']] }] },
 ];
 

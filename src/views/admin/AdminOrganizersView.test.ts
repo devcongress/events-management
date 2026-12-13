@@ -111,9 +111,10 @@ describe('AdminOrganizersView', () => {
       expect.objectContaining({ value: 'registration.form.manage', section: 'Registration', subsection: 'Form & capacity', action: 'Manage' }),
       expect.objectContaining({ value: 'speakers.outcomes.send', section: 'Speakers', subsection: 'Outcome messages', action: 'Send' }),
     ]));
-    expect(canDelegateAnnualConferenceCapability('finance.view', 'volunteer')).toBe(false);
-    expect(canDelegateAnnualConferenceCapability('finance.view', 'member')).toBe(true);
-    expect(canDelegateAnnualConferenceCapability('finance.view', 'owner')).toBe(false);
+    expect(values).not.toContain('finance.view');
+    expect(canDelegateAnnualConferenceCapability('programme.view', 'volunteer')).toBe(false);
+    expect(canDelegateAnnualConferenceCapability('programme.view', 'member')).toBe(true);
+    expect(canDelegateAnnualConferenceCapability('programme.view', 'owner')).toBe(false);
   });
 
   it('mounts before the authenticated role queries resolve', () => {

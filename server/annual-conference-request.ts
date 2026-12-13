@@ -10,11 +10,6 @@ import {
 } from '@/lib/supabase/annual-conference-access-grants';
 import { getAdminSession } from '@/lib/supabase/admin-auth';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
-import { createAnnualConferenceFinanceRepository } from '@/server/annual-conference-finance-repository';
-import {
-  AnnualConferenceFinanceServiceError,
-  createAnnualConferenceFinanceService,
-} from '@/server/annual-conference-finance-service';
 import { createAnnualConferenceRepository } from '@/server/annual-conference-repository';
 import {
   AnnualConferenceServiceError,
@@ -84,20 +79,6 @@ export function annualConferenceSchedulerServiceForRequest(c: Context) {
     actor: { role: 'owner', email: 'annual-conference-scheduler' },
     activeOrganizerEmails: async () => [],
     audit: async () => undefined,
-  });
-}
-
-export async function annualConferenceFinanceServiceForRequest(c: Context) {
-  const session = c.get('adminSession') ?? await getAdminSession(c);
-
-  if (!session.authenticated) {
-    throw new AnnualConferenceFinanceServiceError('forbidden', 'Conference finance access required.');
-  }
-
-  return createAnnualConferenceFinanceService({
-    repository: createAnnualConferenceFinanceRepository(c),
-    actor: { email: session.email, role: session.role },
-    audit: (event) => recordProtectedMutationAudit(c, event),
   });
 }
 

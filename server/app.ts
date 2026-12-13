@@ -71,13 +71,6 @@ import {
   ANNUAL_CONFERENCE_WORKSTREAMS,
 } from '@/lib/annual-conference-work-plan';
 import {
-  ANNUAL_CONFERENCE_FINANCE_CATEGORIES,
-  ANNUAL_CONFERENCE_FINANCE_ENTRY_KINDS,
-  ANNUAL_CONFERENCE_FINANCE_EXPENSE_STATUSES,
-  ANNUAL_CONFERENCE_FINANCE_INCOME_STATUSES,
-  type AnnualConferenceFinanceEntryInput,
-} from '@/lib/annual-conference-finance';
-import {
   ANNUAL_CONFERENCE_CAPABILITIES,
 } from '@/lib/annual-conference-capabilities';
 import { createEventFormSchema, toCreateEventApiPayload } from '@/src/lib/event-form';
@@ -223,10 +216,6 @@ import { createAnnualConferenceRepository } from '@/server/annual-conference-rep
 import { createEventSubmissionRequestAdapter } from '@/server/event-submissions/request-adapter';
 import { createOperationsReadModel, OperationsReadModelError } from '@/server/operations-read-model';
 import { recordProtectedMutationAudit } from '@/server/protected-mutation';
-import {
-  AnnualConferenceFinanceServiceError,
-  annualConferenceFinanceErrorStatus,
-} from '@/server/annual-conference-finance-service';
 import { generateId, now } from '@/lib/utils';
 import { isEventCheckInDay, CHECK_IN_DAY_MESSAGE } from '@/lib/event-check-in';
 import { envValue } from '@/server/env';
@@ -259,7 +248,6 @@ import {
 } from '@/server/http/public-intake-protection';
 import { acquireSpeakerIntakeSubmissionLock } from '@/server/http/speaker-intake-lock';
 import {
-  annualConferenceFinanceServiceForRequest,
   annualConferenceSchedulerServiceForRequest,
   annualConferenceServiceErrorResponse,
   annualConferenceServiceForRequest,
@@ -756,52 +744,6 @@ const annualConferenceAccessGrantSchema = z.object({
 const annualConferenceAccessGrantBatchSchema = z.object({
   changes: z.array(annualConferenceAccessGrantSchema).min(1).max(ANNUAL_CONFERENCE_CAPABILITIES.length)
     .refine((changes) => new Set(changes.map((change) => change.capability)).size === changes.length),
-}).strict();
-const annualConferenceFinanceBudgetSchema = z.object({
-  category: z.enum(ANNUAL_CONFERENCE_FINANCE_CATEGORIES),
-  label: z.string().trim().min(1, 'Budget label is required.').max(160),
-  amount_minor: z.number().int().min(0).max(9_000_000_000_000),
-}).strict();
-const annualConferenceFinanceEntrySchema = z.object({
-  kind: z.enum(ANNUAL_CONFERENCE_FINANCE_ENTRY_KINDS),
-  category: z.enum(ANNUAL_CONFERENCE_FINANCE_CATEGORIES),
-  description: z.string().trim().min(1, 'Description is required.').max(200),
-  amount_minor: z.number().int().min(1).max(9_000_000_000_000),
-  status: z.enum([
-    ...ANNUAL_CONFERENCE_FINANCE_EXPENSE_STATUSES,
-    ...ANNUAL_CONFERENCE_FINANCE_INCOME_STATUSES,
-  ] as [string, ...string[]]),
-  vendor: z.string().trim().max(160).nullable().optional(),
-  entry_date: z.string().date().nullable().optional(),
-  notes: z.string().trim().max(2000).nullable().optional(),
-}).strict().superRefine((value, context) => {
-  const allowedStatuses = value.kind === 'expense'
-    ? ANNUAL_CONFERENCE_FINANCE_EXPENSE_STATUSES
-    : ANNUAL_CONFERENCE_FINANCE_INCOME_STATUSES;
-
-  if (!allowedStatuses.includes(value.status as never)) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['status'],
-      message: value.kind === 'expense'
-        ? 'Choose a valid expense status.'
-        : 'Choose a valid income status.',
-    });
-  }
-});
-const annualConferenceFinanceIncomeExpectationAmendmentSchema = z.object({
-  amount_minor: z.number().int().min(1).max(9_000_000_000_000),
-  reason: z.string().trim().min(1, 'Explain why the expected amount changed.').max(500),
-}).strict();
-const annualConferenceFinanceIncomeReceiptSchema = z.object({
-  amount_minor: z.number().int().min(1).max(9_000_000_000_000),
-  received_date: z.string().date(),
-  payment_reference: z.string().trim().max(160).nullable().optional(),
-  notes: z.string().trim().max(500).nullable().optional(),
-  idempotency_key: z.string().uuid(),
-}).strict();
-const annualConferenceFinanceIncomeCancellationSchema = z.object({
-  reason: z.string().trim().min(1, 'Explain why this expectation is no longer expected.').max(500),
 }).strict();
 const adminTokenExchangeSchema = z.object({
   access_token: z.string().trim().min(20).max(8192),
@@ -5565,169 +5507,6 @@ registerDevcon26TestCheckoutRoutes(app);
 registerVolunteerFollowUpRoutes(app);
 registerVolunteerBroadcastRoutes(app);
 registerSpeakerBlastRoutes(app, { getEvent: getEventById, audience: monthlySpeakerBlastAudience, audit: auditAdminAction });
-
-app.get('/api/annual-conference/:year/finance', async (c) => {
-  const adminError = await requireAdmin(c, ['owner', 'organizer', 'member']);
-
-  if (adminError) return adminError;
-  const yearParam = c.req.param('year');
-
-  if (!/^\d{4}$/.test(yearParam)) {
-    return c.json({ error: 'Conference year must use four digits.' }, 400);
-  }
-  const capabilityError = await requireAnnualConferenceCapability(c, Number(yearParam), 'finance.view');
-
-  if (capabilityError) return capabilityError;
-
-  try {
-    const service = await annualConferenceFinanceServiceForRequest(c);
-
-    return c.json(await service.getFinance(Number(yearParam)));
-  } catch (error) {
-    if (error instanceof AnnualConferenceFinanceServiceError) {
-      return c.json({ error: error.message }, annualConferenceFinanceErrorStatus(error));
-    }
-
-    return internalErrorResponse(c, 'annual_conference_finance_read_failed', error, 'Unable to load conference finance.');
-  }
-});
-
-app.post('/api/annual-conference/:year/finance/budgets', async (c) => {
-  const adminError = await requireAdmin(c, ['owner']);
-
-  if (adminError) return adminError;
-  const yearParam = c.req.param('year');
-
-  if (!/^\d{4}$/.test(yearParam)) {
-    return c.json({ error: 'Conference year must use four digits.' }, 400);
-  }
-  const parsed = annualConferenceFinanceBudgetSchema.safeParse(await c.req.json().catch(() => null));
-
-  if (!parsed.success) {
-    return c.json({ error: parsed.error.issues[0]?.message ?? 'Check the budget details.' }, 400);
-  }
-
-  try {
-    const service = await annualConferenceFinanceServiceForRequest(c);
-
-    return c.json(await service.createBudgetLine(Number(yearParam), parsed.data), 201);
-  } catch (error) {
-    if (error instanceof AnnualConferenceFinanceServiceError) {
-      return c.json({ error: error.message }, annualConferenceFinanceErrorStatus(error));
-    }
-
-    return internalErrorResponse(c, 'annual_conference_finance_budget_create_failed', error, 'Unable to save the budget line.');
-  }
-});
-
-app.post('/api/annual-conference/:year/finance/entries', async (c) => {
-  const adminError = await requireAdmin(c, ['owner']);
-
-  if (adminError) return adminError;
-  const yearParam = c.req.param('year');
-
-  if (!/^\d{4}$/.test(yearParam)) {
-    return c.json({ error: 'Conference year must use four digits.' }, 400);
-  }
-  const parsed = annualConferenceFinanceEntrySchema.safeParse(await c.req.json().catch(() => null));
-
-  if (!parsed.success) {
-    return c.json({ error: parsed.error.issues[0]?.message ?? 'Check the finance record.' }, 400);
-  }
-
-  try {
-    const service = await annualConferenceFinanceServiceForRequest(c);
-
-    return c.json(await service.createEntry(Number(yearParam), parsed.data as AnnualConferenceFinanceEntryInput), 201);
-  } catch (error) {
-    if (error instanceof AnnualConferenceFinanceServiceError) {
-      return c.json({ error: error.message }, annualConferenceFinanceErrorStatus(error));
-    }
-
-    return internalErrorResponse(c, 'annual_conference_finance_entry_create_failed', error, 'Unable to save the finance record.');
-  }
-});
-
-app.patch('/api/annual-conference/:year/finance/entries/:entryId/expected', async (c) => {
-  const adminError = await requireAdmin(c, ['owner']);
-
-  if (adminError) return adminError;
-  const yearParam = c.req.param('year');
-
-  if (!/^\d{4}$/.test(yearParam)) return c.json({ error: 'Conference year must use four digits.' }, 400);
-  const entryId = z.string().uuid().safeParse(c.req.param('entryId'));
-
-  if (!entryId.success) return c.json({ error: 'Finance record identifier is invalid.' }, 400);
-  const parsed = annualConferenceFinanceIncomeExpectationAmendmentSchema.safeParse(await c.req.json().catch(() => null));
-
-  if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? 'Check the revised expected amount.' }, 400);
-
-  try {
-    const service = await annualConferenceFinanceServiceForRequest(c);
-
-    return c.json(await service.amendIncomeExpectation(Number(yearParam), entryId.data, parsed.data));
-  } catch (error) {
-    if (error instanceof AnnualConferenceFinanceServiceError) {
-      return c.json({ error: error.message }, annualConferenceFinanceErrorStatus(error));
-    }
-
-    return internalErrorResponse(c, 'annual_conference_finance_income_amend_failed', error, 'Unable to amend the expected income.');
-  }
-});
-
-app.post('/api/annual-conference/:year/finance/entries/:entryId/receipts', async (c) => {
-  const adminError = await requireAdmin(c, ['owner']);
-
-  if (adminError) return adminError;
-  const yearParam = c.req.param('year');
-
-  if (!/^\d{4}$/.test(yearParam)) return c.json({ error: 'Conference year must use four digits.' }, 400);
-  const entryId = z.string().uuid().safeParse(c.req.param('entryId'));
-
-  if (!entryId.success) return c.json({ error: 'Finance record identifier is invalid.' }, 400);
-  const parsed = annualConferenceFinanceIncomeReceiptSchema.safeParse(await c.req.json().catch(() => null));
-
-  if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? 'Check the payment receipt.' }, 400);
-
-  try {
-    const service = await annualConferenceFinanceServiceForRequest(c);
-
-    return c.json(await service.recordIncomeReceipt(Number(yearParam), entryId.data, parsed.data), 201);
-  } catch (error) {
-    if (error instanceof AnnualConferenceFinanceServiceError) {
-      return c.json({ error: error.message }, annualConferenceFinanceErrorStatus(error));
-    }
-
-    return internalErrorResponse(c, 'annual_conference_finance_income_receipt_create_failed', error, 'Unable to record the payment receipt.');
-  }
-});
-
-app.post('/api/annual-conference/:year/finance/entries/:entryId/cancel', async (c) => {
-  const adminError = await requireAdmin(c, ['owner']);
-
-  if (adminError) return adminError;
-  const yearParam = c.req.param('year');
-
-  if (!/^\d{4}$/.test(yearParam)) return c.json({ error: 'Conference year must use four digits.' }, 400);
-  const entryId = z.string().uuid().safeParse(c.req.param('entryId'));
-
-  if (!entryId.success) return c.json({ error: 'Finance record identifier is invalid.' }, 400);
-  const parsed = annualConferenceFinanceIncomeCancellationSchema.safeParse(await c.req.json().catch(() => null));
-
-  if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? 'Explain why this expectation is no longer expected.' }, 400);
-
-  try {
-    const service = await annualConferenceFinanceServiceForRequest(c);
-
-    return c.json(await service.cancelIncomeExpectation(Number(yearParam), entryId.data, parsed.data));
-  } catch (error) {
-    if (error instanceof AnnualConferenceFinanceServiceError) {
-      return c.json({ error: error.message }, annualConferenceFinanceErrorStatus(error));
-    }
-
-    return internalErrorResponse(c, 'annual_conference_finance_income_cancel_failed', error, 'Unable to cancel the expected income.');
-  }
-});
 
 app.post('/api/annual-conference/:year/phases', async (c) => {
   const adminError = await requireAdmin(c, ['owner', 'organizer', 'volunteer', 'member']);

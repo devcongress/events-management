@@ -28,7 +28,7 @@ const RESTRICTED_CONFERENCE_ROLES: AdminRole[] = ['owner', 'organizer', 'volunte
 // These route families enforce their precise edition capability in their handlers.
 const DELEGATED_CONFERENCE_PATH = /^\/api\/annual-conference\/\d{4}\/(?:programme|speaker-outcomes|speaker-updates|speakers|speaker-submissions|speaker-headshots|volunteer-follow-up|phases|registrations)(?:\/.*)?$/;
 const DELEGATED_TICKETING_PATH = /^\/api\/annual-conference\/\d{4}\/ticketing\/(?:test-coupons|complimentary|flexible)(?:\/.*)?$/;
-const RESTRICTED_READ_PATH = /^\/api\/annual-conference\/\d{4}\/(?:work-plan(?:\/[^/]+\/resources)?|task-members|team|volunteer-applications|volunteer-follow-up\/reviews|speakers|speaker-headshots\/[^/]+\/photo|finance|ticketing(?:\/(?:orders|sponsor-allocations|email-deliveries))?|registrations|check-in\/attendees)$/;
+const RESTRICTED_READ_PATH = /^\/api\/annual-conference\/\d{4}\/(?:work-plan(?:\/[^/]+\/resources)?|task-members|team|volunteer-applications|volunteer-follow-up\/reviews|speakers|speaker-headshots\/[^/]+\/photo|ticketing(?:\/(?:orders|sponsor-allocations|email-deliveries))?|registrations|check-in\/attendees)$/;
 const RESTRICTED_WRITE_PATHS = [
   ['POST', /^\/api\/annual-conference\/\d{4}\/(?:work-plan(?:\/[^/]+\/resources)?|registrations\/[^/]+\/cancel|check-in\/(?:search|admit)|ticketing\/(?:check-in|sponsor-allocations|email-deliveries\/[^/]+\/retry|orders\/[^/]+\/paystack-check))$/],
   ['PATCH', /^\/api\/annual-conference\/\d{4}\/(?:work-plan\/[^/]+(?:\/resources\/[^/]+)?|volunteer-follow-up\/recipients\/[^/]+\/review|speakers\/(?:call|logistics-deadline)|speaker-submissions\/[^/]+|ticketing\/(?:capacity|prices))$/],

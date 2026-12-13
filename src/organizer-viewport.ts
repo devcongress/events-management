@@ -81,7 +81,6 @@ const DESKTOP_CONFERENCE_ROUTE_SECTIONS = new Map<
 const DESKTOP_CONFERENCE_ROUTE_NAMES = new Set([
   ...DESKTOP_CONFERENCE_ROUTE_SECTIONS.keys(),
   "admin-annual-conference-speakers",
-  "admin-annual-conference-finance",
 ]);
 
 const DESKTOP_EVENT_ROUTE_SECTIONS = new Map<

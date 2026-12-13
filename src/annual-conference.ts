@@ -76,7 +76,6 @@ const RESTRICTED_CONFERENCE_PLACES = [
   { path: 'ticketing', label: 'Ticketing', icon: 'tickets', capabilities: TICKETING_VIEW_CAPABILITIES },
   { path: 'registrations', label: 'Registration', icon: 'tickets', capabilities: REGISTRATION_VIEW_CAPABILITIES },
   { path: 'check-in', label: 'Check-in', icon: 'tickets', capabilities: ['ticketing.check_in'] },
-  { path: 'finance', label: 'Finance', icon: 'finance', capabilities: ['finance.view'] },
 ] as const;
 
 export function restrictedConferencePlaces(year: string, capabilities: readonly AnnualConferenceCapability[]) {
@@ -109,9 +108,7 @@ export function volunteerCanAccessOrganizerPath(
     || (/^\/organizer-console\/annual-conference\/\d{4}\/speakers$/.test(path)
       && hasAnyAnnualConferenceCapability(capabilities, SPEAKER_VIEW_CAPABILITIES))
     || (/^\/organizer-console\/annual-conference\/\d{4}\/programme$/.test(path)
-      && hasAnyAnnualConferenceCapability(capabilities, ['programme.view']))
-    || (/^\/organizer-console\/annual-conference\/\d{4}\/finance$/.test(path)
-      && hasAnyAnnualConferenceCapability(capabilities, ['finance.view']));
+      && hasAnyAnnualConferenceCapability(capabilities, ['programme.view']));
 }
 
 export function annualConferenceRegistrationTarget(

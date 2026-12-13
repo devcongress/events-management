@@ -15,7 +15,7 @@ describe('conference sub-tab access', () => {
     for (const enabled of [true, false]) {
       expect(subtabAccessChanges(leaves, 'member', enabled)).toEqual(leaves.map((capability) => ({ capability, enabled })));
       expect(subtabAccessChanges(leaves, 'volunteer', enabled)).toEqual([]);
-      expect(subtabAccessChanges(['volunteers.reviews.view', 'volunteers.reviews.manage', 'finance.view'], 'volunteer', enabled)).toEqual([
+      expect(subtabAccessChanges(['volunteers.reviews.view', 'volunteers.reviews.manage', 'programme.view'], 'volunteer', enabled)).toEqual([
         { capability: 'volunteers.reviews.view', enabled }, { capability: 'volunteers.reviews.manage', enabled },
       ]);
     }
