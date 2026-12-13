@@ -848,7 +848,7 @@ try {
 
   await journey("devcon26-attendance-counter-owner", async ({ page, responses, requests }) => {
     const ownerPath = "/api/annual-conference/2026/attendance-counter";
-    let saved = { count: 25, source: "ticket_count", baseline: 20, purchases: 5, version: 0 };
+    let saved = { count: 27, source: "ticket_count", baseline: 20, purchases: 5, complimentary: 2, version: 0 };
     let saveUnavailable = true;
     let saveConflict = false;
 
@@ -866,13 +866,13 @@ try {
 
       if (saveConflict) {
         assert.deepEqual(input, { baseline: 40, version: 1 });
-        saved = { ...saved, count: 41, baseline: 36, version: 2 };
+        saved = { ...saved, count: 43, baseline: 36, version: 2 };
 
         return { status: 409, body: { error: "Conflict" } };
       }
       assert.deepEqual(input, { baseline: 32, version: 0 });
       if (saveUnavailable) return { status: 503, body: { error: "Ticket counter is temporarily unavailable." } };
-      saved = { ...saved, count: input.baseline + saved.purchases, baseline: input.baseline, version: 1 };
+      saved = { ...saved, count: input.baseline + saved.purchases + saved.complimentary, baseline: input.baseline, version: 1 };
 
       return { body: saved };
     });
@@ -881,8 +881,8 @@ try {
     const counter = page.getByRole("region", { name: "Public ticket counter" });
 
     await page.getByRole('heading', { name: 'Registration overview' }).waitFor();
-    await counter.getByText('25 displayed').waitFor();
-    await counter.getByText('20 starting + 5 net purchased').waitFor();
+    await counter.getByText('27 displayed').waitFor();
+    await counter.getByText('20 starting + 5 net purchased + 2 complimentary').waitFor();
     const startingCount = counter.getByRole("spinbutton", { name: "Starting count", exact: true });
     const edit = counter.getByRole("button", { name: "Edit", exact: true });
     const save = counter.getByRole("button", { name: "Save", exact: true });
@@ -907,14 +907,14 @@ try {
     await save.click();
     await counter.getByRole("alert").waitFor();
     assert.equal(await startingCount.inputValue(), "32");
-    assert.equal(await counter.getByText("25 displayed").isVisible(), true);
+    assert.equal(await counter.getByText("27 displayed").isVisible(), true);
     saveUnavailable = false;
     await save.click();
-    await counter.getByText("37 displayed").waitFor();
-    await counter.getByText("32 starting + 5 net purchased").waitFor();
+    await counter.getByText("39 displayed").waitFor();
+    await counter.getByText("32 starting + 5 net purchased + 2 complimentary").waitFor();
     assert.equal(requests.filter((request) => request.path === ownerPath && request.method === "PATCH").length, 2);
     await page.reload();
-    await counter.getByText("37 displayed").waitFor();
+    await counter.getByText("39 displayed").waitFor();
     await edit.click();
     assert.equal(await startingCount.inputValue(), "32");
     saveConflict = true;
@@ -923,7 +923,7 @@ try {
     await counter.getByRole("alert").waitFor();
     assert.equal(await startingCount.inputValue(), "40");
     await counter.getByRole("button", { name: "Reload latest count" }).click();
-    await counter.getByText("41 displayed").waitFor();
+    await counter.getByText("43 displayed").waitFor();
     assert.equal(await edit.evaluate((element) => element === document.activeElement), true);
     await page.setViewportSize({ width: 390, height: 844 });
     await edit.evaluate((element) => element.scrollIntoView({ block: "end" }));

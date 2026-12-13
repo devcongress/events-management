@@ -12,6 +12,7 @@ const resultSchema = z.object({
   source: z.literal('ticket_count'),
   baseline: z.number().int().nonnegative(),
   purchases: z.number().int().nonnegative(),
+  complimentary: z.number().int().nonnegative().default(0),
   version: z.number().int().nonnegative(),
 });
 const updateSchema = z.object({

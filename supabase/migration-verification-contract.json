@@ -6189,7 +6189,7 @@
           "argumentTypes": "integer",
           "result": "jsonb",
           "language": "plpgsql",
-          "bodySha256": "6d26ea9d7494d8f8d3eb39639da30d60f3d24474fc5f5cf54b1e35af7c41b2af",
+          "bodySha256": "bc745ddd45bddc9471b6e6a194987b81a13cd1d0c338a4547069719e7205286a",
           "securityDefiner": true,
           "searchPath": "public",
           "private": true,
@@ -6582,19 +6582,6 @@
         {
           "kind": "function",
           "schema": "public",
-          "name": "read_annual_conference_attendance_counter",
-          "argumentTypes": "integer",
-          "result": "jsonb",
-          "language": "plpgsql",
-          "bodySha256": "6d26ea9d7494d8f8d3eb39639da30d60f3d24474fc5f5cf54b1e35af7c41b2af",
-          "securityDefiner": true,
-          "searchPath": "public",
-          "private": true,
-          "serviceExecute": true
-        },
-        {
-          "kind": "function",
-          "schema": "public",
           "name": "configure_annual_conference_attendance_counter",
           "argumentTypes": "integer, text, integer",
           "result": "jsonb",
@@ -6773,19 +6760,6 @@
             "CHECK",
             "baseline >= 0"
           ]
-        },
-        {
-          "kind": "function",
-          "schema": "public",
-          "name": "read_annual_conference_ticket_counter",
-          "argumentTypes": "integer",
-          "result": "jsonb",
-          "language": "plpgsql",
-          "bodySha256": "3f1b7cfd700e99767648b4215ed2cc1ea2b149196e8842bec9e63429b16c3644",
-          "securityDefiner": true,
-          "searchPath": "public",
-          "private": true,
-          "serviceExecute": true
         },
         {
           "kind": "function",
@@ -8539,6 +8513,38 @@
           "result": "jsonb",
           "language": "plpgsql",
           "bodySha256": "3ee114e68ae5bb51d449a68f42a058807b42935fd8041a28e8892c6d39448a9b",
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": true
+        }
+      ]
+    },
+    {
+      "file": "20261213234000_count_complimentary_tickets_in_counter.sql",
+      "sha256": "a6c7879b57ebf9d923892b6432a32ec1ef04d7a960de03714f11fc2443f03e98",
+      "checks": [
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "read_annual_conference_attendance_counter",
+          "argumentTypes": "integer",
+          "result": "jsonb",
+          "language": "plpgsql",
+          "bodySha256": "bc745ddd45bddc9471b6e6a194987b81a13cd1d0c338a4547069719e7205286a",
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": true
+        },
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "read_annual_conference_ticket_counter",
+          "argumentTypes": "integer",
+          "result": "jsonb",
+          "language": "plpgsql",
+          "bodySha256": "452ba503c3ee9bb6f173f8ddcf7be6162868e9bf733cf215b282cd9688ea1e70",
           "securityDefiner": true,
           "searchPath": "public",
           "private": true,

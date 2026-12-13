@@ -4,7 +4,7 @@ import type { AppBindings } from '@/server/http/app-bindings';
 
 const state = vi.hoisted(() => ({
   owner: false,
-  result: { count: 25, source: 'ticket_count', baseline: 20, purchases: 5, version: 1 },
+  result: { count: 27, source: 'ticket_count', baseline: 20, purchases: 5, complimentary: 2, version: 1 },
   error: '',
   rpc: vi.fn(),
   audit: vi.fn(),
@@ -39,12 +39,17 @@ describe('ticket counter routes', () => {
     vi.clearAllMocks();
     state.owner = false;
     state.error = '';
-    state.result = { count: 25, source: 'ticket_count', baseline: 20, purchases: 5, version: 1 };
+    state.result = { count: 27, source: 'ticket_count', baseline: 20, purchases: 5, complimentary: 2, version: 1 };
     state.auth.mockImplementation(async (c: { json: (body: object, status: number) => Response }) => state.owner ? null : c.json({ error: 'Unauthorized' }, 401));
     state.rpc.mockImplementation(async (_c: unknown, name: string, args: { p_baseline?: number }) => {
       if (state.error) throw new Error(state.error);
       if (name === 'set_annual_conference_attendance_baseline') {
-        state.result = { ...state.result, baseline: args.p_baseline!, count: args.p_baseline! + state.result.purchases, version: state.result.version + 1 };
+        state.result = {
+          ...state.result,
+          baseline: args.p_baseline!,
+          count: args.p_baseline! + state.result.purchases + state.result.complimentary,
+          version: state.result.version + 1,
+        };
       }
 
       return state.result;
@@ -56,7 +61,7 @@ describe('ticket counter routes', () => {
     const response = await app.request(publicPath);
 
     expect(response.headers.get('cache-control')).toBe('no-store');
-    expect(await response.json()).toEqual({ count: 25, source: 'ticket_count' });
+    expect(await response.json()).toEqual({ count: 27, source: 'ticket_count' });
     expect(state.rpc).toHaveBeenCalledWith(expect.anything(), 'read_annual_conference_ticket_counter', { p_year: 2026 });
   });
 
@@ -87,10 +92,10 @@ describe('ticket counter routes', () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('private, no-store');
-    expect(await response.json()).toEqual({ count: 35, source: 'ticket_count', baseline: 30, purchases: 5, version: 2 });
+    expect(await response.json()).toEqual({ count: 37, source: 'ticket_count', baseline: 30, purchases: 5, complimentary: 2, version: 2 });
     expect(state.rpc).toHaveBeenCalledWith(expect.anything(), 'set_annual_conference_attendance_baseline', { p_year: 2026, p_baseline: 30, p_version: 1 });
     expect(state.audit).toHaveBeenCalledOnce();
-    expect(await (await app.request(publicPath)).json()).toEqual({ count: 35, source: 'ticket_count' });
+    expect(await (await app.request(publicPath)).json()).toEqual({ count: 37, source: 'ticket_count' });
   });
 
   it('returns a safe conflict and fails closed for other errors', async () => {

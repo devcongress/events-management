@@ -4,7 +4,14 @@ import { protectedFetch } from '@/src/lib/admin-session-signal';
 
 const props = defineProps<{ canManage: boolean }>();
 
-type Counter = { count: number; source: 'ticket_count'; baseline?: number; purchases?: number; version?: number };
+type Counter = {
+  count: number;
+  source: 'ticket_count';
+  baseline?: number;
+  purchases?: number;
+  complimentary?: number;
+  version?: number;
+};
 const ownerPath = '/api/annual-conference/2026/attendance-counter';
 const counter = ref<Counter | null>(null);
 const draft = ref<string | number>('');
@@ -120,8 +127,8 @@ onMounted(() => refresh());
         <p v-if="loading">Loading ticket counter…</p>
         <template v-else-if="counter">
           <p class="attendance-headline">{{ counter.count.toLocaleString() }} displayed</p>
-          <p v-if="canManage">{{ counter.baseline }} starting + {{ counter.purchases }} net purchased</p>
-          <p v-else>Starting count + net purchased tickets</p>
+          <p v-if="canManage">{{ counter.baseline }} starting + {{ counter.purchases }} net purchased + {{ counter.complimentary ?? 0 }} complimentary</p>
+          <p v-else>Starting count + net purchased + complimentary tickets</p>
         </template>
       </div>
       <template v-if="canManage && counter && !loading">
@@ -129,7 +136,7 @@ onMounted(() => refresh());
         <form v-else class="attendance-form" @submit.prevent="save">
           <label for="attendance-starting-count">Starting count</label>
           <input id="attendance-starting-count" ref="inputElement" v-model="draft" class="editorial-input" type="number" min="0" max="2147483647" step="1" required :disabled="saving" aria-describedby="attendance-starting-help">
-          <span id="attendance-starting-help" class="sr-only">Net purchased tickets are added automatically.</span>
+          <span id="attendance-starting-help" class="sr-only">Net purchased and complimentary tickets are added automatically.</span>
           <button type="submit" class="attendance-save motion-press" :disabled="!canSave">{{ saving ? 'Saving…' : 'Save' }}</button>
           <button type="button" class="attendance-save motion-press" :disabled="saving" @click="cancelEdit">Cancel</button>
         </form>
