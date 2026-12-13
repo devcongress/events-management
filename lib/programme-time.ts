@@ -1,7 +1,7 @@
 export type ClockTime = { hour: number; minute: number; period: 'AM' | 'PM' };
 export type ProgrammeTimeRange = { start: ClockTime; end: ClockTime | null };
 
-const clockPattern = '(1[0-2]|[1-9]):([0-5][0-9])\\s*(AM|PM)?';
+const clockPattern = '(1[0-2]|0?[1-9]):([0-5][0-9])\\s*(AM|PM)?';
 const rangePattern = new RegExp(`^${clockPattern}(?:\\s*[–—-]\\s*${clockPattern})?$`, 'i');
 
 export function clockMinutes(time: ClockTime): number {

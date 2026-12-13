@@ -112,7 +112,7 @@ function toggleDropdown(event?: MouseEvent) {
     return;
   }
 
-  document.dispatchEvent(new CustomEvent('app-dropdown:open', { detail: { id: dropdownId } }));
+  document.dispatchEvent(new CustomEvent('app-dropdown:open', { detail: { id: dropdownId, trigger: root.value } }));
   open.value = true;
   if (event?.detail === 0) void nextTick(() => focusDropdownOption(menuPanel.value));
 }

@@ -12,7 +12,6 @@ const panel = ref<HTMLElement | null>(null);
 const open = ref(false);
 const dirty = ref(false);
 const mobile = ref(false);
-let nestedPointer = false;
 let panelObserver: ResizeObserver | undefined;
 const draft = reactive<{ start: ClockTime; duration: string; clear: boolean }>({
   start: { hour: 9, minute: 0, period: 'AM' },
@@ -68,9 +67,13 @@ async function show() {
     return;
   }
   const parsed = parseProgrammeTime(props.modelValue);
+  const leadingClock = !parsed ? /^(1[0-2]|0?[1-9]):([0-5][0-9])\s*(AM|PM)\b/i.exec(props.modelValue.trim()) : null;
+  const fallbackStart: ClockTime | null = leadingClock
+    ? { hour: Number(leadingClock[1]), minute: Number(leadingClock[2]), period: leadingClock[3]!.toUpperCase() as 'AM' | 'PM' }
+    : null;
   const existingDuration = parsed ? programmeDuration(parsed) : null;
 
-  draft.start = parsed ? { ...parsed.start } : { hour: 9, minute: 0, period: 'AM' };
+  draft.start = parsed ? { ...parsed.start } : fallbackStart ?? { hour: 9, minute: 0, period: 'AM' };
   draft.duration = String(existingDuration ?? Math.min(30, maximumDuration.value));
   draft.clear = false;
   dirty.value = false;
@@ -85,7 +88,11 @@ async function show() {
 }
 function apply() {
   if (props.disabled || invalid.value || missingDuration.value) return;
-  if (dirty.value) emit('update:modelValue', draft.clear ? 'TBD' : formatProgrammeTime({ start: draft.start, end: end.value }));
+  const isUnscheduled = !props.modelValue.trim() || props.modelValue.trim().toUpperCase() === 'TBD';
+
+  if (dirty.value || (isUnscheduled && !draft.clear)) {
+    emit('update:modelValue', draft.clear ? 'TBD' : formatProgrammeTime({ start: draft.start, end: end.value }));
+  }
   close(true);
 }
 function chooseDuration(value: string) {
@@ -136,14 +143,19 @@ function keyboard(event: KeyboardEvent) {
     first?.focus();
   }
 }
-function handlePanelPointer(event: PointerEvent) {
-  if (!(event.target instanceof Element) || !event.target.closest('.app-dropdown-trigger')) return;
-  nestedPointer = true;
-  window.setTimeout(() => { nestedPointer = false; }, 0);
+function isNestedDropdownId(dropdownId: string | undefined): boolean {
+  if (!dropdownId || !panel.value) return false;
+
+  return Array.from(panel.value.querySelectorAll<HTMLElement>('.app-dropdown-trigger'))
+    .some((button) => button.getAttribute('aria-controls') === `${dropdownId}-menu`);
 }
+
 function otherPicker(event: Event) {
-  if ((event as CustomEvent<{ id?: string }>).detail?.id === id) return;
-  if (nestedPointer || panel.value?.contains(document.activeElement)) return;
+  const detail = (event as CustomEvent<{ id?: string; trigger?: Node | null }>).detail;
+
+  if (detail?.id === id) return;
+  if (detail?.trigger && panel.value?.contains(detail.trigger)) return;
+  if (isNestedDropdownId(detail?.id)) return;
   close();
 }
 watch(() => props.disabled, (value) => { if (value) close(); });
@@ -191,7 +203,7 @@ onBeforeUnmount(() => {
     </button>
     <Teleport to="body">
       <div v-if="open" class="programme-time-layer" :class="{ 'programme-time-layer--mobile': mobile }">
-        <div :id="id" ref="panel" class="app-dropdown-menu programme-time-panel" :class="{ 'programme-time-panel--mobile': mobile }" :style="position" role="dialog" @pointerdown.capture="handlePanelPointer" :aria-modal="mobile ? 'true' : undefined" aria-label="Choose programme time">
+        <div :id="id" ref="panel" class="app-dropdown-menu programme-time-panel" :class="{ 'programme-time-panel--mobile': mobile }" :style="position" role="dialog" :aria-modal="mobile ? 'true' : undefined" aria-label="Choose programme time">
           <div class="programme-time-head">
             <strong>Session time</strong>
             <div>

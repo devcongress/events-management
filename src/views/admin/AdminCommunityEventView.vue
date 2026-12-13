@@ -10,6 +10,7 @@ import BoneyardPageSkeleton from '@/src/components/ui/BoneyardPageSkeleton.vue';
 import UploadProgressBar from '@/src/components/UploadProgressBar.vue';
 import { checkEventPageNow, fetchEventById, fetchEventPageMonitor, fetchEventSlackAnnouncement, sendEventSlackAnnouncement, updateEventById, type EventPageMonitor, type EventPageMonitorOrganizerContact, type EventSlackAnnouncement, type EventSlackAnnouncementResponse } from '@/src/lib/api';
 import { compressMeetupImageForUpload, uploadEventMedia, validateMeetupImageFile } from '@/src/lib/meetup-media-client';
+import { dateTimeInputInTimeZoneToIso, isoToDateTimeInputInTimeZone } from '@/src/lib/event-submission-amendment';
 import { notify } from '@/src/lib/notify';
 import { EVENT_ANNOUNCEMENT_FALLBACK_COVER } from '@/lib/event-cover';
 import type { Event as CommunityEvent, EventFormat, EventLocationType } from '@/types';
@@ -50,7 +51,13 @@ const eventId = computed(() => String(route.params.eventId));
 const publicStatus = computed(() => event.value?.publication_status === 'published' ? 'Published' : 'Draft');
 const cover = computed(() => event.value?.cover || EVENT_ANNOUNCEMENT_FALLBACK_COVER);
 
-function local(value: string | null | undefined) { return value ? value.slice(0, 16) : ''; }
+function eventTimeZoneFor(value: Pick<CommunityEvent, 'timezone'> | null | undefined): string {
+  return value?.timezone?.trim() || 'Africa/Accra';
+}
+
+function local(value: string | null | undefined, timeZone = 'Africa/Accra') {
+  return value ? isoToDateTimeInputInTimeZone(value, timeZone) : '';
+}
 const accraDate = new Intl.DateTimeFormat('en-GH', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Accra' });
 const accraTime = new Intl.DateTimeFormat('en-GH', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Africa/Accra' });
 
@@ -77,9 +84,11 @@ function eventTiming(startsAt: string | null | undefined, endsAt: string | null 
   return `${startDate} · ${compactStartTime}–${endTime}`;
 }
 function loadDraft(value: CommunityEvent) {
+  const timeZone = eventTimeZoneFor(value);
+
   Object.assign(draft, {
     name: value.name, description: value.description ?? '', format: value.format ?? 'meetup',
-    starts_at: local(value.event_date), ends_at: local(value.end_date), location_type: value.location_type ?? 'in_person',
+    starts_at: local(value.event_date, timeZone), ends_at: local(value.end_date, timeZone), location_type: value.location_type ?? 'in_person',
     venue_name: value.location?.name ?? '', venue_address: value.venue_address ?? '', online_url: value.online_url ?? value.stream_url ?? '',
     registration_url: value.registration_url ?? '',
   });
@@ -264,9 +273,18 @@ async function save() {
   if (!event.value || saving.value || coverSaving.value) return;
   saving.value = true; error.value = '';
   try {
+    const timeZone = eventTimeZoneFor(event.value);
+    const nextStart = dateTimeInputInTimeZoneToIso(draft.starts_at, timeZone, event.value.event_date);
+    const nextEnd = draft.ends_at
+      ? dateTimeInputInTimeZoneToIso(draft.ends_at, timeZone, event.value.end_date ?? '')
+      : null;
+
+    if (nextEnd && new Date(nextEnd).getTime() <= new Date(nextStart).getTime()) {
+      throw new Error('End time must be after the start time.');
+    }
     const updated = await updateEventById(event.value.id, {
       name: draft.name, description: draft.description || null, format: draft.format,
-      event_date: new Date(draft.starts_at).toISOString(), end_date: new Date(draft.ends_at).toISOString(),
+      event_date: nextStart, end_date: nextEnd,
       location_type: draft.location_type,
       location: { name: draft.location_type === 'online' ? 'Online' : draft.venue_name, label: draft.venue_address || draft.venue_name, url: null },
       venue_address: draft.location_type === 'online' ? null : draft.venue_address || null,

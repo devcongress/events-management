@@ -1644,6 +1644,78 @@ try {
     }, { role: 'organizer' });
   }
 
+  await journey('programme-panel-existing-speaker', async ({ page, responses }) => {
+    const path = '/api/annual-conference/2026/programme';
+    const cfpSpeaker = {
+      id: '11111111-1111-4111-8111-111111111111',
+      speakerId: '22222222-2222-4222-8222-222222222222',
+      source: 'cfp',
+      category: 'speaker',
+      name: 'Ada Example',
+      title: 'Tracing services in distributed production',
+      description: 'Deep dive into distributed tracing.',
+      photoUrl: null,
+    };
+    const secondTalkSameSpeaker = {
+      ...cfpSpeaker,
+      id: '11111111-1111-4111-8111-111111111112',
+      title: 'Second accepted talk by Ada',
+    };
+    const invitedModerator = {
+      id: '33333333-3333-4333-8333-333333333333',
+      speakerId: '44444444-4444-4444-8444-444444444444',
+      source: 'direct',
+      category: 'moderator',
+      name: 'Kofi Moderator',
+      title: 'Fintech Editor',
+      description: '',
+      photoUrl: null,
+    };
+    let saved;
+
+    responses.set('/api/annual-conference/editions', { body: { editions: [edition] } });
+    responses.set('/api/annual-conference/2026/work-plan', { body: workspace });
+    responses.set(`${path}/speakers`, { body: { proposals: [cfpSpeaker, secondTalkSameSpeaker, invitedModerator], canManagePhotos: true } });
+    responses.set(path, (request) => {
+      if (request.method() === 'PUT') saved = request.postDataJSON();
+
+      return { body: saved ? { ...saved, revision: 1, updated_at: null, updated_by: null } : { rows: [], revision: 0, updated_at: null, updated_by: null } };
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${origin}/organizer-console/annual-conference/2026/programme`);
+    await page.getByRole('button', { name: 'Add outline' }).click();
+    const row = page.locator('fieldset.programme-row').first();
+
+    await row.getByLabel('Title', { exact: true }).fill('Engineering Leadership Panel');
+    await row.getByRole('button', { name: 'Type', exact: true }).click();
+    await page.getByRole('option', { name: 'Panel', exact: true }).click();
+    await row.getByRole('button', { name: 'Description and resource' }).click();
+    const drawer = page.locator('#programme-details-drawer');
+
+    await drawer.getByRole('button', { name: 'Add confirmed speaker, moderator, or panelist to panel' }).click();
+    const optionTexts = await page.locator('[role="option"]').allInnerTexts();
+
+    assert.deepEqual(optionTexts.map((text) => text.trim()), [
+      'Ada Example · Speaker',
+      'Kofi Moderator · Moderator',
+    ]);
+    assert.equal(optionTexts.some((text) => text.includes('Tracing services')), false);
+    assert.equal(optionTexts.some((text) => text.includes('Fintech Editor')), false);
+    await page.getByRole('option', { name: 'Ada Example · Speaker', exact: true }).click();
+    const card = drawer.locator('.programme-panel-card').first();
+
+    assert.equal((await card.locator('.programme-panel-identity strong').innerText()).trim(), 'Ada Example');
+    assert.equal((await card.locator('.programme-panel-proposal-meta').innerText()).trim(), 'Panelist');
+    assert.equal((await card.innerText()).includes('Tracing services'), false);
+    await drawer.getByRole('button', { name: 'Hide details' }).click();
+    await page.getByRole('group', { name: 'Outline actions' }).getByRole('button', { name: 'Save outline' }).click();
+    await page.getByRole('heading', { name: 'Engineering Leadership Panel' }).waitFor();
+    assert.equal(saved.rows[0].title, 'Engineering Leadership Panel');
+    assert.equal(saved.rows[0].panelParticipants.length, 1);
+    assert.equal(saved.rows[0].panelParticipants[0].role, 'panelist');
+    assert.equal(saved.rows[0].panelParticipants[0].name, 'Ada Example');
+  }, { role: 'organizer' });
+
   await journey('programme-speaker-unavailable', async ({ page, responses }) => {
     const path = '/api/annual-conference/2026/programme';
     const staleId = '55555555-5555-4555-8555-555555555555';
@@ -1951,6 +2023,25 @@ try {
       await page.keyboard.press('Escape');
       assert.equal(await first.getByRole('button', { name: 'Time', exact: true }).innerText(), '1:15–2:00 PM');
       await first.getByRole('button', { name: 'Time', exact: true }).click();
+      await page.evaluate(async () => {
+        const trigger = document.querySelector('[aria-label^="Start hour,"]');
+
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        trigger.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      });
+      await page.getByRole('option', { name: '8', exact: true }).click();
+      await picker.getByRole('button', { name: /^Start period,/ }).click();
+      await page.getByRole('option', { name: 'AM', exact: true }).click();
+      await picker.getByRole('button', { name: 'Apply' }).click();
+      assert.equal(await first.getByRole('button', { name: 'Time', exact: true }).innerText(), '8:15–9:00 AM');
+      await first.getByRole('button', { name: 'Time', exact: true }).click();
+      await picker.getByRole('button', { name: /^Start hour,/ }).click();
+      await page.getByRole('option', { name: '1', exact: true }).click();
+      await picker.getByRole('button', { name: /^Start period,/ }).click();
+      await page.getByRole('option', { name: 'PM', exact: true }).click();
       await picker.getByRole('button', { name: /^Start minute,/ }).click();
       await page.getByRole('option', { name: '17', exact: true }).click();
       await picker.getByRole('spinbutton', { name: 'Duration in minutes' }).fill('17');
@@ -2030,6 +2121,18 @@ try {
       } else {
         await picker.getByRole('button', { name: 'Cancel' }).click();
       }
+      await page.getByRole('button', { name: '+ Add time slot' }).click();
+      const addedSlot = page.locator('.programme-slot').nth(3);
+
+      await addedSlot.getByLabel('Title', { exact: true }).fill('Doors open & registration');
+      await addedSlot.getByRole('button', { name: 'Time', exact: true }).click();
+      await picker.getByRole('button', { name: /^Start hour,/ }).click();
+      await page.getByRole('option', { name: '8', exact: true }).click();
+      await picker.getByRole('button', { name: 'Apply' }).click();
+      assert.equal(await addedSlot.getByRole('button', { name: 'Time', exact: true }).innerText(), '8:00–8:30 AM');
+      await page.getByRole('group', { name: 'Outline actions' }).getByRole('button', { name: 'Save outline' }).click();
+      await page.getByRole('heading', { name: 'Doors open & registration' }).waitFor();
+      assert.equal(snapshot.rows[3].time, '8:00–8:30 AM');
     }, { role: 'organizer' });
   }
 
@@ -3402,6 +3505,14 @@ try {
       });
 
       assert.equal(await hour.count(), 1);
+      await hour.fill("21");
+      await page.getByRole("heading", { name: "Update event details", exact: true }).click();
+      await starts.getByText("26/09/2026 · 21:00", { exact: true }).waitFor();
+      await starts.click();
+      await hour.fill("22");
+      await page.keyboard.press("Escape");
+      await starts.getByText("26/09/2026 · 21:00", { exact: true }).waitFor();
+      await starts.click();
       await hour.fill("20");
       await page.getByRole("button", { name: "Done", exact: true }).click();
       await starts.getByText("26/09/2026 · 20:00", { exact: true }).waitFor();

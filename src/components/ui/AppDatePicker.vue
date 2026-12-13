@@ -116,6 +116,7 @@ const activeDate = ref<Date>(selectedDate.value ?? new Date());
 const draftDate = ref<Date | null>(selectedDate.value);
 const draftHour = ref('09');
 const draftMinute = ref('00');
+const datetimeDirty = ref(false);
 const calendarSelection = computed(() => (
   props.mode === 'datetime' && open.value ? draftDate.value : selectedDate.value
 ));
@@ -226,6 +227,7 @@ function chooseDate(date: Date) {
   if (props.mode === 'datetime') {
     draftDate.value = nextDate;
     activeDate.value = nextDate;
+    datetimeDirty.value = true;
     void focusDate(nextDate);
     schedulePlacementUpdate();
 
@@ -243,6 +245,7 @@ function chooseToday() {
     draftDate.value = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     draftHour.value = defaultTime.value?.hour ?? twoDigits(now.getHours());
     draftMinute.value = defaultTime.value?.minute ?? twoDigits(now.getMinutes());
+    datetimeDirty.value = true;
     void focusDate(now);
     schedulePlacementUpdate();
 
@@ -274,6 +277,7 @@ function updateDraftTime(event: Event, part: 'hour' | 'minute') {
   } else {
     draftMinute.value = value;
   }
+  datetimeDirty.value = true;
 }
 
 function normalizeDraftTime() {
@@ -281,10 +285,22 @@ function normalizeDraftTime() {
   draftMinute.value = normalizeTimeValue(draftMinute.value, 59);
 }
 
+function commitDirtyDateTimeIfNeeded() {
+  if (props.disabled || props.mode !== 'datetime' || !datetimeDirty.value || !draftDate.value) return;
+  normalizeDraftTime();
+  const nextValue = `${toDateValue(draftDate.value)}T${draftHour.value}:${draftMinute.value}`;
+
+  datetimeDirty.value = false;
+  if (nextValue !== props.modelValue) {
+    emit('update:modelValue', nextValue);
+  }
+}
+
 function applyDateTime() {
   if (props.disabled) return;
   if (!draftDate.value) return;
   normalizeDraftTime();
+  datetimeDirty.value = false;
   emit(
     'update:modelValue',
     `${toDateValue(draftDate.value)}T${draftHour.value}:${draftMinute.value}`,
@@ -319,6 +335,7 @@ function nextMonth() {
 
 function closePicker(restoreFocus = false) {
   open.value = false;
+  datetimeDirty.value = false;
   if (placementFrame !== null) {
     window.cancelAnimationFrame(placementFrame);
     placementFrame = null;
@@ -334,6 +351,7 @@ function closePicker(restoreFocus = false) {
 function togglePicker() {
   if (props.disabled) return;
   if (open.value) {
+    commitDirtyDateTimeIfNeeded();
     closePicker();
   } else {
     document.dispatchEvent(new CustomEvent('app-dropdown:open', { detail: { id: datePickerId } }));
@@ -446,12 +464,14 @@ function eventIsInsidePicker(event: Event): boolean {
 }
 
 function handleDocumentClick(event: MouseEvent) {
-  if (eventIsInsidePicker(event)) return;
+  if (!open.value || eventIsInsidePicker(event)) return;
+  commitDirtyDateTimeIfNeeded();
   closePicker();
 }
 
 function handleDocumentPointerDown(event: PointerEvent) {
-  if (eventIsInsidePicker(event)) return;
+  if (!open.value || eventIsInsidePicker(event)) return;
+  commitDirtyDateTimeIfNeeded();
   closePicker();
 }
 
@@ -466,6 +486,7 @@ function handlePickerOpen(event: Event) {
   const detail = (event as CustomEvent<{ id?: string }>).detail;
 
   if (detail?.id !== datePickerId) {
+    commitDirtyDateTimeIfNeeded();
     closePicker();
   }
 }
@@ -513,6 +534,7 @@ watch(open, async (isOpen) => {
     draftDate.value = new Date(initialDate.getFullYear(), initialDate.getMonth(), initialDate.getDate());
     draftHour.value = initialTime?.hour ?? defaultTime.value?.hour ?? twoDigits(now.getHours());
     draftMinute.value = initialTime?.minute ?? defaultTime.value?.minute ?? twoDigits(now.getMinutes());
+    datetimeDirty.value = false;
     activeDate.value = new Date(initialDate.getFullYear(), initialDate.getMonth(), initialDate.getDate());
     monthCursor.value = new Date(initialDate.getFullYear(), initialDate.getMonth(), 1);
     await nextTick();

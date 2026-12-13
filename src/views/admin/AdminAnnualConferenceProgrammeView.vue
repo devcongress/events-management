@@ -268,6 +268,10 @@ function proposalOptionLabel(proposal: SpeakerProposal): string {
   return `${proposal.name} · ${category} · ${title}`;
 }
 
+function panelProposalOptionLabel(proposal: SpeakerProposal): string {
+  return `${proposal.name} · ${proposalCategoryLabel(proposal)}`;
+}
+
 function panelParticipantPreviewPhotoUrl(participant: PanelParticipant): string | null {
   return state.value?.proposals.find((item) => item.id === participant.proposalId)?.photoUrl ?? null;
 }
@@ -324,13 +328,26 @@ const availablePanelProposalOptions = computed(() => {
   const current = state.value;
 
   if (!row || !current) return [];
-  const used = new Set((row.panelParticipants ?? []).map((item) => item.proposalId));
+  const usedProposalIds = new Set((row.panelParticipants ?? []).map((item) => item.proposalId));
+  const usedSpeakerIds = new Set(
+    (row.panelParticipants ?? [])
+      .map((item) => current.proposals.find((proposal) => proposal.id === item.proposalId)?.speakerId)
+      .filter((speakerId): speakerId is string => Boolean(speakerId)),
+  );
+  const seenSpeakerIds = new Set<string>();
+  const optionsList: Array<{ value: string; label: string; disabled: boolean }> = [];
 
-  return current.proposals.map((proposal) => ({
-    value: proposal.id,
-    label: proposalOptionLabel(proposal),
-    disabled: used.has(proposal.id),
-  }));
+  for (const proposal of current.proposals) {
+    if (seenSpeakerIds.has(proposal.speakerId) && !usedProposalIds.has(proposal.id)) continue;
+    seenSpeakerIds.add(proposal.speakerId);
+    optionsList.push({
+      value: proposal.id,
+      label: panelProposalOptionLabel(proposal),
+      disabled: usedProposalIds.has(proposal.id) || usedSpeakerIds.has(proposal.speakerId),
+    });
+  }
+
+  return optionsList;
 });
 
 const hasDetails = (row: ProgrammeRow) => Boolean(
@@ -482,7 +499,7 @@ function ensurePanelParticipantsSeeded(row: ProgrammeRow) {
 
     row.panelParticipants.push({
       id: crypto.randomUUID(),
-      role: 'panelist',
+      role: proposal?.category === 'moderator' ? 'moderator' : 'panelist',
       name: proposal?.name ?? 'Selected speaker',
       proposalId,
     });
@@ -2146,7 +2163,7 @@ async function save() {
                         <div class="programme-panel-identity">
                           <strong>{{ state.proposals.find((item) => item.id === participant.proposalId)?.name ?? participant.name }}</strong>
                           <span v-if="state.proposals.find((item) => item.id === participant.proposalId)" class="programme-panel-proposal-meta">
-                            {{ proposalCategoryLabel(state.proposals.find((item) => item.id === participant.proposalId)!) }} · {{ state.proposals.find((item) => item.id === participant.proposalId)?.title }}
+                            {{ panelParticipantRoleLabels[participant.role] }}
                           </span>
                           <span v-else-if="!state.speakersLoading" class="programme-panel-unavailable">
                             Person is no longer in the confirmed lineup and is hidden publicly.
