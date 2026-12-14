@@ -149,7 +149,7 @@ describe('annual conference website speakers routes', () => {
     const first = await app.request('http://localhost/api/public/annual-conference/2026/speakers');
 
     expect(first.status).toBe(200);
-    expect(first.headers.get('cache-control')).toContain('s-maxage=300');
+    expect(first.headers.get('cache-control')).toBe('no-store');
     const etag = first.headers.get('etag');
 
     expect(etag).toBeTruthy();

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-14
+
+- Changed `GET /api/public/annual-conference/2026/speakers` (`server/routes/annual-conference-website-speakers.ts`) to return `Cache-Control: no-store` instead of a 5-minute edge cache (`s-maxage=300`), so speaker name and lineup updates appear immediately alongside the programme outline while keeping versioned speaker photo caching intact.
+
 ## 2026-12-13
 
 - Included active complimentary admissions (`issued` and `checked_in`, covering both Owner-issued complimentary tickets and 100% discount referral coupon redemptions, while excluding cancelled tickets) in the public DevCon26 attendance counter (`20261213234000_count_complimentary_tickets_in_counter.sql`, `server/routes/annual-conference-attendance-counter.ts`, `AnnualConferenceAttendanceCounter.vue`).

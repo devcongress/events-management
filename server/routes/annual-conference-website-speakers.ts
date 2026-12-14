@@ -103,7 +103,7 @@ export function registerAnnualConferenceWebsiteSpeakerRoutes(app: Hono<AppBindin
       const etag = `"${createHash('sha256').update(JSON.stringify(payload)).digest('base64url').slice(0, 24)}"`;
 
       c.header('ETag', etag);
-      c.header('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=600');
+      c.header('Cache-Control', 'no-store');
       if (c.req.header('If-None-Match') === etag) return c.body(null, 304);
 
       return c.json(payload);
