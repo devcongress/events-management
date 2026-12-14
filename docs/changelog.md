@@ -2,6 +2,7 @@
 
 ## 2026-12-14
 
+- Extended live and test DevCon26 checkout holds from 18 minutes to 60 minutes in `create_conference_checkout_hold_for_mode` and `create_conference_referral_checkout` (`20261214105000_checkout_hold_60_minutes.sql`), and moved Ing. Prof. Elsie Effah Kaufmann to the first position in the DevCon26 featured website speaker lineup (`20261214103700_devcon26_kaufmann_speaker_first.sql`).
 - Changed `GET /api/public/annual-conference/2026/speakers` (`server/routes/annual-conference-website-speakers.ts`) to return `Cache-Control: no-store` instead of a 5-minute edge cache (`s-maxage=300`), so speaker name and lineup updates appear immediately alongside the programme outline while keeping versioned speaker photo caching intact.
 
 ## 2026-12-13

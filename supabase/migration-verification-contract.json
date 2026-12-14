@@ -8551,6 +8551,55 @@
           "serviceExecute": true
         }
       ]
+    },
+    {
+      "file": "20261214103700_devcon26_kaufmann_speaker_first.sql",
+      "sha256": "b9f2d47cebcb9b65f8212b65351f1b86681877ea047f888784d50dbdeb4bfead",
+      "checks": [
+        {
+          "kind": "index",
+          "schema": "public",
+          "table": "annual_conference_sessions",
+          "name": "annual_conference_sessions_website_featured_idx",
+          "contains": [
+            "edition_id",
+            "website_featured_at",
+            "website_featured"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "20261214105000_checkout_hold_60_minutes.sql",
+      "sha256": "a92388b255e2b61655391093cd94e7889ec72f5b15cd42e0bfc13b1df4b2b687",
+      "checks": [
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "create_conference_checkout_hold_for_mode",
+          "argumentTypes": "uuid, text, text, integer, jsonb, uuid, text, text",
+          "result": "annual_conference_ticket_orders",
+          "language": "plpgsql",
+          "bodySha256": "5630a82c56a80002cd7307b6de164689263f1c0ef3cf96dfcf4fdf85d4942ff1",
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": false
+        },
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "create_conference_referral_checkout",
+          "argumentTypes": "uuid, text, text, text, jsonb, uuid, text, bigint, text",
+          "result": "jsonb",
+          "language": "plpgsql",
+          "bodySha256": "eb6fbd0c546ac60c558daf2ff75b027a3c57635b2f1ec69fd1014389086ec852",
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": true
+        }
+      ]
     }
   ]
 }
