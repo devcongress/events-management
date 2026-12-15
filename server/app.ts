@@ -432,6 +432,7 @@ for (const publicWritePath of [
   '/api/public/event-submissions/manage/:capability/submit',
   '/api/public/event-submissions/management',
   '/api/public/event-submissions/management/submit',
+  '/api/public/project-night/management',
   '/api/quiz/join',
   '/api/quiz/answer',
   '/api/quiz/participants/*',
@@ -476,6 +477,7 @@ app.use('/api/conference-speaker-materials/:year/:token', bodyLimitForPayloadMet
 app.use('/api/public/event-submissions/with-cover', bodyLimitForPayloadMethods(PUBLIC_EVENT_SUBMISSION_COVER_MAX_BYTES));
 app.use('/api/public/event-submissions/manage/:capability/with-cover', bodyLimitForPayloadMethods(PUBLIC_EVENT_SUBMISSION_COVER_MAX_BYTES));
 app.use('/api/public/event-submissions/management/with-cover', bodyLimitForPayloadMethods(PUBLIC_EVENT_SUBMISSION_COVER_MAX_BYTES));
+app.use('/api/public/project-night/management/with-cover', bodyLimitForPayloadMethods(PUBLIC_EVENT_SUBMISSION_COVER_MAX_BYTES));
 
 // A neutral brand asset for events that do not supply their own cover. Do not
 // rotate archival meetup photos here: an unrelated photo can imply a false
@@ -1244,6 +1246,14 @@ function isPublicEventSubmissionRequest(path: string, method: string): boolean {
     ));
 }
 
+function isPublicProjectNightManagementRequest(path: string, method: string): boolean {
+  return (method === 'GET' && path === '/api/public/project-night/management')
+    || (method === 'PUT' && (
+      path === '/api/public/project-night/management'
+      || path === '/api/public/project-night/management/with-cover'
+    ));
+}
+
 export function isUnauthenticatedApiRequest(path: string, method: string): boolean {
   return (method === 'POST' && ['/api/internal/telegram-purchases/retry', '/api/webhooks/telegram/devcon26-tickets'].includes(path))
     || (path === '/api/public/annual-conference/2026/registration' && ['GET', 'POST'].includes(method))
@@ -1293,6 +1303,7 @@ export function isUnauthenticatedApiRequest(path: string, method: string): boole
     || (/^\/api\/volunteer-follow-up\/[^/]+$/.test(path) && (method === 'GET' || method === 'POST'))
     || (path === '/api/annual-conference/2026/volunteer-follow-up/test' && (method === 'GET' || method === 'POST'))
     || isPublicEventSubmissionRequest(path, method)
+    || isPublicProjectNightManagementRequest(path, method)
     || isPublicFeedbackEventRequest(path, method)
     || isPublicCfpEventRequest(path, method)
     || isSpeakerTalkIntakeRequest(path, method)

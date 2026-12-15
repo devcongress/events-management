@@ -23,9 +23,20 @@ vi.mock('@/lib/mock-db/events', async (original) => ({
 
 vi.mock('@/lib/supabase/admin-auth', async (original) => ({
   ...await original<Record<string, unknown>>(),
-  getAdminSession: vi.fn(async () => ({ authenticated: true, role: mocks.role, email: 'org@devcongress.org', user_id: 'user-1' })),
+  getAdminSession: vi.fn(async () => (
+    mocks.role === 'anonymous'
+      ? { authenticated: false }
+      : { authenticated: true, role: mocks.role, email: 'org@devcongress.org', user_id: 'user-1' }
+  )),
   requireAdmin: vi.fn(async (_c, roles = ['owner', 'organizer']) => (
-    roles.includes(mocks.role) ? null : new Response('Forbidden', { status: 403 })
+    mocks.role === 'anonymous'
+      ? new Response(JSON.stringify({ error: 'Admin session required', code: 'ADMIN_SESSION_REQUIRED' }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      : roles.includes(mocks.role)
+        ? null
+        : new Response('Forbidden', { status: 403 })
   )),
 }));
 
@@ -53,7 +64,7 @@ vi.mock('@/lib/supabase/project-night-recurrence', async (original) => ({
   updateProjectNightFromManagement: mocks.updateManagement,
 }));
 
-import app from '@/server/app';
+import app, { isUnauthenticatedApiRequest } from '@/server/app';
 
 const TEST_SECRET = 'project-night-secret-key-at-least-32-bytes';
 
@@ -164,6 +175,60 @@ describe('Project Night permanent management link routes', () => {
     const response = await app.request('/api/events/project-night-source/recurrence/management-link', { method: 'POST' });
 
     expect(response.status).toBe(503);
+  });
+
+  it('allows an unauthenticated holder of the signed link to read and update Project Night', async () => {
+    const capability = await issueCapability();
+
+    expect(isUnauthenticatedApiRequest('/api/public/project-night/management', 'GET')).toBe(true);
+    expect(isUnauthenticatedApiRequest('/api/public/project-night/management', 'PUT')).toBe(true);
+    expect(isUnauthenticatedApiRequest('/api/public/project-night/management/with-cover', 'PUT')).toBe(true);
+    expect(isUnauthenticatedApiRequest('/api/public/project-night/management', 'POST')).toBe(false);
+    expect(isUnauthenticatedApiRequest('/api/public/project-night/management/with-cover', 'GET')).toBe(false);
+    expect(isUnauthenticatedApiRequest('/api/events/project-night-source/recurrence/management-link', 'POST')).toBe(false);
+
+    mocks.role = 'anonymous';
+
+    expect((await app.request('/api/events/project-night-source/recurrence/management-link', { method: 'POST' })).status).toBe(401);
+
+    const loaded = await app.request('/api/public/project-night/management', {
+      headers: { Authorization: `Bearer ${capability}` },
+    });
+
+    expect(loaded.status).toBe(200);
+
+    const updated = await app.request('/api/public/project-night/management', {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${capability}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'DevCongress Project Night',
+        description: 'Updated by an independent host.',
+        starts_at: '2026-12-17T18:00:00Z',
+        ends_at: '2026-12-17T20:00:00Z',
+        location_type: 'online',
+        online_url: 'https://devcongress.org/#programs',
+      }),
+    });
+
+    expect(updated.status).toBe(200);
+
+    const form = new FormData();
+
+    form.set('title', 'DevCongress Project Night');
+    form.set('description', 'Updated cover by an independent host.');
+    form.set('starts_at', '2026-12-17T18:00:00Z');
+    form.set('ends_at', '2026-12-17T20:00:00Z');
+    form.set('location_type', 'online');
+    form.set('online_url', 'https://devcongress.org/#programs');
+    form.set('cover', new File([new Uint8Array([137, 80, 78, 71])], 'cover.png', { type: 'image/png' }));
+
+    const updatedCover = await app.request('/api/public/project-night/management/with-cover', {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${capability}` },
+      body: form,
+    });
+
+    expect(updatedCover.status).toBe(200);
   });
 
   it('rejects tampered capability tokens and loads valid management state', async () => {
