@@ -59,6 +59,8 @@ export type ProjectNightRecurrenceRow = {
   next_date: string;
   cover_url: string;
   updated_at: string;
+  management_link_id?: string | null;
+  management_link_rotated_at?: string | null;
 };
 
 export type VolunteerFollowUpCampaignRow = {
@@ -2861,6 +2863,26 @@ export interface Database {
       advance_project_night: {
         Args: Record<string, never>;
         Returns: string | null;
+      };
+      ensure_project_night_management_link: {
+        Args: { p_rotate?: boolean };
+        Returns: string;
+      };
+      update_project_night_from_management: {
+        Args: {
+          p_link_id: string;
+          p_name: string;
+          p_description: string;
+          p_starts_at: string;
+          p_ends_at: string;
+          p_location_type: string;
+          p_venue_name: string | null;
+          p_venue_address: string | null;
+          p_online_url: string | null;
+          p_registration_url: string | null;
+          p_cover_url: string | null;
+        };
+        Returns: Json;
       };
       register_for_event: {
         Args: {

@@ -12,6 +12,7 @@ Owners and organizers can enable, pause or skip a week from Project Night event 
 - Each occurrence is a separate event. Attendance, registrations, schedules, speakers and galleries are not copied. Name, description, venue and links are copied from the original source. Review drafts if these contain week-specific information; existing drafts retain their saved details.
 - The initial image comes from the most recently sent Project Night event’s cover, falling back to the source. Changing the source or a linked occurrence cover updates the default and unskipped future drafts. Other published occurrences keep their images. Normal editing can still update the particular Slack post being edited.
 - Existing same-Thursday Project Night events are adopted instead of duplicated.
+- Organizers can copy or reset a permanent HMAC-signed capability link (`/project-night/manage`) from the recurrence panel (`20261215015500_project_night_management_link.sql`). Edits saved through that link apply immediately to the source template and active/upcoming Thursday occurrences (cover image, title, description, Thursday schedule in `Africa/Accra`, location, and links).
 
 ## Release and architecture
 

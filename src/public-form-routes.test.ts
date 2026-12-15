@@ -23,6 +23,7 @@ describe('public form route frame', () => {
       'event-registration',
       'event-amendment',
       'event-amendment-legacy',
+      'project-night-management',
       'speaker-talk-intake',
       'conference-speaker-intake',
       'volunteer-intake',

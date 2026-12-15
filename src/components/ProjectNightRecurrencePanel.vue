@@ -1,26 +1,38 @@
 <script setup lang="ts">
-import BoneyardPageSkeleton from '@/src/components/ui/BoneyardPageSkeleton.vue';
-import { ref, watch } from 'vue';
+import { onBeforeUnmount, ref, watch } from 'vue';
 import { isProjectNightEvent } from '@/lib/project-night-contact';
 import type { ProjectNightRecurrence } from '@/lib/supabase/project-night-recurrence';
+import AppCopyButton from '@/src/components/ui/AppCopyButton.vue';
+import BoneyardPageSkeleton from '@/src/components/ui/BoneyardPageSkeleton.vue';
 import { fetchJson } from '@/src/lib/api';
+import { copyTextToClipboard } from '@/src/lib/clipboard';
 
 const props = defineProps<{ eventId: string; eventName: string }>();
+
 const recurrence = ref<ProjectNightRecurrence | null>(null);
 const loading = ref(true);
 const saving = ref(false);
 const error = ref('');
+const linkNotice = ref('');
 const ready = ref(false);
 const confirmSkip = ref(false);
+const confirmResetLink = ref(false);
+const linkCopyState = ref<'idle' | 'copying' | 'copied'>('idle');
+const rotatingLink = ref(false);
 let requestVersion = 0;
+let copyResetTimer: number | undefined;
 
 async function load() {
   const version = ++requestVersion;
 
   if (!isProjectNightEvent(props.eventName)) return;
+
   loading.value = true;
   error.value = '';
+  linkNotice.value = '';
   confirmSkip.value = false;
+  confirmResetLink.value = false;
+
   try {
     const result = await fetchJson<{ recurrence: ProjectNightRecurrence | null }>(`/api/events/${encodeURIComponent(props.eventId)}/recurrence`);
 
@@ -38,6 +50,7 @@ async function save(action: 'enable' | 'pause' | 'skip') {
   if (saving.value) return;
   saving.value = true;
   error.value = '';
+
   try {
     const result = await fetchJson<{ recurrence: ProjectNightRecurrence }>(`/api/events/${encodeURIComponent(props.eventId)}/recurrence`, {
       method: 'POST',
@@ -54,6 +67,40 @@ async function save(action: 'enable' | 'pause' | 'skip') {
   }
 }
 
+async function copyOrganizerLink(rotate = false) {
+  if (linkCopyState.value === 'copying' || rotatingLink.value) return;
+  error.value = '';
+  linkNotice.value = '';
+
+  if (rotate) rotatingLink.value = true;
+  else linkCopyState.value = 'copying';
+
+  try {
+    const endpoint = rotate
+      ? `/api/events/${encodeURIComponent(props.eventId)}/recurrence/management-link/rotate`
+      : `/api/events/${encodeURIComponent(props.eventId)}/recurrence/management-link`;
+    const result = await fetchJson<{ management_url: string }>(endpoint, { method: 'POST' });
+
+    await copyTextToClipboard(result.management_url);
+    linkCopyState.value = 'copied';
+    confirmResetLink.value = false;
+    linkNotice.value = rotate
+      ? 'Previous link invalidated and new private organizer link copied.'
+      : 'Private organizer link copied.';
+
+    if (copyResetTimer) window.clearTimeout(copyResetTimer);
+    copyResetTimer = window.setTimeout(() => {
+      linkCopyState.value = 'idle';
+      copyResetTimer = undefined;
+    }, 1800);
+  } catch (cause) {
+    linkCopyState.value = 'idle';
+    error.value = cause instanceof Error ? cause.message : 'Unable to copy private organizer link.';
+  } finally {
+    rotatingLink.value = false;
+  }
+}
+
 function dateLabel(value: string) {
   return new Intl.DateTimeFormat('en-GH', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Accra' }).format(new Date(`${value}T12:00:00Z`));
 }
@@ -63,10 +110,14 @@ watch(() => [props.eventId, props.eventName], () => {
   recurrence.value = null;
   void load();
 }, { immediate: true });
+
+onBeforeUnmount(() => {
+  if (copyResetTimer) window.clearTimeout(copyResetTimer);
+});
 </script>
 
 <template>
-  <section v-if="isProjectNightEvent(eventName)" class="recurrence-panel rounded-lg border border-dc-line bg-white p-5 text-dc-ink" :aria-busy="loading || saving" aria-label="Project Night recurrence">
+  <section v-if="isProjectNightEvent(eventName)" class="recurrence-panel rounded-lg border border-dc-line bg-white p-5 text-dc-ink" :aria-busy="loading || saving || rotatingLink" aria-label="Project Night recurrence">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h2 class="font-mono text-xs font-bold tracking-widest">WEEKLY PROJECT NIGHT</h2>
       <span v-if="ready" class="font-mono text-xs font-bold text-dc-gray">{{ recurrence?.enabled ? 'ENABLED' : recurrence ? 'PAUSED' : 'OFF' }}</span>
@@ -91,6 +142,27 @@ watch(() => [props.eventId, props.eventName], () => {
           <button type="button" class="text-action min-h-11 px-3 font-semibold text-dc-pink disabled:opacity-50" :disabled="saving" @click="save('skip')">Yes, skip this week</button>
           <button type="button" class="text-action min-h-11 px-3 font-semibold" :disabled="saving" @click="confirmSkip = false">Keep it</button>
         </div>
+      </div>
+      <div v-if="recurrence" class="mt-4 border-t border-dc-line pt-4">
+        <p class="text-sm font-semibold">Private organizer link</p>
+        <p class="mt-1 text-sm leading-6 text-dc-gray">Share one permanent link so Project Night organizers can update the cover image, title, description, schedule, and links directly.</p>
+        <div class="mt-3 flex flex-wrap items-center gap-3">
+          <AppCopyButton
+            :state="linkCopyState"
+            label="Copy organizer link"
+            class="min-h-11 rounded-md border border-dc-ink bg-white px-4 py-2 font-mono text-xs font-bold text-dc-ink"
+            @click="copyOrganizerLink(false)"
+          />
+          <button v-if="!confirmResetLink" type="button" class="min-h-11 rounded-md border border-dc-line px-4 py-2 font-mono text-xs font-bold disabled:opacity-50" :disabled="rotatingLink" @click="confirmResetLink = true">RESET LINK</button>
+        </div>
+        <div v-if="confirmResetLink" class="mt-3 rounded-md border border-dc-line bg-dc-paper-warm p-3">
+          <p class="text-sm">Invalidate the current link and copy a new one?</p>
+          <div class="mt-2 flex gap-3">
+            <button type="button" class="text-action min-h-11 px-3 font-semibold text-dc-pink disabled:opacity-50" :disabled="rotatingLink" @click="copyOrganizerLink(true)">{{ rotatingLink ? 'Resetting…' : 'Yes, reset link' }}</button>
+            <button type="button" class="text-action min-h-11 px-3 font-semibold" :disabled="rotatingLink" @click="confirmResetLink = false">Cancel</button>
+          </div>
+        </div>
+        <p v-if="linkNotice" role="status" class="mt-2 text-sm text-green-700">{{ linkNotice }}</p>
       </div>
     </template>
     <p v-if="error" role="alert" class="mt-3 text-sm text-dc-pink">{{ error }}</p>

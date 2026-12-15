@@ -257,6 +257,7 @@ import {
 import { registerAnnualConferenceSpeakerRoutes } from '@/server/routes/annual-conference-speakers';
 import { registerAnnualConferenceWebsiteSpeakerRoutes } from '@/server/routes/annual-conference-website-speakers';
 import { registerAnnualConferenceWebsiteSponsorRoutes } from '@/server/routes/annual-conference-website-sponsors';
+import { registerProjectNightManagementRoutes } from '@/server/routes/project-night-management';
 import { registerPublicMeetupMediaRoutes } from '@/server/routes/public-meetup-media';
 import { registerAnnualConferenceSpeakerMaterialRoutes } from '@/server/routes/annual-conference-speaker-materials';
 import { registerAnnualConferenceTaskResourceRoutes } from '@/server/routes/annual-conference-task-resources';
@@ -5489,6 +5490,7 @@ registerAnnualConferenceSpeakerRoutes(app);
 registerAnnualConferenceWebsiteSpeakerRoutes(app);
 registerAnnualConferenceWebsiteSponsorRoutes(app);
 registerPublicMeetupMediaRoutes(app);
+registerProjectNightManagementRoutes(app, { getEvent: getEventById });
 registerAnnualConferenceSpeakerMaterialRoutes(app);
 registerAnnualConferenceTaskResourceRoutes(app);
 registerManagedConferenceCheckout(app);

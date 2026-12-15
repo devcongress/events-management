@@ -34,6 +34,7 @@ describe('app boot route variants', () => {
     expect(appBootVariantForPathname('/conference-speakers/2026/token')).toBe('speaker');
     expect(appBootVariantForPathname('/event-amendments')).toBe('speaker');
     expect(appBootVariantForPathname('/event-amendments/legacy-capability')).toBe('speaker');
+    expect(appBootVariantForPathname('/project-night/manage')).toBe('speaker');
     expect(appBootVariantForPathname('/volunteer')).toBe('volunteer');
     expect(appBootVariantForPathname('/volunteer/december-mega-meetup')).toBe('volunteer');
     expect(appBootVariantForPathname('/learn/system-design/ROOM42')).toBe('learning-room');
@@ -50,6 +51,7 @@ describe('app boot route variants', () => {
     expect(pagesPublicBootVariant('/speak/m/event-id')).toBe('cfp');
     expect(pagesPublicBootVariant('/speak/c/2026')).toBe('cfp');
     expect(pagesPublicBootVariant('/conference-speakers/2026/token')).toBe('speaker');
+    expect(pagesPublicBootVariant('/project-night/manage')).toBe('speaker');
     expect(pagesPublicBootVariant('/volunteer')).toBe('volunteer');
     expect(pagesPublicBootVariant('/organizer-console/events')).toBe('organizer');
   });

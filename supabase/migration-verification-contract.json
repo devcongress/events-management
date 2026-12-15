@@ -8499,7 +8499,7 @@
           "argumentTypes": "uuid, text, text, integer, jsonb, uuid, text, text",
           "result": "annual_conference_ticket_orders",
           "language": "plpgsql",
-          "bodySha256": "ef9746bce4a8a68d586cab2267fe7e8790b2c493efb1453610902b3af4812f6a",
+          "bodySha256": "5630a82c56a80002cd7307b6de164689263f1c0ef3cf96dfcf4fdf85d4942ff1",
           "securityDefiner": true,
           "searchPath": "public",
           "private": true,
@@ -8512,7 +8512,7 @@
           "argumentTypes": "uuid, text, text, text, jsonb, uuid, text, bigint, text",
           "result": "jsonb",
           "language": "plpgsql",
-          "bodySha256": "3ee114e68ae5bb51d449a68f42a058807b42935fd8041a28e8892c6d39448a9b",
+          "bodySha256": "eb6fbd0c546ac60c558daf2ff75b027a3c57635b2f1ec69fd1014389086ec852",
           "securityDefiner": true,
           "searchPath": "public",
           "private": true,
@@ -8594,6 +8594,56 @@
           "result": "jsonb",
           "language": "plpgsql",
           "bodySha256": "eb6fbd0c546ac60c558daf2ff75b027a3c57635b2f1ec69fd1014389086ec852",
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": true
+        }
+      ]
+    },
+    {
+      "file": "20261215015500_project_night_management_link.sql",
+      "sha256": "b05ae1351a1a010e5528b1e75574b5f923bed0a64f9a611b7dbe2af16f6dd575",
+      "checks": [
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "project_night_recurrence",
+          "name": "management_link_id",
+          "type": "uuid",
+          "notNull": false,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "project_night_recurrence",
+          "name": "management_link_rotated_at",
+          "type": "timestamp with time zone",
+          "notNull": false,
+          "defaultExpression": null
+        },
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "ensure_project_night_management_link",
+          "argumentTypes": "boolean",
+          "result": "uuid",
+          "language": "plpgsql",
+          "bodySha256": "e634eda8867a7ee8b8c9cc539030c63c9e84743102887ea7d158b4bf866a7ed2",
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": true
+        },
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "update_project_night_from_management",
+          "argumentTypes": "uuid, text, text, timestamp with time zone, timestamp with time zone, text, text, text, text, text, text",
+          "result": "jsonb",
+          "language": "plpgsql",
+          "bodySha256": "1c3629056f153465ea947c9ed6e312150389e261c8a43a326853ae9b5f8d0764",
           "securityDefiner": true,
           "searchPath": "public",
           "private": true,

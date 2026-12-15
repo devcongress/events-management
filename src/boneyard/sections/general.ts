@@ -296,7 +296,8 @@ export const generalSections: SkeletonSection[] = [
     "label": "event amendment",
     "route": "/event-amendments/:capability",
     "sourcePaths": [
-      "src/views/EventAmendmentView.vue"
+      "src/views/EventAmendmentView.vue",
+      "src/views/ProjectNightManagementView.vue"
     ],
     "capture": {
       "maxWidth": 896,

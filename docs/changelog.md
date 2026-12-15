@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-15
+
+- Added a permanent, rotatable private organizer link (`/project-night/manage`) for the recurring DevCongress Project Night series (`20261215015500_project_night_management_link.sql`, `server/routes/project-night-management.ts`, `lib/supabase/project-night-recurrence.ts`, `src/views/ProjectNightManagementView.vue`, and `src/components/ProjectNightRecurrencePanel.vue`). Organizers can copy or reset the link from the Project Night recurrence panel, and updates to the cover image, title, description, Thursday `Africa/Accra` schedule, location, and links apply immediately to the source template and active/upcoming occurrences.
+
 ## 2026-12-14
 
 - Extended live and test DevCon26 checkout holds from 18 minutes to 60 minutes in `create_conference_checkout_hold_for_mode` and `create_conference_referral_checkout` (`20261214105000_checkout_hold_60_minutes.sql`), and moved Ing. Prof. Elsie Effah Kaufmann to the first position in the DevCon26 featured website speaker lineup (`20261214103700_devcon26_kaufmann_speaker_first.sql`).

@@ -9,6 +9,7 @@ export const PUBLIC_FORM_ROUTE_NAMES = [
   'event-registration',
   'event-amendment',
   'event-amendment-legacy',
+  'project-night-management',
   'speaker-talk-intake',
   'conference-speaker-intake',
   'volunteer-intake',

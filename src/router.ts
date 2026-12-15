@@ -241,6 +241,11 @@ export const router = createRouter({
       name: "event-amendment-legacy",
       component: EventAmendmentView,
     },
+    {
+      path: "/project-night/manage",
+      name: "project-night-management",
+      component: () => import("./views/ProjectNightManagementView.vue"),
+    },
     systemDesignParticipantRoute,
     {
       path: "/system-design/:eventId",
