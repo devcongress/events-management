@@ -303,7 +303,7 @@ onBeforeUnmount(revokeCoverPreview);
           </label>
           <label class="grid gap-2 text-sm font-semibold">
             <span>Description</span>
-            <textarea v-model="form.description" class="app-form-control min-h-32 rounded border border-dc-line bg-white px-4 py-3 text-base outline-none focus:border-dc-pink focus:ring-2 focus:ring-dc-pink/15" maxlength="5000" required />
+            <textarea v-model="form.description" rows="6" class="app-form-control project-night-description rounded border border-dc-line bg-white px-4 py-3 text-base outline-none focus:border-dc-pink focus:ring-2 focus:ring-dc-pink/15" maxlength="5000" required />
           </label>
           <section class="grid gap-5 sm:grid-cols-2">
             <AppDatePicker v-model="form.starts_at" label="Starts (Accra time, Thursday)" mode="datetime" density="field" required />
@@ -358,3 +358,11 @@ onBeforeUnmount(revokeCoverPreview);
     </section>
   </main>
 </template>
+
+<style scoped>
+textarea.project-night-description.app-form-control {
+  min-height: 11rem;
+  max-height: min(20rem, 45dvh);
+  field-sizing: content;
+}
+</style>
