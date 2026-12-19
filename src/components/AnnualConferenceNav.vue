@@ -139,10 +139,6 @@ const links = computed<AnnualConferenceNavLink[]>(() => isRestricted.value ? [
     ? [{ href: annualConferencePath('finance', year.value), label: 'Finance', icon: 'finance' as const }]
     : []),
   ...(registrationTarget.value ? [{ href: registrationTarget.value, label: 'Registration', icon: 'tickets' as const }] : []),
-  ...(hasAnyAnnualConferenceCapability(capabilities.value, ['ticketing.check_in'])
-    && registrationTarget.value !== annualConferencePath('check-in', year.value)
-    ? [{ href: annualConferencePath('check-in', year.value), label: 'Check-in', icon: 'tickets' as const }]
-    : []),
   ...(hasAnyAnnualConferenceCapability(capabilities.value, TICKETING_VIEW_CAPABILITIES)
     ? [{ href: annualConferencePath('ticketing', year.value), label: 'Ticketing', icon: 'tickets' as const }]
     : []),
