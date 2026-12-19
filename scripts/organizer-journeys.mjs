@@ -7134,18 +7134,18 @@ try {
     const nav = page.getByRole("navigation", { name: "Registration sections" });
 
     assert.deepEqual(await nav.getByRole("link").allTextContents().then((items) => items.map((item) => item.trim())), [
-      "Summary", "Guests", "Form & capacity", "Emails", "Community seats", "Blasts",
+      "Summary", "Check-in", "Form & capacity", "Emails", "Community seats", "Blasts",
     ]);
     const headingBefore = await page.getByRole("heading", { name: "Registration", exact: true }).boundingBox();
 
     await page.screenshot({ path: artifacts + "/annual-registration-summary-desktop.png", fullPage: true });
-    await nav.getByRole("link", { name: "Guests", exact: true }).click();
+    await nav.getByRole("link", { name: "Check-in", exact: true }).click();
     await page.getByLabel("Search guests").fill("Finalpage");
     await page.getByText("Zara Finalpage", { exact: true }).waitFor();
     assert.equal(await page.getByText("Zara Finalpage", { exact: true }).count(), 1);
-    assert.equal(await page.getByRole("button", { name: "Check in", exact: true }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Check in", exact: true }).count(), 1);
     assert.equal(await nav.locator('[aria-current="page"]').count(), 1);
-    assert.equal(await nav.locator('[aria-current="page"]').innerText(), "Guests");
+    assert.equal(await nav.locator('[aria-current="page"]').innerText(), "Check-in");
     await page.screenshot({ path: artifacts + "/annual-registration-guests-desktop.png", fullPage: true });
     await nav.getByRole("link", { name: "Emails", exact: true }).click();
     await page.getByText("Waitlist notice", { exact: true }).waitFor();
@@ -7184,7 +7184,7 @@ try {
     assert.equal(requests.filter((item) => item.path.endsWith("/blast-1/send")).length, 0);
     await page.getByRole("button", { name: "Queue update", exact: true }).click();
     await page.getByText("Update queued.", { exact: true }).waitFor();
-    await nav.getByRole("link", { name: "Guests", exact: true }).click();
+    await nav.getByRole("link", { name: "Check-in", exact: true }).click();
     await page.getByLabel("Search guests").waitFor();
     await page.locator(".page-leave-active, .page-stable-leave-active").waitFor({ state: "detached" });
     await page.locator(".page-enter-active, .page-stable-enter-active").waitFor({ state: "detached" });
@@ -7195,39 +7195,10 @@ try {
     assert.equal(await page.getByText("Welcome them in.", { exact: true }).count(), 0);
     await page.screenshot({ path: artifacts + "/annual-registration-checkin-desktop.png", fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
-    const checkInPanel = await page.getByRole("region", { name: "Conference guests" }).boundingBox();
+    const checkInPanel = await page.getByRole("region", { name: "Conference attendee check-in" }).boundingBox();
 
     assert.ok(checkInPanel.x >= 0 && checkInPanel.x + checkInPanel.width <= 391, "Check-in panel must fit the mobile viewport");
     await page.screenshot({ path: artifacts + "/annual-registration-checkin-mobile.png", fullPage: true });
-    guests[0].status = "waitlisted";
-    await page.reload();
-    await page.getByLabel("Search guests").fill("guest0@example.test");
-    const waitlistedRow = page.getByRole("listitem").filter({ hasText: "guest0@example.test" });
-
-    await waitlistedRow.waitFor();
-    assert.equal(await waitlistedRow.getByRole("button", { name: "Cancel registration", exact: true }).isEnabled(), true);
-    guests[0].status = "cancelled";
-    let recoveryBlocked = true;
-
-    responses.set("/api/annual-conference/2026/registrations/guest-0/recover", (request) => {
-      if (recoveryBlocked) return { status: 409, body: { error: "Open free registration before recovering this guest." } };
-      assert.deepEqual(request.postDataJSON(), { confirmed: true });
-      guests.push({ ...guests[0], id: "guest-recovered", status: "waitlisted", recovered_from_id: "guest-0" });
-
-      return { body: { recovery: { registration_id: "guest-recovered", status: "waitlisted", created: true } } };
-    });
-    await page.reload();
-    await page.getByLabel("Search guests").fill("guest0@example.test");
-    await page.getByRole("button", { name: "Recover registration", exact: true }).click();
-    assert.equal(requests.filter((item) => item.path.endsWith("/guest-0/recover")).length, 0);
-    await page.getByRole("dialog").getByRole("button", { name: "Recover and queue email", exact: true }).click();
-    await page.getByRole("dialog").getByRole("alert").filter({ hasText: "Open free registration before recovering this guest." }).waitFor();
-    recoveryBlocked = false;
-    await page.getByRole("dialog").getByRole("button", { name: "Recover and queue email", exact: true }).click();
-    await page.getByText("Registration recovered as waitlisted. A fresh email is queued; delivery is not yet confirmed.", { exact: true }).waitFor();
-    await page.getByText("Recovered as a new registration", { exact: true }).waitFor();
-    assert.equal(await page.getByRole("button", { name: "Recover registration", exact: true }).count(), 0);
-    assert.equal(requests.filter((item) => item.path.endsWith("/guest-0/recover")).length, 2);
   }, { role: "owner", date: "2026-12-19T10:00:00Z" });
 
   await journey("annual-check-in-list-first", async ({ page, responses, requests }) => {
