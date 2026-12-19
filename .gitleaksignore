@@ -1,4 +1,5 @@
-# Verified false-positive dummy test fixtures in commit ca0241f (sk_test_1234567890abcdef and re_test_1234567890)
+# Verified false-positive dummy test fixtures in commit ca0241f
 ca0241f590eafe3551f641affde5497690801cbf:server/routes/annual-conference-website-merch.test.ts:generic-api-key:170
 ca0241f590eafe3551f641affde5497690801cbf:server/routes/annual-conference-website-merch.test.ts:stripe-access-token:168
 ca0241f590eafe3551f641affde5497690801cbf:server/routes/annual-conference-website-merch.test.ts:stripe-access-token:536
+dfdbb1f0902fe3c4690f3d254d953ad75c8f563f:.gitleaksignore:stripe-access-token:1
