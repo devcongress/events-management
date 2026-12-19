@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/vue-query';
 import { useRoute, useRouter } from 'vue-router';
 import VolunteerBadge from '@/src/components/VolunteerBadge.vue';
 import AnnualConferenceNav from '@/src/components/AnnualConferenceNav.vue';
+import AnnualConferenceWebsiteMerchToggle from '@/src/components/AnnualConferenceWebsiteMerchToggle.vue';
 import NaviiAvatar from '@/src/components/NaviiAvatar.vue';
 import { annualConferenceOwnerAvatarSeed, annualConferenceOwnerAvatarSeeds } from '@/lib/annual-conference-owner-avatar';
 import BoneyardPageSkeleton from '@/src/components/ui/BoneyardPageSkeleton.vue';
@@ -15,7 +16,12 @@ import {
   summarizeAnnualConferenceWorkPlan,
   type AnnualConferenceTask,
 } from '@/lib/annual-conference-work-plan';
-import { ACTIVE_ANNUAL_CONFERENCE_EDITION, annualConferencePath, canCreateConferenceBadge } from '@/src/annual-conference';
+import {
+  ACTIVE_ANNUAL_CONFERENCE_EDITION,
+  annualConferencePath,
+  canCreateConferenceBadge,
+  canManageWebsiteMerch as canManageConferenceWebsiteMerch,
+} from '@/src/annual-conference';
 import { fetchAdminOrganizers, fetchAdminSession, fetchAnnualConferenceWorkPlan, queryKeys } from '@/src/lib/api';
 
 const route = useRoute();
@@ -40,6 +46,8 @@ const sessionQuery = useQuery({
 });
 const badgeEligible = computed(() => sessionQuery.data.value?.authenticated === true
   && canCreateConferenceBadge(year.value, sessionQuery.data.value.user?.role));
+const canManageWebsiteMerch = computed(() => sessionQuery.data.value?.authenticated === true
+  && canManageConferenceWebsiteMerch(year.value, sessionQuery.data.value.user?.role));
 const badgeSelected = computed(() => route.query.section === 'badge' && badgeEligible.value);
 const badgeVisited = ref(false);
 
@@ -428,6 +436,8 @@ onUnmounted(() => {
           </div>
           <p v-else class="conference-workload__empty">There are no outstanding tasks with an accountable owner.</p>
         </section>
+
+        <AnnualConferenceWebsiteMerchToggle v-if="canManageWebsiteMerch" :year="year" />
       </section>
     </div>
   </div>

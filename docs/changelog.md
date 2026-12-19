@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-19
+
+- Added an Owner-only **Show merch on website** toggle for DevCon26 (`20261219010000_annual_conference_website_merch.sql`, `lib/annual-conference-website-merch.ts`, `server/annual-conference-website-merch-repository.ts`, `server/routes/annual-conference-website-merch.ts`, `AnnualConferenceWebsiteMerchToggle.vue`, and `AdminAnnualConferenceView.vue`), exposing `GET /api/public/annual-conference/2026/merch` with `Cache-Control: no-store` so website visibility updates take effect immediately without cache delay.
+
 ## 2026-12-15
 
 - Added a permanent, rotatable private organizer link (`/project-night/manage`) for the recurring DevCongress Project Night series (`20261215015500_project_night_management_link.sql`, `server/routes/project-night-management.ts`, `lib/supabase/project-night-recurrence.ts`, `src/views/ProjectNightManagementView.vue`, and `src/components/ProjectNightRecurrencePanel.vue`). Organizers can copy or reset the link from the Project Night recurrence panel, and updates to the cover image, title, description, Thursday `Africa/Accra` schedule, location, and links apply immediately to the source template and active/upcoming occurrences.

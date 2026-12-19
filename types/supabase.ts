@@ -510,6 +510,9 @@ export interface Database {
           venue_note: string | null;
           keynote_note: string | null;
           task_creator_email: string;
+          website_merch_visible: boolean;
+          website_merch_updated_at: string | null;
+          website_merch_updated_by: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -525,6 +528,9 @@ export interface Database {
           venue_note?: string | null;
           keynote_note?: string | null;
           task_creator_email: string;
+          website_merch_visible?: boolean;
+          website_merch_updated_at?: string | null;
+          website_merch_updated_by?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -540,6 +546,9 @@ export interface Database {
           venue_note?: string | null;
           keynote_note?: string | null;
           task_creator_email?: string;
+          website_merch_visible?: boolean;
+          website_merch_updated_at?: string | null;
+          website_merch_updated_by?: string | null;
           created_at?: string;
           updated_at?: string;
         };

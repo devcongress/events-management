@@ -17,6 +17,7 @@ overrides:
   source-map-js: 1.2.2
   undici: 7.30.1
   tsx>esbuild: 0.28.1
+  semver: 7.8.6
 
 importers:
 
@@ -127,13 +128,13 @@ importers:
         version: 8.18.1
       '@vitejs/plugin-vue':
         specifier: ^5.2.4
-        version: 5.2.4(vite@6.4.5(@types/node@20.19.41)(jiti@1.21.7)(tsx@4.22.4))(vue@3.5.42(typescript@5.9.3))
+        version: 5.2.4(vite@6.4.6(@types/node@20.19.41)(jiti@1.21.7)(tsx@4.22.4))(vue@3.5.42(typescript@5.9.3))
       autoprefixer:
         specifier: ^10.4.24
         version: 10.5.0(postcss@8.5.24)
       boneyard-js:
         specifier: 1.9.0
-        version: 1.9.0(vite@6.4.5(@types/node@20.19.41)(jiti@1.21.7)(tsx@4.22.4))(vue@3.5.42(typescript@5.9.3))
+        version: 1.9.0(vite@6.4.6(@types/node@20.19.41)(jiti@1.21.7)(tsx@4.22.4))(vue@3.5.42(typescript@5.9.3))
       eslint:
         specifier: ^10.10.0
         version: 10.10.0(jiti@1.21.7)
@@ -162,11 +163,11 @@ importers:
         specifier: ^8.70.0
         version: 8.70.0(eslint@10.10.0(jiti@1.21.7))(typescript@5.9.3)
       vite:
-        specifier: ^6.4.5
-        version: 6.4.5(@types/node@20.19.41)(jiti@1.21.7)(tsx@4.22.4)
+        specifier: ^6.4.6
+        version: 6.4.6(@types/node@20.19.41)(jiti@1.21.7)(tsx@4.22.4)
       vitest:
         specifier: ^4.1.12
-        version: 4.1.12(@types/node@20.19.41)(vite@6.4.5(@types/node@20.19.41)(jiti@1.21.7)(tsx@4.22.4))
+        version: 4.1.12(@types/node@20.19.41)(vite@6.4.6(@types/node@20.19.41)(jiti@1.21.7)(tsx@4.22.4))
       vue-eslint-parser:
         specifier: ^10.4.1
         version: 10.4.1(eslint@10.10.0(jiti@1.21.7))
@@ -2383,8 +2384,8 @@ packages:
   run-parallel@1.2.0:
     resolution: {integrity: sha512-5l4VyZR86LZ/lDxZTR6jqL8AFE2S0IFLMP26AbjsLVADxHdhB/c0GUsH+y39UfCi3dzz8OlQuPmnaJOMoDHQBA==}
 
-  semver@7.8.5:
-    resolution: {integrity: sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA==}
+  semver@7.8.6:
+    resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
     engines: {node: '>=10'}
     hasBin: true
 
@@ -2546,8 +2547,8 @@ packages:
     resolution: {integrity: sha512-vIYxrBCC/N/K+Js3qSN88go7kIfNPssr/hHCesKCQNAjmgvYS2oqr69kIufEG+O4+PfezOH4EbIeHCfFov8ZgQ==}
     hasBin: true
 
-  vite@6.4.5:
-    resolution: {integrity: sha512-4enwjFfi4IwtEh0w+jPzpLVOFQiPHmmzPxcHXQOyEur47o6u0jE573DmGpjA+7irXoMLYRZD5ZaFUEneS3abPg==}
+  vite@6.4.6:
+    resolution: {integrity: sha512-RtsraAwEG68idOA6iUOoIpOlcSKROnf815aIq9qHTSrDNpLoBrBa12suyfcEd8qn0xwOVQI1Yhm1GbmTjF600A==}
     engines: {node: ^18.0.0 || ^20.0.0 || >=22.0.0}
     hasBin: true
     peerDependencies:
@@ -3892,7 +3893,7 @@ snapshots:
       '@typescript-eslint/visitor-keys': 8.70.0
       debug: 4.4.3
       minimatch: 11.0.10
-      semver: 7.8.5
+      semver: 7.8.6
       tinyglobby: 0.2.17
       ts-api-utils: 2.5.0(typescript@5.9.3)
       typescript: 5.9.3
@@ -3917,9 +3918,9 @@ snapshots:
 
   '@usenavii/core@0.6.0': {}
 
-  '@vitejs/plugin-vue@5.2.4(vite@6.4.5(@types/node@20.19.41)(jiti@1.21.7)(tsx@4.22.4))(vue@3.5.42(typescript@5.9.3))':
+  '@vitejs/plugin-vue@5.2.4(vite@6.4.6(@types/node@20.19.41)(jiti@1.21.7)(tsx@4.22.4))(vue@3.5.42(typescript@5.9.3))':
     dependencies:
-      vite: 6.4.5(@types/node@20.19.41)(jiti@1.21.7)(tsx@4.22.4)
+      vite: 6.4.6(@types/node@20.19.41)(jiti@1.21.7)(tsx@4.22.4)
       vue: 3.5.42(typescript@5.9.3)
 
   '@vitest/expect@4.1.12':
@@ -3931,13 +3932,13 @@ snapshots:
       chai: 6.3.0
       tinyrainbow: 3.2.0
 
-  '@vitest/mocker@4.1.12(vite@6.4.5(@types/node@20.19.41)(jiti@1.21.7)(tsx@4.22.4))':
+  '@vitest/mocker@4.1.12(vite@6.4.6(@types/node@20.19.41)(jiti@1.21.7)(tsx@4.22.4))':
     dependencies:
       '@vitest/spy': 4.1.12
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
-      vite: 6.4.5(@types/node@20.19.41)(jiti@1.21.7)(tsx@4.22.4)
+      vite: 6.4.6(@types/node@20.19.41)(jiti@1.21.7)(tsx@4.22.4)
 
   '@vitest/pretty-format@4.1.12':
     dependencies:
@@ -4105,12 +4106,12 @@ snapshots:
 
   blake3-wasm@2.1.5: {}
 
-  boneyard-js@1.9.0(vite@6.4.5(@types/node@20.19.41)(jiti@1.21.7)(tsx@4.22.4))(vue@3.5.42(typescript@5.9.3)):
+  boneyard-js@1.9.0(vite@6.4.6(@types/node@20.19.41)(jiti@1.21.7)(tsx@4.22.4))(vue@3.5.42(typescript@5.9.3)):
     dependencies:
       playwright: 1.60.0
     optionalDependencies:
       '@chenglou/pretext': 0.0.5
-      vite: 6.4.5(@types/node@20.19.41)(jiti@1.21.7)(tsx@4.22.4)
+      vite: 6.4.6(@types/node@20.19.41)(jiti@1.21.7)(tsx@4.22.4)
       vue: 3.5.42(typescript@5.9.3)
 
   boolbase@1.0.0: {}
@@ -4307,7 +4308,7 @@ snapshots:
       natural-compare: 1.4.0
       nth-check: 2.1.1
       postcss-selector-parser: 7.1.6
-      semver: 7.8.5
+      semver: 7.8.6
       vue-eslint-parser: 10.4.1(eslint@10.10.0(jiti@1.21.7))
       xml-name-validator: 5.0.0
     optionalDependencies:
@@ -4884,7 +4885,7 @@ snapshots:
     dependencies:
       queue-microtask: 1.2.3
 
-  semver@7.8.5: {}
+  semver@7.8.6: {}
 
   set-blocking@2.0.0: {}
 
@@ -4892,7 +4893,7 @@ snapshots:
     dependencies:
       '@img/colour': 1.1.0
       detect-libc: 2.1.2
-      semver: 7.8.5
+      semver: 7.8.6
     optionalDependencies:
       '@img/sharp-darwin-arm64': 0.35.5
       '@img/sharp-darwin-x64': 0.35.5
@@ -5086,7 +5087,7 @@ snapshots:
 
   uuid@11.1.1: {}
 
-  vite@6.4.5(@types/node@20.19.41)(jiti@1.21.7)(tsx@4.22.4):
+  vite@6.4.6(@types/node@20.19.41)(jiti@1.21.7)(tsx@4.22.4):
     dependencies:
       esbuild: 0.25.12
       fdir: 6.5.0(picomatch@4.0.7)
@@ -5100,10 +5101,10 @@ snapshots:
       jiti: 1.21.7
       tsx: 4.22.4
 
-  vitest@4.1.12(@types/node@20.19.41)(vite@6.4.5(@types/node@20.19.41)(jiti@1.21.7)(tsx@4.22.4)):
+  vitest@4.1.12(@types/node@20.19.41)(vite@6.4.6(@types/node@20.19.41)(jiti@1.21.7)(tsx@4.22.4)):
     dependencies:
       '@vitest/expect': 4.1.12
-      '@vitest/mocker': 4.1.12(vite@6.4.5(@types/node@20.19.41)(jiti@1.21.7)(tsx@4.22.4))
+      '@vitest/mocker': 4.1.12(vite@6.4.6(@types/node@20.19.41)(jiti@1.21.7)(tsx@4.22.4))
       '@vitest/pretty-format': 4.1.12
       '@vitest/runner': 4.1.12
       '@vitest/snapshot': 4.1.12
@@ -5120,7 +5121,7 @@ snapshots:
       tinyexec: 1.3.1
       tinyglobby: 0.2.17
       tinyrainbow: 3.2.0
-      vite: 6.4.5(@types/node@20.19.41)(jiti@1.21.7)(tsx@4.22.4)
+      vite: 6.4.6(@types/node@20.19.41)(jiti@1.21.7)(tsx@4.22.4)
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@types/node': 20.19.41
@@ -5141,7 +5142,7 @@ snapshots:
       eslint-visitor-keys: 5.0.1
       espree: 11.2.0
       esquery: 1.7.0
-      semver: 7.8.5
+      semver: 7.8.6
     transitivePeerDependencies:
       - supports-color
 

@@ -536,6 +536,7 @@ export const queryKeys = {
   annualConferenceWorkPlan: (year: string) => ['annual-conference-work-plan', year] as const,
   annualConferenceTicketing: (year: string) => ['annual-conference-ticketing', year] as const,
   annualConferenceTicketOrders: (year: string, page: number, view: AnnualConferenceTicketOrderView = 'all') => ['annual-conference-ticket-orders', year, page, view] as const,
+  annualConferenceWebsiteMerch: (year: string) => ['annual-conference-website-merch', year] as const,
   annualConferenceWebsiteSponsors: (year: string) => ['annual-conference-website-sponsors', year] as const,
   annualConferenceEditions: ['annual-conference-editions'] as const,
   adminSession: ['admin-session'] as const,
@@ -1354,6 +1355,32 @@ export class WebsiteSponsorProgrammeConflictError extends Error {
     this.referencingSessions = referencingSessions;
     this.referencingCount = referencingCount;
   }
+}
+
+export interface AnnualConferenceWebsiteMerchResponse {
+  year: number;
+  visible: boolean;
+  updatedAt: string | null;
+  updatedBy: string | null;
+}
+
+export function fetchAnnualConferenceWebsiteMerch(year: string) {
+  return fetchJson<AnnualConferenceWebsiteMerchResponse>(
+    `/api/annual-conference/${encodeURIComponent(year)}/website-merch`,
+    { credentials: 'include' },
+  );
+}
+
+export function updateAnnualConferenceWebsiteMerch(year: string, visible: boolean) {
+  return fetchJson<AnnualConferenceWebsiteMerchResponse>(
+    `/api/annual-conference/${encodeURIComponent(year)}/website-merch`,
+    {
+      method: 'PUT',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ visible }),
+    },
+  );
 }
 
 export function fetchAnnualConferenceWebsiteSponsors(year: string) {

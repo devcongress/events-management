@@ -8684,6 +8684,39 @@
           "defaultExpression": "'attendees'::text"
         }
       ]
+    },
+    {
+      "file": "20261219010000_annual_conference_website_merch.sql",
+      "sha256": "c9fea629755d699577f3b225fccb00232b6cf154f023544eeca3a8c10f0199a4",
+      "checks": [
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_editions",
+          "name": "website_merch_visible",
+          "type": "boolean",
+          "notNull": true,
+          "defaultExpression": "false"
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_editions",
+          "name": "website_merch_updated_at",
+          "type": "timestamp with time zone",
+          "notNull": false,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_editions",
+          "name": "website_merch_updated_by",
+          "type": "text",
+          "notNull": false,
+          "defaultExpression": null
+        }
+      ]
     }
   ]
 }

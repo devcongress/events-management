@@ -256,6 +256,7 @@ import {
 } from '@/server/annual-conference-request';
 import { registerAnnualConferenceSpeakerRoutes } from '@/server/routes/annual-conference-speakers';
 import { registerAnnualConferenceWebsiteSpeakerRoutes } from '@/server/routes/annual-conference-website-speakers';
+import { registerAnnualConferenceWebsiteMerchRoutes } from '@/server/routes/annual-conference-website-merch';
 import { registerAnnualConferenceWebsiteSponsorRoutes } from '@/server/routes/annual-conference-website-sponsors';
 import { registerProjectNightManagementRoutes } from '@/server/routes/project-night-management';
 import { registerPublicMeetupMediaRoutes } from '@/server/routes/public-meetup-media';
@@ -1146,6 +1147,7 @@ function isWebsiteSponsorReadPath(path: string): boolean {
 function isPublicReadApiPath(path: string): boolean {
   return isWebsiteSpeakerReadPath(path)
     || isWebsiteSponsorReadPath(path)
+    || path === '/api/public/annual-conference/2026/merch'
     || publicMeetupMediaPath.test(path)
     || path === '/api/public/annual-conference/2026/attendance-counter'
     || path === '/api/public/annual-conference/2026/programme'
@@ -1268,6 +1270,7 @@ export function isUnauthenticatedApiRequest(path: string, method: string): boole
     || ((method === 'GET' || method === 'HEAD') && (
     isWebsiteSpeakerReadPath(path)
     || isWebsiteSponsorReadPath(path)
+    || path === '/api/public/annual-conference/2026/merch'
     || publicMeetupMediaPath.test(path)
     || path === '/api/public/annual-conference/2026/attendance-counter'
     || path === '/api/public/annual-conference/2026/programme'
@@ -5499,6 +5502,7 @@ app.get('/api/annual-conference/:year/work-plan', async (c) => {
 registerAnnualConferenceProgrammeRoutes(app);
 registerAnnualConferenceSpeakerRoutes(app);
 registerAnnualConferenceWebsiteSpeakerRoutes(app);
+registerAnnualConferenceWebsiteMerchRoutes(app);
 registerAnnualConferenceWebsiteSponsorRoutes(app);
 registerPublicMeetupMediaRoutes(app);
 registerProjectNightManagementRoutes(app, { getEvent: getEventById });
