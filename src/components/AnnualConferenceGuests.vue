@@ -379,56 +379,6 @@ async function submitCode(value: string) {
   }
 }
 
-async function toggleCheckInOverride(open: boolean) {
-  if (!isOwner.value || statusBusy.value) return;
-  statusBusy.value = true;
-  error.value = '';
-  const request = requestGeneration;
-
-  try {
-    await fetchJson<{ check_in_override_open: boolean }>(`/api/annual-conference/${year.value}/check-in/status`, {
-      method: 'PATCH',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ open }),
-    });
-
-    if (request !== requestGeneration) return;
-    await queryClient.invalidateQueries({ queryKey: queryKeys.annualConferenceWorkPlan(year.value) });
-  } catch {
-    if (request !== requestGeneration) return;
-    error.value = 'Unable to update check-in status. Check your connection and try again.';
-  } finally {
-    if (request === requestGeneration) statusBusy.value = false;
-  }
-}
-
-async function undoSelectedCheckIn() {
-  const target = undoTarget.value;
-
-  if (!isOwner.value || !target || busy.value) return;
-  busy.value = true;
-  error.value = '';
-  const request = requestGeneration;
-
-  try {
-    await fetchJson<{ outcome: 'undone' }>(`/api/annual-conference/${year.value}/check-in/tickets/${target.ticket_id}`, {
-      method: 'DELETE',
-      credentials: 'include',
-    });
-
-    if (request !== requestGeneration) return;
-    undoTarget.value = null;
-    outcome.value = null;
-    await refreshAfterAdmission();
-  } catch {
-    if (request !== requestGeneration) return;
-    error.value = 'Unable to undo check-in right now. Check your connection and try again.';
-  } finally {
-    if (request === requestGeneration) busy.value = false;
-  }
-}
-
 async function openScanner() {
   if (!checkInOpen.value) return;
   scannerOpen.value = true;
