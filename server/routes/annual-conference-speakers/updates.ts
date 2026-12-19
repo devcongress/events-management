@@ -98,8 +98,9 @@ export function registerSpeakerUpdateRoutes(app: Hono<AppBindings>) {
           ...(!session.headshot_url?.trim() && !session.headshot_photo_path?.trim() ? ['headshot'] : []),
           ...(!session.social_handle?.trim() ? ['socials'] : []),
         ] : null;
+        const missingSlides = session ? !session.slides_url?.trim() && !session.has_slides_material : null;
 
-        return { id, name, email, eligible, ...(deliveryDenied ? {} : { reason }), ...(participationDenied ? {} : { missing_workspace_details: missing }) };
+        return { id, name, email, eligible, ...(deliveryDenied ? {} : { reason }), ...(participationDenied ? {} : { missing_workspace_details: missing, missing_slides: missingSlides }) };
       });
       const enabled = sendingEnabled(c);
 

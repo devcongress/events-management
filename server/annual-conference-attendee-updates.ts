@@ -6,16 +6,15 @@ import { readResendEmailQuota, sendResendEmailBatch } from '@/lib/email/resend';
 import { getEmailOutboxSummary } from '@/lib/email/delivery-health';
 import { blastTransactionalReserve } from '@/lib/email/blast-capacity';
 import { envValue } from '@/server/env';
-import { allowConferenceEmail } from '@/server/annual-conference-registration-testing';
 
 const deliverySchema = z.object({
   id: z.string().uuid(), recipient_name: z.string(), recipient_email: z.string().email(),
   subject: z.string(), body: z.string(), first_attempt_at: z.string(), claimed_until: z.string(),
+  audience_scope: z.enum(['attendees', 'all_community']).optional(),
 });
-const payloadSchema = z.object({
-  from: z.string(), reply_to: z.string(), to: z.array(z.string().email()).length(1),
-  subject: z.string(), text: z.string(), html: z.string(),
-});
+
+const BATCH_SIZE = 50;
+const MAX_BATCHES_PER_RUN = 4;
 
 function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!);
@@ -39,46 +38,62 @@ export async function retryAnnualConferenceAttendeeUpdates(c: Context) {
   const dailyLimit = Number(envValue('RESEND_DAILY_EMAIL_QUOTA', c) || 100);
   const monthlyLimit = Number(envValue('RESEND_MONTHLY_EMAIL_QUOTA', c) || 3000);
   const reserve = blastTransactionalReserve(envValue('RESEND_BLAST_TRANSACTIONAL_RESERVE', c));
-  const available = Math.min(10, dailyLimit - usage.dailyUsed - reserve - outbox.pending - admission.count, monthlyLimit - usage.monthlyUsed - reserve);
+  let remainingCapacity = Math.min(dailyLimit - usage.dailyUsed - reserve - outbox.pending - admission.count, monthlyLimit - usage.monthlyUsed - reserve);
 
-  if (!Number.isSafeInteger(available) || available < 1) return { configured: true, accepted: 0, blocked: 'protect_transactional_email' };
-  const claim = crypto.randomUUID();
-  const result = await client.rpc('claim_annual_conference_attendee_updates' as never, { p_claim: claim, p_limit: available } as never);
-
-  if (result.error) throw new Error('Attendee update queue unavailable.');
-  const deliveries = z.array(deliverySchema).parse(result.data);
+  if (!Number.isSafeInteger(remainingCapacity) || remainingCapacity < 1) return { configured: true, accepted: 0, blocked: 'protect_transactional_email' };
   let accepted = 0;
 
-  for (const delivery of deliveries) {
-    if (Date.now() + 30000 >= Date.parse(delivery.claimed_until)
-      || Date.now() + 30000 >= Date.parse(delivery.first_attempt_at) + 3600000) continue;
-    let id: string;
+  for (let round = 0; round < MAX_BATCHES_PER_RUN && remainingCapacity > 0; round += 1) {
+    const batchLimit = Math.min(BATCH_SIZE, remainingCapacity);
+    const claim = crypto.randomUUID();
+    const result = await client.rpc('claim_annual_conference_attendee_updates' as never, { p_claim: claim, p_limit: batchLimit } as never);
+
+    if (result.error) throw new Error('Attendee update queue unavailable.');
+    const deliveries = z.array(deliverySchema).parse(result.data).filter((delivery) => (
+      Date.now() + 30000 < Date.parse(delivery.claimed_until)
+      && Date.now() + 30000 < Date.parse(delivery.first_attempt_at) + 3600000
+    ));
+
+    if (!deliveries.length) break;
+    const emails = deliveries.map((delivery) => {
+      const footer = delivery.audience_scope === 'all_community'
+        ? 'An update from DevCongress for DevCon26.'
+        : 'An update about your DevCon26 registration.';
+
+      return {
+        from,
+        reply_to: replyTo,
+        to: [delivery.recipient_email],
+        subject: delivery.subject,
+        text: `Hi ${delivery.recipient_name},\n\n${delivery.body}\n\n${footer}`,
+        html: `<p>Hi ${escapeHtml(delivery.recipient_name)},</p><p>${escapeHtml(delivery.body).replaceAll('\n', '<br />')}</p><p>${footer}</p>`,
+      };
+    });
 
     try {
-      if (!await allowConferenceEmail(c, 'update', delivery.id, delivery.recipient_email, claim)) continue;
-      const content = {
-        from, reply_to: replyTo, to: [delivery.recipient_email], subject: delivery.subject,
-        text: `Hi ${delivery.recipient_name},\n\n${delivery.body}\n\nAn update about your DevCon26 registration.`,
-        html: `<p>Hi ${escapeHtml(delivery.recipient_name)},</p><p>${escapeHtml(delivery.body).replaceAll('\n', '<br />')}</p><p>An update about your DevCon26 registration.</p>`,
-      };
-      const frozen = await client.rpc('freeze_annual_conference_attendee_update' as never, { p_id: delivery.id, p_claim: claim, p_payload: content } as never);
-      const payload = payloadSchema.safeParse(frozen.data);
+      const sent = await sendResendEmailBatch({ apiKey, idempotencyKey: `conference-update-batch:${claim}`, emails });
+      const results = deliveries.map((delivery, index) => ({
+        id: delivery.id,
+        provider_email_id: sent.ids[index] ?? null,
+      }));
+      const done = await client.rpc('finish_annual_conference_attendee_updates_batch' as never, { p_claim: claim, p_results: results } as never);
 
-      if (frozen.error || !payload.success || payload.data.to[0] !== delivery.recipient_email) throw new Error('Update lease unavailable.');
-      if (!await allowConferenceEmail(c, 'update', delivery.id, payload.data.to[0], claim)) continue;
-      const sent = await sendResendEmailBatch({ apiKey, idempotencyKey: `conference-update:${delivery.id}`, emails: [payload.data] });
+      if (done.error) throw new Error('Update acknowledgement failed.');
+      const sentCount = results.filter((item) => item.provider_email_id !== null).length;
 
-      id = sent.ids[0];
+      accepted += sentCount;
+      remainingCapacity -= sentCount;
     } catch {
-      const failed = await client.rpc('finish_annual_conference_attendee_update' as never, { p_id: delivery.id, p_claim: claim } as never);
+      const failed = await client.rpc('finish_annual_conference_attendee_updates_batch' as never, {
+        p_claim: claim,
+        p_results: deliveries.map((delivery) => ({ id: delivery.id, provider_email_id: null })),
+      } as never);
 
       if (failed.error) throw new Error('Update acknowledgement failed.');
-      continue;
+      break;
     }
-    const done = await client.rpc('finish_annual_conference_attendee_update' as never, { p_id: delivery.id, p_claim: claim, p_provider_id: id } as never);
 
-    if (done.error) throw new Error('Update acknowledgement failed.');
-    accepted += 1;
+    if (deliveries.length < batchLimit) break;
   }
 
   return { configured: true, accepted };

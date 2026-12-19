@@ -29,9 +29,9 @@ SPEAKER_EMAIL_REPLY_TO = "hello@updates.devcongress.org"
 REGISTRATION_EMAIL_REPLY_TO = "hello@updates.devcongress.org"
 EVENT_EMAIL_REPLY_TO = "hello@updates.devcongress.org"
 EVENT_SUBMISSION_REPLY_DOMAIN = "updates.devcongress.org"
-# Free Resend plan: 100 daily emails (resets at 00:00 UTC) and 3,000 monthly emails.
-RESEND_DAILY_EMAIL_QUOTA = "100"
-RESEND_MONTHLY_EMAIL_QUOTA = "3000"
+# Resend Pro plan ($20/mo): 50,000 monthly emails with no daily cap.
+RESEND_DAILY_EMAIL_QUOTA = "50000"
+RESEND_MONTHLY_EMAIL_QUOTA = "50000"
 
 [observability]
 enabled = true

@@ -8386,7 +8386,8 @@
           "contains": [
             "sponsors",
             "media",
-            "community"
+            "community",
+            "showcase"
           ]
         },
         {
@@ -8648,6 +8649,39 @@
           "searchPath": "public",
           "private": true,
           "serviceExecute": true
+        }
+      ]
+    },
+    {
+      "file": "20261219000000_website_sponsors_showcase_category.sql",
+      "sha256": "672a5323e76e236d7645ac94a5d21c019bff65b29186072b81592061cfe91a8d",
+      "checks": [
+        {
+          "kind": "constraint",
+          "schema": "public",
+          "table": "annual_conference_website_sponsors",
+          "name": "annual_conference_website_sponsors_category_check",
+          "contains": [
+            "sponsors",
+            "media",
+            "community",
+            "showcase"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "20261219002000_all_community_conference_blast.sql",
+      "sha256": "d50d48c65ca2408ede6ebfd60ccbdd7f58f16e2c434cc182aa381e316abf6724",
+      "checks": [
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_attendee_blasts",
+          "name": "audience_scope",
+          "type": "text",
+          "notNull": true,
+          "defaultExpression": "'attendees'::text"
         }
       ]
     }

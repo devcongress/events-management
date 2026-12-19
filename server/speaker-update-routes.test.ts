@@ -46,7 +46,7 @@ describe('speaker update owner routes', () => {
     mocks.edition.mockResolvedValue({ id: 'edition', year: 2026, label: 'DevCon26' });
     mocks.submissions.mockResolvedValue([submission]);
     mocks.link.mockResolvedValue(link);
-    mocks.workspace.mockResolvedValue([{ id: id2, availability_confirmed: true, headshot_url: null, headshot_photo_path: null, social_handle: null }]);
+    mocks.workspace.mockResolvedValue([{ id: id2, availability_confirmed: true, headshot_url: null, headshot_photo_path: null, social_handle: null, slides_url: null, has_slides_material: false }]);
     mocks.deliveryStatuses.mockResolvedValue([]);
     mocks.matches.mockReturnValue(true);
     mocks.list.mockResolvedValue([]);
@@ -64,8 +64,8 @@ describe('speaker update owner routes', () => {
     const body = await response.json();
 
     expect(body.candidates).toEqual([
-      { id, name: 'Ama', email: 'ama@example.test', eligible: true, reason: null, missing_workspace_details: ['headshot', 'socials'] },
-      { id: id2, name: 'Ama', email: 'ama@example.test', eligible: false, reason: 'The private workspace link is unavailable.', missing_workspace_details: ['headshot', 'socials'] },
+      { id, name: 'Ama', email: 'ama@example.test', eligible: true, reason: null, missing_workspace_details: ['headshot', 'socials'], missing_slides: true },
+      { id: id2, name: 'Ama', email: 'ama@example.test', eligible: false, reason: 'The private workspace link is unavailable.', missing_workspace_details: ['headshot', 'socials'], missing_slides: true },
     ]);
     mocks.suppressed.mockResolvedValue(new Set(['ama@example.test']));
     expect((await (await request('')).json()).candidates[0].reason).toContain('suppressed');

@@ -26,7 +26,7 @@ import {
 } from '@/src/lib/api';
 
 type Overview = { mode: 'free' | 'paid'; status: 'draft' | 'open' | 'closed'; capacity: number; reserved: number; confirmed: number; waitlisted: number };
-type Blast = { id: string; subject: string; body: string; status: string; recipients: number; accepted: number; needs_attention: number };
+type Blast = { id: string; subject: string; body: string; status: string; audience_scope?: 'attendees' | 'all_community'; recipients: number; accepted: number; needs_attention: number };
 const route = useRoute();
 const queryClient = useQueryClient();
 const year = computed(() => String(route.params.year));
@@ -46,10 +46,26 @@ const capacityError = ref('');
 const cancellation = ref<Registration | null>(null);
 const recovery = ref<Registration | null>(null);
 const review = ref<Blast | null>(null);
-const draft = reactive({ subject: '', body: '' });
+const draft = reactive<{ subject: string; body: string; audience_scope: 'attendees' | 'all_community' }>({ subject: '', body: '', audience_scope: 'attendees' });
+const blastAudienceOptions = [
+  { value: 'attendees', label: 'Confirmed conference attendees' },
+  { value: 'all_community', label: 'All DevCongress contacts (meetups, speakers & tickets)' },
+];
 const blastComposerOpen = ref(false);
 const blastPage = ref(1);
-const blastTemplates = computed(() => eventBlastStarters('DevCon' + year.value.slice(-2), 'on conference day'));
+const blastTemplates = computed(() => [
+  {
+    id: 'devcon-today-all',
+    label: 'DevCon26 today (all community)',
+    audience_scope: 'all_community' as const,
+    subject: 'Today is DevCon26! See you at Ghana Digital Center',
+    body: 'DevCon26 is happening today, Saturday, 19 December, at the Ghana Digital Center (formerly Accra Digital Center).\n\nWhen you arrive at the venue, head to the John Mahama Hall. If you need directions on site, ask security or any member of the team and they will point you straight to the hall.\n\nIf you already have your ticket (paid, complimentary, or coupon), bring your QR code email or check in with your name and email at the registration desk.\n\nIf you have not gotten a ticket yet, you can still grab one here:\nhttps://devcongress.org/devcon26/\n\nWe look forward to seeing you today!\n\nWarm regards,\nDevCon 2026 Event Organizers\nDevCongress\nhttps://devcongress.org\nFor enquiries: events@devcongress.org',
+  },
+  ...eventBlastStarters('DevCon' + year.value.slice(-2), 'on conference day').map((starter) => ({
+    ...starter,
+    audience_scope: 'attendees' as const,
+  })),
+]);
 const settings = reactive({ mode: 'free', status: 'draft' });
 const settingsConfirmation = ref(false);
 const testingConfirmation = ref(false);
@@ -179,7 +195,7 @@ watch(year, () => {
   capacity.value = null;
   capacityError.value = '';
   error.value = '';
-  Object.assign(draft, { subject: '', body: '' });
+  Object.assign(draft, { subject: '', body: '', audience_scope: 'attendees' });
 });
 watch([year, () => ticketing.data.value?.settings.public_capacity], ([currentYear, value]) => {
   if (value !== undefined && (currentYear !== hydratedCapacityYear || capacity.value === null)) {
@@ -255,7 +271,7 @@ async function mutate(path: string, body: unknown, success: string, method = 'PO
     draftConfirmation.value = false;
     deliveryConfirmation.value = false;
     if (path === '/blasts') {
-      Object.assign(draft, { subject: '', body: '' });
+      Object.assign(draft, { subject: '', body: '', audience_scope: 'attendees' });
       blastComposerOpen.value = false;
     }
     await Promise.all([...(canViewRegistration.value ? [registrations.refetch()] : []), ...(activeSection.value === 'blasts' && can('registration.blasts.view') ? [blasts.refetch()] : []), ...(owner.value ? [testingQuery.refetch()] : [])]);
@@ -397,8 +413,9 @@ async function mutate(path: string, body: unknown, success: string, method = 'PO
         <form v-if="blastComposerOpen" class="blast-composer" @submit.prevent="error = ''; draftConfirmation = true">
           <p class="font-semibold">Write the update</p>
           <div class="flex flex-wrap gap-2" aria-label="Blast starter templates">
-            <button v-for="starter in blastTemplates" :key="starter.id" type="button" @click="Object.assign(draft, { subject: starter.subject, body: starter.body })">{{ starter.label }}</button>
+            <button v-for="starter in blastTemplates" :key="starter.id" type="button" @click="Object.assign(draft, { subject: starter.subject, body: starter.body, audience_scope: starter.audience_scope })">{{ starter.label }}</button>
           </div>
+          <AppDropdown :model-value="draft.audience_scope" :options="blastAudienceOptions" label="Audience" @update:model-value="draft.audience_scope = String($event) === 'all_community' ? 'all_community' : 'attendees'" />
           <label>Subject<input class="app-form-control" v-model="draft.subject" maxlength="160" required /></label>
           <label>Message<textarea class="app-form-control" v-model="draft.body" maxlength="12000" rows="5" required /></label>
           <button type="submit" :disabled="busy">Review draft</button>
@@ -412,7 +429,7 @@ async function mutate(path: string, body: unknown, success: string, method = 'PO
           :show-header="false"
         />
         <p v-else-if="!blasts.isError.value && !blastHistory.length" class="py-8 text-center text-sm text-dc-gray">No blasts yet. Create an update for your confirmed guests.</p>
-        <ul class="attendees"><li v-for="blast in displayedBlasts" :key="blast.id"><div><strong>{{ blast.subject }}</strong><p>{{ blast.status }} · {{ blast.recipients }} recipients · {{ blast.accepted }} accepted by email provider · {{ blast.needs_attention }} failed or suppressed</p></div><button @click="review = blast">Review</button></li></ul>
+        <ul class="attendees"><li v-for="blast in displayedBlasts" :key="blast.id"><div><strong>{{ blast.subject }}</strong><p>{{ blast.audience_scope === 'all_community' ? 'All DevCongress contacts' : 'Confirmed attendees' }} · {{ blast.status }} · {{ blast.recipients }} recipients · {{ blast.accepted }} accepted by email provider · {{ blast.needs_attention }} failed or suppressed</p></div><button @click="review = blast">Review</button></li></ul>
         <AppPagination v-if="blastHistory.length > 10" v-model:page="blastPage" :page-count="blastPageCount" :total="blastHistory.length" :range-start="(blastPage - 1) * 10 + 1" :range-end="Math.min(blastPage * 10, blastHistory.length)" item-label="blasts" />
         <ConfirmDialog :open="Boolean(review)" :title="review?.subject ?? 'Review update'" :message="(review?.recipients ?? 0) + ' snapshotted recipients. Delivery runs in batches. While testing, only approved emails can send.'" confirm-label="Queue update" :busy="busy" :confirm-disabled="!can('registration.blasts.send') || review?.status !== 'draft' || review?.recipients === 0" @cancel="review = null" @confirm="review && mutate('/blasts/' + review.id + '/send', { confirmed: true }, 'Update queued.')">
           <p class="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-md border border-dc-ink/15 bg-dc-cream p-4 text-sm">{{ review?.body }}</p>

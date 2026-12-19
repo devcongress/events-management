@@ -128,6 +128,8 @@ describe('speaker update recipients', () => {
 
     state.candidates[0].missing_workspace_details = ['headshot'];
     state.candidates[1].missing_workspace_details = ['socials'];
+    state.candidates[0].missing_slides = false;
+    state.candidates[2].missing_slides = true;
     state.campaigns = [{ id: 'prior', subject: 'Previous', message: 'Visit {workspace_url}', state: 'complete', version: 1, created_at: '', updated_at: '' }];
     state.createDraft();
     expect(state.campaign.id).toBe('');
@@ -137,6 +139,8 @@ describe('speaker update recipients', () => {
     expect(state.campaign.id).toBe('');
     state.setAudience('missing');
     expect(state.selected).toEqual(['0']);
+    state.setAudience('missing_slides');
+    expect(state.selected).toEqual(['2']);
     state.historyFilter = 'sent';
     expect(state.filteredCampaigns.map((item: { id: string }) => item.id)).toEqual(['prior']);
   });

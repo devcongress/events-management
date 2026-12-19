@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { safePublicResourceUrl } from '@/lib/safe-url';
 
-export const WEBSITE_SPONSOR_CATEGORIES = ['sponsors', 'media', 'community'] as const;
+export const WEBSITE_SPONSOR_CATEGORIES = ['sponsors', 'media', 'community', 'showcase'] as const;
 
 export type WebsiteSponsorCategory = (typeof WEBSITE_SPONSOR_CATEGORIES)[number];
 
@@ -33,6 +33,13 @@ export const WEBSITE_SPONSOR_CATEGORY_META: readonly WebsiteSponsorCategoryMeta[
     label: 'Community Partners',
     singularLabel: 'Community Partner',
     description: 'Connecting developer circles and ecosystems across Ghana.',
+    isSponsor: false,
+  },
+  {
+    id: 'showcase',
+    label: 'Product Showcases',
+    singularLabel: 'Product Showcase',
+    description: 'Products and demos featured in the conference programme without appearing in the public Sponsors & Partners section.',
     isSponsor: false,
   },
 ] as const;

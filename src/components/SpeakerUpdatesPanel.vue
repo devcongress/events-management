@@ -7,7 +7,7 @@ import { fetchJson } from '@/src/lib/api';
 import { notify } from '@/src/lib/notify';
 
 type Campaign = { delivery_summary?: { total: number; statuses: Record<string, number> }; id: string; subject: string; message: string; version: number; state: 'draft' | 'queued' | 'complete'; created_at: string; updated_at: string };
-type Candidate = { id: string; name: string; email: string; eligible?: boolean; reason?: string | null; missing_workspace_details?: string[] | null };
+type Candidate = { id: string; name: string; email: string; eligible?: boolean; reason?: string | null; missing_workspace_details?: string[] | null; missing_slides?: boolean | null };
 type Delivery = { id: string; name: string; recipient: string; status: string; last_error: string | null; attempt_count: number; last_attempt_at?: string | null; updated_at?: string | null };
 type Recipient = { id: string; name: string; recipient: string; subject: string; preview_url: string };
 
@@ -31,11 +31,13 @@ const audienceMode = ref('selected');
 const startOptions = computed(() => [
   { value: 'blank', label: 'Blank update' },
   { value: 'reminder', label: 'Workspace reminder' },
+  { value: 'slides_reminder', label: 'Slides reminder (event day)' },
   ...campaigns.value.map(item => ({ value: item.id, label: `Copy: ${item.subject}` })),
 ]);
 const audienceOptions = [
   { value: 'all', label: 'All eligible speakers' },
   { value: 'missing', label: 'Missing workspace details' },
+  { value: 'missing_slides', label: 'Missing slides' },
   { value: 'selected', label: 'Selected speakers' },
 ];
 const phone = usePhoneViewport();
@@ -70,6 +72,7 @@ const filteredCampaigns = computed(() => campaigns.value.filter(item => historyF
 const historyPageCount = computed(() => Math.max(1, Math.ceil(filteredCampaigns.value.length / 6)));
 const visibleCampaigns = computed(() => filteredCampaigns.value.slice((historyPage.value - 1) * 6, historyPage.value * 6));
 const missingCandidates = computed(() => eligibleCandidates.value.filter(item => item.missing_workspace_details?.length));
+const missingSlidesCandidates = computed(() => eligibleCandidates.value.filter(item => item.missing_slides === true));
 
 function historyLabel(item: Campaign) {
   if (item.state === 'draft') return 'Draft';
@@ -96,6 +99,7 @@ function setAudience(value: string | number | null) {
   audienceMode.value = mode;
   if (mode === 'all') selected.value = eligibleCandidates.value.slice(0, 100).map(item => item.id);
   if (mode === 'missing') selected.value = missingCandidates.value.slice(0, 100).map(item => item.id);
+  if (mode === 'missing_slides') selected.value = missingSlidesCandidates.value.slice(0, 100).map(item => item.id);
   if (mode === 'selected') selected.value = [];
 }
 
@@ -109,7 +113,11 @@ function applyStartingPoint(input: string | number | null) {
     subject: 'A reminder to update your {edition} speaker details',
     message: `Hi {first_name},\n\nPlease confirm your participation and add your headshot and social media handles in your private speaker workspace${props.year === '2026' ? ' by 12 November' : ''}:\n\n{workspace_url}\n\nPlease keep your private link to yourself.\n\nThank you,\nDevCongress Event Organizers`,
   };
-  const source = value === 'reminder' ? reminder : campaigns.value.find(item => item.id === value);
+  const slidesReminder = {
+    subject: 'Today is DevCon26: please upload your slides',
+    message: `Dear {first_name},\n\nDevCon26 is today, and we’re so glad you’ll be on our stage today, Saturday, 19 December, at the Accra Digital Center.\n\nTwo quick things before your session:\n\n1. Slides: If you haven’t submitted your slides yet, please upload them as soon as possible using your private speaker workspace so our AV team can load everything in time:\n{workspace_url}\n\n2. Your badge: Please share your speaker badge on your socials today if you haven’t. Tag @devcongress, use #DevCon26, add a line on what you’ll be speaking about, and include the ticket link: https://devcongress.org/devcon26/. Every post helps more people show up to hear you.\n\nIf anything about your session has changed, such as your title, bio, or technical needs, reply to this email right away and let us know.\n\nWe can’t wait to see you today at the Accra Digital Center.\n\nWarm regards,\nDevCon 2026 Event Organizers\nDevCongress, DevCon26\nhttps://devcongress.org\nFor enquiries: events@devcongress.org`,
+  };
+  const source = value === 'reminder' ? reminder : value === 'slides_reminder' ? slidesReminder : campaigns.value.find(item => item.id === value);
 
   campaign.value.subject = source?.subject ?? '';
   campaign.value.message = source?.message ?? '';
@@ -527,7 +535,7 @@ async function retry(delivery: Delivery) {
         <div v-if="campaign.state === 'draft' && (canManage || canSend)" class="mt-6 border-t border-dc-border pt-4">
           <h3 class="font-bold">Choose recipients</h3>
           <AppDropdown :model-value="audienceMode" :options="audienceOptions" label="Audience" menu-class="!z-[1201]" teleport @update:model-value="setAudience" />
-          <p class="mt-2 text-sm text-dc-gray">{{ eligibleCandidates.length }} eligible · {{ candidates.length - eligibleCandidates.length }} excluded · {{ missingCandidates.length }} eligible missing confirmation, headshot or socials · {{ candidates.filter(item => item.missing_workspace_details === null).length }} workspace details unavailable</p>
+          <p class="mt-2 text-sm text-dc-gray">{{ eligibleCandidates.length }} eligible · {{ candidates.length - eligibleCandidates.length }} excluded · {{ missingCandidates.length }} eligible missing confirmation, headshot or socials · {{ missingSlidesCandidates.length }} eligible missing slides · {{ candidates.filter(item => item.missing_workspace_details === null).length }} workspace details unavailable</p>
           <p class="mt-1 text-sm text-dc-gray">Only speakers with a prior acceptance are eligible. Review the personalized update before sending.</p>
           <p v-if="!candidates.length" class="mt-3 text-sm text-dc-gray">No speakers are currently eligible for an update.</p>
           <div v-if="eligibleCandidates.length && audienceMode === 'selected'" class="mt-2 flex flex-wrap items-center justify-between gap-2">
@@ -537,11 +545,11 @@ async function retry(delivery: Delivery) {
             </label>
             <div class="flex items-center gap-3 text-sm"><span aria-live="polite">{{ selected.length }} selected</span><button type="button" class="min-h-11 font-semibold text-dc-pink underline disabled:opacity-50" :disabled="busy || !selected.length" @click="clearSelection">Clear all</button></div>
           </div>
-          <p v-if="(audienceMode === 'all' && eligibleCandidates.length > 100) || (audienceMode === 'missing' && missingCandidates.length > 100) || (audienceMode === 'selected' && eligibleCandidates.length > 100)" class="text-sm text-dc-gray">Up to 100 speakers can be selected per update. The first 100 matching speakers are selected; choose recipients individually for another group.</p>
+          <p v-if="(audienceMode === 'all' && eligibleCandidates.length > 100) || (audienceMode === 'missing' && missingCandidates.length > 100) || (audienceMode === 'missing_slides' && missingSlidesCandidates.length > 100) || (audienceMode === 'selected' && eligibleCandidates.length > 100)" class="text-sm text-dc-gray">Up to 100 speakers can be selected per update. The first 100 matching speakers are selected; choose recipients individually for another group.</p>
           <div v-if="candidates.length && audienceMode === 'selected'" class="mt-2 divide-y divide-dc-border border-y border-dc-border">
             <label v-for="item in visibleCandidates" :key="item.id" class="flex min-h-11 items-center gap-3 py-2 text-sm">
               <input v-model="selected" type="checkbox" class="accent-dc-pink" :value="item.id" :disabled="busy || item.eligible === false || (selected.length >= 100 && !selected.includes(item.id))">
-              <span><strong>{{ item.name }}</strong> · {{ item.email }}<span v-if="item.missing_workspace_details === null" class="block text-dc-gray">Workspace details unavailable</span><span v-if="item.missing_workspace_details?.length" class="block text-dc-gray">Missing: {{ item.missing_workspace_details.join(', ') }}</span><span v-if="item.eligible === false" class="block text-red-700">{{ item.reason || 'Not eligible for an update.' }}</span></span>
+              <span><strong>{{ item.name }}</strong> · {{ item.email }}<span v-if="item.missing_workspace_details === null" class="block text-dc-gray">Workspace details unavailable</span><span v-if="item.missing_workspace_details?.length" class="block text-dc-gray">Missing: {{ item.missing_workspace_details.join(', ') }}</span><span v-if="item.missing_slides" class="block text-dc-gray">Missing: slides</span><span v-if="item.eligible === false" class="block text-red-700">{{ item.reason || 'Not eligible for an update.' }}</span></span>
             </label>
           </div>
           <AppPagination v-if="audienceMode === 'selected'" v-model:page="page" :page-count="pageCount" :total="candidates.length" :range-start="candidates.length ? (page - 1) * 6 + 1 : 0" :range-end="Math.min(candidates.length, page * 6)" item-label="speakers" aria-label="Speaker update recipients" />

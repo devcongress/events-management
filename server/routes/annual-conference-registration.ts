@@ -568,7 +568,11 @@ export function registerAnnualConferenceRegistrationRoutes(app: Hono<AppBindings
   });
 
   app.post(`${privatePath}/blasts`, async (c) => {
-    const input = z.object({ subject: z.string().trim().min(1).max(160), body: z.string().trim().min(1).max(12000) }).strict().safeParse(await c.req.json().catch(() => null));
+    const input = z.object({
+      subject: z.string().trim().min(1).max(160),
+      body: z.string().trim().min(1).max(12000),
+      audience_scope: z.enum(['attendees', 'all_community']).optional().default('attendees'),
+    }).strict().safeParse(await c.req.json().catch(() => null));
 
     if (!input.success) return c.json({ error: 'Add a subject and message.' }, 400);
     const overview = await conferenceRegistrationOverview(c, Number(c.req.param('year')));
@@ -576,11 +580,20 @@ export function registerAnnualConferenceRegistrationRoutes(app: Hono<AppBindings
 
     if (!overview || !session.authenticated) return c.json({ error: 'Conference not found.' }, 404);
     const result = await getSupabaseAdminClient(c).rpc('create_annual_conference_attendee_blast' as never, {
-      p_edition_id: overview.edition_id, p_subject: input.data.subject, p_body: input.data.body, p_actor: session.email,
+      p_edition_id: overview.edition_id,
+      p_subject: input.data.subject,
+      p_body: input.data.body,
+      p_actor: session.email,
+      p_audience_scope: input.data.audience_scope,
     } as never);
 
     if (result.error) return c.json({ error: 'Unable to prepare attendee update.' }, 503);
-    await recordProtectedMutationAudit(c, { action: 'annual_conference.attendee_update.draft', targetType: 'annual_conference_edition', targetId: overview.edition_id });
+    await recordProtectedMutationAudit(c, {
+      action: 'annual_conference.attendee_update.draft',
+      targetType: 'annual_conference_edition',
+      targetId: overview.edition_id,
+      metadata: { audience_scope: input.data.audience_scope },
+    });
 
     return c.json({ id: result.data }, 201);
   });
@@ -597,6 +610,11 @@ export function registerAnnualConferenceRegistrationRoutes(app: Hono<AppBindings
 
     if (result.error) return c.json({ error: 'This update could not be queued.' }, 409);
     await recordProtectedMutationAudit(c, { action: 'annual_conference.attendee_update.queue', targetType: 'annual_conference_attendee_blast', targetId: id.data });
+    try {
+      c.executionCtx.waitUntil(retryAnnualConferenceAttendeeUpdates(c).catch(() => undefined));
+    } catch {
+      void retryAnnualConferenceAttendeeUpdates(c).catch(() => undefined);
+    }
 
     return c.json({ queued: true });
   });

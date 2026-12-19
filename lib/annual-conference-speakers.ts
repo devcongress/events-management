@@ -804,19 +804,26 @@ export async function getAnnualConferenceSessionUpdateDetails(ids: string[]) {
 
   if (!uniqueIds.length) return [];
   if (isSupabaseRuntimeEnabled()) {
-    const { data, error } = await getSupabaseAdminClient().from('annual_conference_sessions')
-      .select('id, availability_confirmed, headshot_url, headshot_photo_path, social_handle')
-      .in('id', uniqueIds);
+    const client = getSupabaseAdminClient();
+    const [{ data, error }, materials] = await Promise.all([
+      client.from('annual_conference_sessions')
+        .select('id, availability_confirmed, headshot_url, headshot_photo_path, social_handle, slides_url')
+        .in('id', uniqueIds),
+      client.from('annual_conference_speaker_materials' as never)
+        .select('session_id')
+        .in('session_id', uniqueIds) as unknown as Promise<{ data: Array<{ session_id: string }> | null; error: unknown }>,
+    ]);
 
-    if (error) throw new Error('Unable to load conference session details.');
+    if (error || materials.error) throw new Error('Unable to load conference session details.');
+    const sessionsWithMaterials = new Set((materials.data ?? []).map((item) => item.session_id));
 
-    return data;
+    return data.map((session) => ({ ...session, has_slides_material: sessionsWithMaterials.has(session.id) }));
   }
   const wanted = new Set(uniqueIds);
 
   return (await readData<AnnualConferenceSession>(SESSIONS_FILE))
     .filter(session => wanted.has(session.id))
-    .map(({ id, availability_confirmed, headshot_url, headshot_photo_path, social_handle }) => ({ id, availability_confirmed, headshot_url, headshot_photo_path, social_handle }));
+    .map(({ id, availability_confirmed, headshot_url, headshot_photo_path, social_handle, slides_url }) => ({ id, availability_confirmed, headshot_url, headshot_photo_path, social_handle, slides_url, has_slides_material: false }));
 }
 
 export async function getAnnualConferenceSession(id: string): Promise<AnnualConferenceSession | undefined> {
