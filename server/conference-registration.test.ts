@@ -325,3 +325,40 @@ describe('paid registration testing settings boundary', () => {
     expect(mocks.rpc.mock.calls.some(([name]) => name === 'configure_annual_conference_registration_testing')).toBe(false);
   });
 });
+
+describe('annual conference attendee Excel export', () => {
+  const exportPath = '/api/annual-conference/2026/check-in/export.xlsx';
+
+  it('exports active attendees as an xlsx workbook for owners', async () => {
+    mocks.tickets = [
+      { id: 'ticket-2', attendee_name: 'Zara Mensah', attendee_email: 'zara@example.test', status: 'issued', checked_in_at: null, order_seat_number: 2 },
+      { id: 'ticket-1', attendee_name: 'Ama Boateng', attendee_email: 'ama@example.test', status: 'checked_in', checked_in_at: '2026-12-19T08:00:00Z', order_seat_number: 1 },
+    ];
+    const response = await app.request(exportPath);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    expect(response.headers.get('content-disposition')).toBe('attachment; filename="devcon-2026-attendees.xlsx"');
+
+    const bytes = new Uint8Array(await response.arrayBuffer());
+
+    expect(bytes[0]).toBe(0x50);
+    expect(bytes[1]).toBe(0x4b);
+
+    const decoded = new TextDecoder().decode(bytes);
+
+    expect(decoded.indexOf('Ama Boateng')).toBeGreaterThan(-1);
+    expect(decoded.indexOf('Zara Mensah')).toBeGreaterThan(decoded.indexOf('Ama Boateng'));
+    expect(decoded).toContain('ama@example.test');
+    expect(decoded).toContain('Checked in');
+    expect(decoded).toContain('Not checked in');
+  });
+
+  it.each(['volunteer', 'member'])('denies bulk Excel export to %s accounts', async (role) => {
+    mocks.role = role;
+    const response = await app.request(exportPath);
+
+    expect(response.status).toBe(403);
+    expect(mocks.from).not.toHaveBeenCalled();
+  });
+});

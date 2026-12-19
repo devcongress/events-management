@@ -6,6 +6,7 @@ import { getAnnualConferenceEditionByYear, requireAnnualConferenceCapability } f
 import { recordProtectedMutationAudit } from '@/server/protected-mutation';
 import type { AppBindings } from '@/server/http/app-bindings';
 import { CONFERENCE_CHECK_IN_UNAVAILABLE, isAnnualConferenceCheckInOpen } from '@/lib/annual-conference-check-in';
+import { buildXlsxWorkbook } from '@/lib/xlsx';
 
 export async function requireConferenceCheckIn(c: Context, year: number) {
   const auth = await requireAdmin(c, ['owner', 'organizer', 'volunteer', 'member']);
@@ -58,6 +59,93 @@ export function registerAnnualConferenceCheckInRoutes(app: Hono<AppBindings>) {
       page,
       page_size: pageSize,
       has_more: rows.length > pageSize,
+    });
+  });
+
+  app.get(`${path}/export.xlsx`, async (c) => {
+    const year = z.coerce.number().int().min(2000).max(2200).safeParse(c.req.param('year'));
+
+    if (!year.success) return c.json({ error: 'Invalid conference year.' }, 400);
+    const auth = await requireAdmin(c, ['owner', 'organizer']);
+
+    if (auth) return auth;
+    const capability = await requireAnnualConferenceCapability(c, year.data, 'registration.guests.manage');
+
+    if (capability) return capability;
+    const edition = await getAnnualConferenceEditionByYear(year.data, c);
+
+    if (!edition) return c.json({ error: 'Conference not found.' }, 404);
+
+    type ExportTicketRow = {
+      id: string;
+      attendee_name: string | null;
+      attendee_email: string | null;
+      status: string;
+      checked_in_at: string | null;
+      order_seat_number: number | null;
+    };
+
+    const pageSize = 1000;
+    const tickets: ExportTicketRow[] = [];
+
+    for (let offset = 0; offset < 20_000; offset += pageSize) {
+      const result = await getSupabaseAdminClient(c)
+        .from('annual_conference_tickets')
+        .select('id,attendee_name,attendee_email,status,checked_in_at,order_seat_number')
+        .eq('edition_id', edition.id)
+        .in('status', ['issued', 'checked_in'])
+        .order('id', { ascending: true })
+        .range(offset, offset + pageSize - 1);
+
+      if (result.error) return c.json({ error: 'Unable to export attendees.' }, 503);
+      const batch = (result.data ?? []) as ExportTicketRow[];
+
+      tickets.push(...batch);
+      if (batch.length < pageSize) break;
+    }
+
+    tickets.sort((left, right) => {
+      const leftName = left.attendee_name?.trim() || '';
+      const rightName = right.attendee_name?.trim() || '';
+
+      if (!leftName && rightName) return 1;
+      if (leftName && !rightName) return -1;
+
+      const byName = leftName.localeCompare(rightName, 'en', { sensitivity: 'base' });
+
+      return byName !== 0 ? byName : left.id.localeCompare(right.id);
+    });
+
+    const workbook = buildXlsxWorkbook({
+      sheetName: `DevCon ${year.data} Attendees`,
+      headers: ['Attendee Name', 'Email', 'Status', 'Checked In At', 'Seat Number', 'Ticket ID'],
+      rows: tickets.map((ticket) => [
+        ticket.attendee_name?.trim() || 'Unnamed ticket',
+        ticket.attendee_email?.trim() || '',
+        ticket.status === 'checked_in' ? 'Checked in' : 'Not checked in',
+        ticket.checked_in_at ?? '',
+        ticket.order_seat_number !== null && ticket.order_seat_number !== undefined ? String(ticket.order_seat_number) : '',
+        ticket.id,
+      ]),
+    });
+
+    await recordProtectedMutationAudit(c, {
+      action: 'annual_conference.attendees.export',
+      targetType: 'annual_conference_edition',
+      targetId: edition.id,
+      metadata: { edition_year: year.data, attendee_count: tickets.length },
+    });
+
+    const body = workbook.buffer.slice(workbook.byteOffset, workbook.byteOffset + workbook.byteLength) as ArrayBuffer;
+
+    return new Response(body, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'Content-Disposition': `attachment; filename="devcon-${year.data}-attendees.xlsx"`,
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+      },
     });
   });
 

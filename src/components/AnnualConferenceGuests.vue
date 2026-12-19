@@ -61,6 +61,10 @@ const canManageRegistration = computed(() => !props.registrationOnly
 const canSeeRegistrations = computed(() => canManageRegistration.value || props.registrationOnly);
 const canCancelRegistration = computed(() => props.allowCancellation ?? canManageRegistration.value);
 const canCheckIn = computed(() => !props.registrationOnly && hasAnyAnnualConferenceCapability(capabilities.value, ['ticketing.check_in']));
+const canExportAttendees = computed(() => !props.registrationOnly && (
+  isOwner.value
+  || (session.data.value?.user?.role === 'organizer' && hasAnyAnnualConferenceCapability(capabilities.value, ['registration.guests.manage']))
+));
 const now = ref(new Date());
 const checkInOverrideOpen = computed(() => Boolean(workPlan.data.value?.edition.check_in_override_open));
 const checkInOpen = computed(() => isAnnualConferenceCheckInOpen(workPlan.data.value?.edition.provisional_date, now.value, checkInOverrideOpen.value));
@@ -86,6 +90,7 @@ const rosterLoading = ref(false);
 const emailLookupLoading = ref(false);
 const busy = ref(false);
 const statusBusy = ref(false);
+const exporting = ref(false);
 const pastedCode = ref('');
 const outcome = ref<ScanOutcome | null>(null);
 const error = ref('');
@@ -391,6 +396,39 @@ function closeScanner() {
   stopCamera();
 }
 
+async function exportAttendeesExcel() {
+  if (exporting.value) return;
+  exporting.value = true;
+  error.value = '';
+
+  try {
+    const response = await fetch(`/api/annual-conference/${year.value}/check-in/export.xlsx`, {
+      credentials: 'include',
+    });
+
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null) as { error?: string } | null;
+
+      throw new Error(payload?.error || 'Unable to export attendees right now.');
+    }
+
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+
+    link.href = url;
+    link.download = `devcon-${year.value}-attendees.xlsx`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : 'Unable to export attendees right now.';
+  } finally {
+    exporting.value = false;
+  }
+}
+
 async function startCamera() {
   if (!checkInOpen.value) return;
   stopCamera();
@@ -540,6 +578,12 @@ onBeforeUnmount(() => {
               <path d="M10 6v4l2.5 1.5" />
             </svg>
             <span>{{ statusBusy ? 'Updating…' : 'Return to 5:00 AM schedule' }}</span>
+          </button>
+          <button v-if="canExportAttendees" type="button" class="check-in-text-button" :disabled="exporting || rosterLoading" @click="exportAttendeesExcel">
+            <svg class="check-in-btn-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path d="M10 3.5v8.5m0 0-3-3m3 3 3-3M4 14.5v1a1.5 1.5 0 0 0 1.5 1.5h9a1.5 1.5 0 0 0 1.5-1.5v-1" />
+            </svg>
+            <span>{{ exporting ? 'Exporting…' : 'Export Excel' }}</span>
           </button>
           <button type="button" class="check-in-text-button" :disabled="rosterLoading" @click="refreshAfterAdmission">
             <svg :class="['check-in-btn-icon', { 'check-in-btn-icon--spin': rosterLoading }]" viewBox="0 0 20 20" fill="none" aria-hidden="true">
