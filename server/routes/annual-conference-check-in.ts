@@ -84,12 +84,24 @@ export function registerAnnualConferenceCheckInRoutes(app: Hono<AppBindings>) {
       checked_in_at: string | null;
       order_seat_number: number | null;
     };
+    type ExportSessionRow = {
+      id: string;
+      speaker_name: string | null;
+      speaker_email: string | null;
+      participant_category: string | null;
+    };
+    type ExportSubmissionRow = {
+      id: string;
+      speaker_name: string | null;
+      speaker_email: string | null;
+    };
 
+    const client = getSupabaseAdminClient(c);
     const pageSize = 1000;
     const tickets: ExportTicketRow[] = [];
 
     for (let offset = 0; offset < 20_000; offset += pageSize) {
-      const result = await getSupabaseAdminClient(c)
+      const result = await client
         .from('annual_conference_tickets')
         .select('id,attendee_name,attendee_email,status,checked_in_at,order_seat_number')
         .eq('edition_id', edition.id)
@@ -104,28 +116,140 @@ export function registerAnnualConferenceCheckInRoutes(app: Hono<AppBindings>) {
       if (batch.length < pageSize) break;
     }
 
-    tickets.sort((left, right) => {
-      const leftName = left.attendee_name?.trim() || '';
-      const rightName = right.attendee_name?.trim() || '';
+    const [sessionsResult, submissionsResult] = await Promise.all([
+      client
+        .from('annual_conference_sessions')
+        .select('id,speaker_name,speaker_email,participant_category')
+        .eq('edition_id', edition.id)
+        .eq('status', 'confirmed')
+        .order('id', { ascending: true })
+        .range(0, 999),
+      client
+        .from('annual_conference_speaker_submissions')
+        .select('id,speaker_name,speaker_email')
+        .eq('edition_id', edition.id)
+        .eq('status', 'selected')
+        .order('id', { ascending: true })
+        .range(0, 999),
+    ]);
 
-      if (!leftName && rightName) return 1;
-      if (leftName && !rightName) return -1;
+    if (sessionsResult.error || submissionsResult.error) {
+      return c.json({ error: 'Unable to export attendees.' }, 503);
+    }
 
-      const byName = leftName.localeCompare(rightName, 'en', { sensitivity: 'base' });
+    const sessions = (sessionsResult.data ?? []) as ExportSessionRow[];
+    const submissions = (submissionsResult.data ?? []) as ExportSubmissionRow[];
 
-      return byName !== 0 ? byName : left.id.localeCompare(right.id);
+    type ExportPerson = {
+      name: string;
+      email: string;
+      roles: Set<string>;
+      status: string;
+      checkedInAt: string;
+      seatNumber: string;
+      ticketId: string;
+      sortId: string;
+    };
+
+    const peopleByKey = new Map<string, ExportPerson>();
+    const keyFor = (email: string, name: string, fallbackId: string) => {
+      const normalizedEmail = email.trim().toLowerCase();
+
+      if (normalizedEmail) return `email:${normalizedEmail}`;
+      const normalizedName = name.trim().toLowerCase();
+
+      return normalizedName ? `name:${normalizedName}` : `id:${fallbackId}`;
+    };
+    const roleLabel = (category: string | null | undefined) => (
+      category === 'moderator' ? 'Moderator' : category === 'panelist' ? 'Panelist' : 'Speaker'
+    );
+
+    for (const ticket of tickets) {
+      const name = ticket.attendee_name?.trim() || '';
+      const email = ticket.attendee_email?.trim() || '';
+      const key = `ticket:${ticket.id}`;
+      const emailKey = email ? `email:${email.toLowerCase()}` : null;
+      const person: ExportPerson = {
+        name: name || 'Unnamed ticket',
+        email,
+        roles: new Set(['Attendee']),
+        status: ticket.status === 'checked_in' ? 'Checked in' : 'Not checked in',
+        checkedInAt: ticket.checked_in_at ?? '',
+        seatNumber: ticket.order_seat_number !== null && ticket.order_seat_number !== undefined ? String(ticket.order_seat_number) : '',
+        ticketId: ticket.id,
+        sortId: ticket.id,
+      };
+
+      peopleByKey.set(emailKey && !peopleByKey.has(emailKey) ? emailKey : key, person);
+    }
+
+    const addParticipant = (rawName: string | null, rawEmail: string | null, role: string, fallbackId: string) => {
+      const name = rawName?.trim() || '';
+      const email = rawEmail?.trim() || '';
+
+      if (!name && !email) return;
+      const emailKey = email ? `email:${email.toLowerCase()}` : null;
+      const nameKey = name ? `name:${name.toLowerCase()}` : null;
+      const existing = (emailKey ? peopleByKey.get(emailKey) : undefined)
+        ?? (nameKey ? peopleByKey.get(nameKey) : undefined)
+        ?? Array.from(peopleByKey.values()).find((person) => name && person.name.toLowerCase() === name.toLowerCase());
+
+      if (existing) {
+        existing.roles.delete('Attendee');
+        existing.roles.add(role);
+        if (existing.name === 'Unnamed ticket' && name) existing.name = name;
+        if (!existing.email && email) existing.email = email;
+
+        return;
+      }
+
+      const key = keyFor(email, name, fallbackId);
+
+      peopleByKey.set(key, {
+        name: name || email,
+        email,
+        roles: new Set([role]),
+        status: 'Confirmed participant',
+        checkedInAt: '',
+        seatNumber: '',
+        ticketId: '',
+        sortId: fallbackId,
+      });
+    };
+
+    for (const session of sessions) {
+      addParticipant(session.speaker_name, session.speaker_email, roleLabel(session.participant_category), session.id);
+    }
+    for (const submission of submissions) {
+      addParticipant(submission.speaker_name, submission.speaker_email, 'Speaker', submission.id);
+    }
+
+    const roleOrder = ['Speaker', 'Moderator', 'Panelist', 'Attendee'];
+    const people = Array.from(peopleByKey.values()).sort((left, right) => {
+      const leftUnnamed = left.name === 'Unnamed ticket';
+      const rightUnnamed = right.name === 'Unnamed ticket';
+
+      if (leftUnnamed && !rightUnnamed) return 1;
+      if (!leftUnnamed && rightUnnamed) return -1;
+
+      const byName = left.name.localeCompare(right.name, 'en', { sensitivity: 'base' });
+
+      return byName !== 0 ? byName : left.sortId.localeCompare(right.sortId);
     });
 
     const workbook = buildXlsxWorkbook({
       sheetName: `DevCon ${year.data} Attendees`,
-      headers: ['Attendee Name', 'Email', 'Status', 'Checked In At', 'Seat Number', 'Ticket ID'],
-      rows: tickets.map((ticket) => [
-        ticket.attendee_name?.trim() || 'Unnamed ticket',
-        ticket.attendee_email?.trim() || '',
-        ticket.status === 'checked_in' ? 'Checked in' : 'Not checked in',
-        ticket.checked_in_at ?? '',
-        ticket.order_seat_number !== null && ticket.order_seat_number !== undefined ? String(ticket.order_seat_number) : '',
-        ticket.id,
+      headers: ['Name', 'Role', 'Email', 'Status', 'Checked In At', 'Seat Number', 'Ticket ID'],
+      rows: people.map((person) => [
+        person.name,
+        Array.from(person.roles)
+          .sort((a, b) => roleOrder.indexOf(a) - roleOrder.indexOf(b))
+          .join(', '),
+        person.email,
+        person.status,
+        person.checkedInAt,
+        person.seatNumber,
+        person.ticketId,
       ]),
     });
 
@@ -133,7 +257,7 @@ export function registerAnnualConferenceCheckInRoutes(app: Hono<AppBindings>) {
       action: 'annual_conference.attendees.export',
       targetType: 'annual_conference_edition',
       targetId: edition.id,
-      metadata: { edition_year: year.data, attendee_count: tickets.length },
+      metadata: { edition_year: year.data, attendee_count: people.length },
     });
 
     const body = workbook.buffer.slice(workbook.byteOffset, workbook.byteOffset + workbook.byteLength) as ArrayBuffer;

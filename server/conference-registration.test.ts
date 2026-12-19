@@ -329,11 +329,40 @@ describe('paid registration testing settings boundary', () => {
 describe('annual conference attendee Excel export', () => {
   const exportPath = '/api/annual-conference/2026/check-in/export.xlsx';
 
-  it('exports active attendees as an xlsx workbook for owners', async () => {
-    mocks.tickets = [
-      { id: 'ticket-2', attendee_name: 'Zara Mensah', attendee_email: 'zara@example.test', status: 'issued', checked_in_at: null, order_seat_number: 2 },
-      { id: 'ticket-1', attendee_name: 'Ama Boateng', attendee_email: 'ama@example.test', status: 'checked_in', checked_in_at: '2026-12-19T08:00:00Z', order_seat_number: 1 },
-    ];
+  it('exports active attendees, speakers, panelists, and moderators as a deduplicated xlsx workbook for owners', async () => {
+    const tableData: Record<string, Array<Record<string, unknown>>> = {
+      annual_conference_tickets: [
+        { id: 'ticket-2', attendee_name: 'Zara Mensah', attendee_email: 'zara@example.test', status: 'issued', checked_in_at: null, order_seat_number: 2 },
+        { id: 'ticket-1', attendee_name: 'Ama Boateng', attendee_email: 'ama@example.test', status: 'checked_in', checked_in_at: '2026-12-19T08:00:00Z', order_seat_number: 1 },
+      ],
+      annual_conference_sessions: [
+        { id: 'session-1', speaker_name: 'Ama Boateng', speaker_email: 'ama@example.test', participant_category: 'speaker' },
+        { id: 'session-2', speaker_name: 'Kojo Emcee', speaker_email: 'kojo@example.test', participant_category: 'moderator' },
+        { id: 'session-3', speaker_name: 'Efua Panel', speaker_email: 'efua@example.test', participant_category: 'panelist' },
+      ],
+      annual_conference_speaker_submissions: [
+        { id: 'sub-1', speaker_name: 'Kofi CFP', speaker_email: 'kofi@example.test' },
+      ],
+    };
+
+    mocks.from.mockImplementation((table: string) => {
+      const chain = {
+        select: vi.fn(),
+        eq: vi.fn(),
+        in: vi.fn(),
+        order: vi.fn(),
+        range: vi.fn(),
+      };
+
+      chain.select.mockReturnValue(chain);
+      chain.eq.mockReturnValue(chain);
+      chain.in.mockReturnValue(chain);
+      chain.order.mockReturnValue(chain);
+      chain.range.mockResolvedValue({ data: tableData[table] ?? [], error: null });
+
+      return chain;
+    });
+
     const response = await app.request(exportPath);
 
     expect(response.status).toBe(200);
@@ -348,10 +377,16 @@ describe('annual conference attendee Excel export', () => {
     const decoded = new TextDecoder().decode(bytes);
 
     expect(decoded.indexOf('Ama Boateng')).toBeGreaterThan(-1);
-    expect(decoded.indexOf('Zara Mensah')).toBeGreaterThan(decoded.indexOf('Ama Boateng'));
-    expect(decoded).toContain('ama@example.test');
-    expect(decoded).toContain('Checked in');
-    expect(decoded).toContain('Not checked in');
+    expect(decoded.indexOf('Efua Panel')).toBeGreaterThan(decoded.indexOf('Ama Boateng'));
+    expect(decoded.indexOf('Kofi CFP')).toBeGreaterThan(decoded.indexOf('Efua Panel'));
+    expect(decoded.indexOf('Kojo Emcee')).toBeGreaterThan(decoded.indexOf('Kofi CFP'));
+    expect(decoded.indexOf('Zara Mensah')).toBeGreaterThan(decoded.indexOf('Kojo Emcee'));
+    expect(decoded.match(/ama@example\.test/g)).toHaveLength(1);
+    expect(decoded).toContain('Speaker');
+    expect(decoded).toContain('Moderator');
+    expect(decoded).toContain('Panelist');
+    expect(decoded).toContain('Attendee');
+    expect(decoded).toContain('Confirmed participant');
   });
 
   it.each(['volunteer', 'member'])('denies bulk Excel export to %s accounts', async (role) => {
