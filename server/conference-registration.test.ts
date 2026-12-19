@@ -329,7 +329,7 @@ describe('paid registration testing settings boundary', () => {
 describe('annual conference attendee Excel export', () => {
   const exportPath = '/api/annual-conference/2026/check-in/export.xlsx';
 
-  it('exports active attendees, speakers, panelists, and moderators as a deduplicated xlsx workbook for owners', async () => {
+  it('exports active attendees, speakers, panelists, moderators, organizers, and volunteers as a deduplicated xlsx workbook for owners', async () => {
     const tableData: Record<string, Array<Record<string, unknown>>> = {
       annual_conference_tickets: [
         { id: 'ticket-2', attendee_name: 'Zara Mensah', attendee_email: 'zara@example.test', status: 'issued', checked_in_at: null, order_seat_number: 2 },
@@ -342,6 +342,14 @@ describe('annual conference attendee Excel export', () => {
       ],
       annual_conference_speaker_submissions: [
         { id: 'sub-1', speaker_name: 'Kofi CFP', speaker_email: 'kofi@example.test' },
+      ],
+      admin_memberships: [
+        { id: 'mem-1', display_name: 'Nana Organizer', email: 'nana@example.test', role: 'owner' },
+        { id: 'mem-2', display_name: 'Yaw Volunteer', email: 'yaw@example.test', role: 'volunteer' },
+      ],
+      volunteer_follow_up_recipients: [
+        { id: 'vol-1', applicant_name: 'Yaw Volunteer', applicant_email: 'yaw@example.test' },
+        { id: 'vol-2', applicant_name: 'Akua Helper', applicant_email: 'akua@example.test' },
       ],
     };
 
@@ -376,15 +384,21 @@ describe('annual conference attendee Excel export', () => {
 
     const decoded = new TextDecoder().decode(bytes);
 
-    expect(decoded.indexOf('Ama Boateng')).toBeGreaterThan(-1);
+    expect(decoded.indexOf('Akua Helper')).toBeGreaterThan(-1);
+    expect(decoded.indexOf('Ama Boateng')).toBeGreaterThan(decoded.indexOf('Akua Helper'));
     expect(decoded.indexOf('Efua Panel')).toBeGreaterThan(decoded.indexOf('Ama Boateng'));
     expect(decoded.indexOf('Kofi CFP')).toBeGreaterThan(decoded.indexOf('Efua Panel'));
     expect(decoded.indexOf('Kojo Emcee')).toBeGreaterThan(decoded.indexOf('Kofi CFP'));
-    expect(decoded.indexOf('Zara Mensah')).toBeGreaterThan(decoded.indexOf('Kojo Emcee'));
+    expect(decoded.indexOf('Nana Organizer')).toBeGreaterThan(decoded.indexOf('Kojo Emcee'));
+    expect(decoded.indexOf('Yaw Volunteer')).toBeGreaterThan(decoded.indexOf('Nana Organizer'));
+    expect(decoded.indexOf('Zara Mensah')).toBeGreaterThan(decoded.indexOf('Yaw Volunteer'));
     expect(decoded.match(/ama@example\.test/g)).toHaveLength(1);
+    expect(decoded.match(/yaw@example\.test/g)).toHaveLength(1);
+    expect(decoded).toContain('Organizer');
     expect(decoded).toContain('Speaker');
     expect(decoded).toContain('Moderator');
     expect(decoded).toContain('Panelist');
+    expect(decoded).toContain('Volunteer');
     expect(decoded).toContain('Attendee');
     expect(decoded).toContain('Confirmed participant');
   });

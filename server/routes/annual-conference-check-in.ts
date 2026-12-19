@@ -95,6 +95,17 @@ export function registerAnnualConferenceCheckInRoutes(app: Hono<AppBindings>) {
       speaker_name: string | null;
       speaker_email: string | null;
     };
+    type ExportMembershipRow = {
+      id: string;
+      email: string | null;
+      display_name: string | null;
+      role: string;
+    };
+    type ExportAcceptedVolunteerRow = {
+      id: string;
+      applicant_name: string | null;
+      applicant_email: string | null;
+    };
 
     const client = getSupabaseAdminClient(c);
     const pageSize = 1000;
@@ -116,7 +127,7 @@ export function registerAnnualConferenceCheckInRoutes(app: Hono<AppBindings>) {
       if (batch.length < pageSize) break;
     }
 
-    const [sessionsResult, submissionsResult] = await Promise.all([
+    const [sessionsResult, submissionsResult, membershipsResult, acceptedVolunteersResult] = await Promise.all([
       client
         .from('annual_conference_sessions')
         .select('id,speaker_name,speaker_email,participant_category')
@@ -131,14 +142,29 @@ export function registerAnnualConferenceCheckInRoutes(app: Hono<AppBindings>) {
         .eq('status', 'selected')
         .order('id', { ascending: true })
         .range(0, 999),
+      client
+        .from('admin_memberships')
+        .select('id,email,display_name,role')
+        .eq('status', 'active')
+        .in('role', ['owner', 'organizer', 'volunteer'])
+        .order('id', { ascending: true })
+        .range(0, 999),
+      client
+        .from('volunteer_follow_up_recipients')
+        .select('id,applicant_name,applicant_email')
+        .eq('decision', 'accepted')
+        .order('id', { ascending: true })
+        .range(0, 999),
     ]);
 
-    if (sessionsResult.error || submissionsResult.error) {
+    if (sessionsResult.error || submissionsResult.error || membershipsResult.error || acceptedVolunteersResult.error) {
       return c.json({ error: 'Unable to export attendees.' }, 503);
     }
 
     const sessions = (sessionsResult.data ?? []) as ExportSessionRow[];
     const submissions = (submissionsResult.data ?? []) as ExportSubmissionRow[];
+    const memberships = (membershipsResult.data ?? []) as ExportMembershipRow[];
+    const acceptedVolunteers = (acceptedVolunteersResult.data ?? []) as ExportAcceptedVolunteerRow[];
 
     type ExportPerson = {
       name: string;
@@ -223,8 +249,16 @@ export function registerAnnualConferenceCheckInRoutes(app: Hono<AppBindings>) {
     for (const submission of submissions) {
       addParticipant(submission.speaker_name, submission.speaker_email, 'Speaker', submission.id);
     }
+    for (const member of memberships) {
+      const memberRole = member.role === 'volunteer' ? 'Volunteer' : 'Organizer';
 
-    const roleOrder = ['Speaker', 'Moderator', 'Panelist', 'Attendee'];
+      addParticipant(member.display_name, member.email, memberRole, member.id);
+    }
+    for (const volunteer of acceptedVolunteers) {
+      addParticipant(volunteer.applicant_name, volunteer.applicant_email, 'Volunteer', volunteer.id);
+    }
+
+    const roleOrder = ['Organizer', 'Speaker', 'Moderator', 'Panelist', 'Volunteer', 'Attendee'];
     const people = Array.from(peopleByKey.values()).sort((left, right) => {
       const leftUnnamed = left.name === 'Unnamed ticket';
       const rightUnnamed = right.name === 'Unnamed ticket';
