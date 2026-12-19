@@ -2501,14 +2501,14 @@
           "kind": "function",
           "schema": "public",
           "name": "create_annual_conference_attendee_blast",
-          "argumentTypes": "uuid, text, text, text",
+          "argumentTypes": "uuid, text, text, text, text",
           "securityDefiner": true,
           "result": "uuid",
           "language": "plpgsql",
           "searchPath": "public",
           "private": true,
           "serviceExecute": true,
-          "bodySha256": "7e2e1a52db6b65c26da4ff0920916968db389f35ae732bf2ce95370b0efb722a"
+          "bodySha256": "794a7e9df3ff0b3d603589e393e96b4aab4f84796c14e18a0c637b568e4d6ec5"
         },
         {
           "kind": "function",
@@ -2534,7 +2534,7 @@
           "searchPath": "public",
           "private": true,
           "serviceExecute": true,
-          "bodySha256": "3d15fb9ecf1485bb6ddc5d51e4f5c032caa6b74a735d8c8893bc986940bd4049"
+          "bodySha256": "cc174b1e9b52583eb4b6f8947472fef89c09b4d8f9301586e0bd4ac5f7cde501"
         },
         {
           "kind": "function",
@@ -2573,7 +2573,7 @@
           "searchPath": "public",
           "private": true,
           "serviceExecute": true,
-          "bodySha256": "0754f61d56a254748698b9e5e9750dc7fcb57664346ecbc9be282f69123d0da9"
+          "bodySha256": "95045f4542457022eeac03c3b4c78714367d8b04173717b4cd4632c48683a784"
         },
         {
           "kind": "function",
@@ -2586,7 +2586,7 @@
           "searchPath": "public",
           "private": true,
           "serviceExecute": true,
-          "bodySha256": "3a6516bb8649a5f33da5d1ad70e4085679ec409b351e543d6720ca14c6bde1ed"
+          "bodySha256": "3932334426baaa7d7cdc7c4ca8081a11a49ae69ea2d9edda3549190045656f64"
         },
         {
           "kind": "function",
@@ -2713,7 +2713,7 @@
           "argumentTypes": "uuid, integer",
           "result": "jsonb",
           "language": "plpgsql",
-          "bodySha256": "3a6516bb8649a5f33da5d1ad70e4085679ec409b351e543d6720ca14c6bde1ed",
+          "bodySha256": "3932334426baaa7d7cdc7c4ca8081a11a49ae69ea2d9edda3549190045656f64",
           "securityDefiner": true,
           "searchPath": "public",
           "private": true,
