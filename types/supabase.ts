@@ -557,6 +557,54 @@ export interface Database {
         };
         Relationships: [];
       };
+      annual_conference_website_merch_items: {
+        Row: {
+          edition_id: string;
+          id: string;
+          kind: 'shirt' | 'tote';
+          name: string;
+          description: string;
+          material: string;
+          detail: string;
+          image_storage_path: string | null;
+          image_revision: number;
+          sort_order: number;
+          created_at: string;
+          updated_at: string;
+          updated_by: string;
+        };
+        Insert: {
+          edition_id: string;
+          id: string;
+          kind: 'shirt' | 'tote';
+          name: string;
+          description: string;
+          material: string;
+          detail: string;
+          image_storage_path?: string | null;
+          image_revision?: number;
+          sort_order?: number;
+          created_at?: string;
+          updated_at?: string;
+          updated_by: string;
+        };
+        Update: {
+          edition_id?: string;
+          id?: string;
+          kind?: 'shirt' | 'tote';
+          name?: string;
+          description?: string;
+          material?: string;
+          detail?: string;
+          image_storage_path?: string | null;
+          image_revision?: number;
+          sort_order?: number;
+          created_at?: string;
+          updated_at?: string;
+          updated_by?: string;
+        };
+        Relationships: [];
+      };
       devcon26_test_checkout_email_outbox: {
         Row: {
           id: string;

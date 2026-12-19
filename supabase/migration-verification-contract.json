@@ -8817,6 +8817,202 @@
           "serviceExecute": true
         }
       ]
+    },
+    {
+      "file": "20261219040000_annual_conference_finance_receipts.sql",
+      "sha256": "8ea7150a866d3622d37bfd6245e15589f2e7c5b2b29fea3d5995583385284249",
+      "checks": [
+        {
+          "kind": "table",
+          "schema": "public",
+          "name": "annual_conference_finance_receipts",
+          "rls": true,
+          "private": true
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_finance_receipts",
+          "name": "id",
+          "type": "uuid",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_finance_receipts",
+          "name": "edition_id",
+          "type": "uuid",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_finance_receipts",
+          "name": "entry_id",
+          "type": "uuid",
+          "notNull": false,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_finance_receipts",
+          "name": "file_name",
+          "type": "text",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_finance_receipts",
+          "name": "content_type",
+          "type": "text",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_finance_receipts",
+          "name": "size_bytes",
+          "type": "integer",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_finance_receipts",
+          "name": "storage_path",
+          "type": "text",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_finance_receipts",
+          "name": "uploaded_by_email",
+          "type": "text",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_finance_receipts",
+          "name": "notes",
+          "type": "text",
+          "notNull": false,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_finance_receipts",
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "defaultExpression": "now()"
+        },
+        {
+          "kind": "index",
+          "schema": "public",
+          "table": "annual_conference_finance_receipts",
+          "name": "annual_conference_finance_receipts_edition_idx",
+          "contains": [
+            "edition_id",
+            "created_at"
+          ]
+        },
+        {
+          "kind": "index",
+          "schema": "public",
+          "table": "annual_conference_finance_receipts",
+          "name": "annual_conference_finance_receipts_entry_idx",
+          "contains": [
+            "entry_id",
+            "created_at"
+          ]
+        },
+        {
+          "kind": "data",
+          "schema": "storage",
+          "name": "annual_conference_finance_receipts_bucket",
+          "value": "false|8388608|image/jpeg,image/png,image/webp,application/pdf"
+        }
+      ]
+    },
+    {
+      "file": "20261219031000_annual_conference_website_merch_items.sql",
+      "sha256": "7333da9b1273b7cc357d9a5a3f71c295edce6d8326d66b16306d0ea713003be0",
+      "checks": [
+        {
+          "kind": "table",
+          "schema": "public",
+          "name": "annual_conference_website_merch_items",
+          "rls": true,
+          "private": true
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_merch_items",
+          "name": "edition_id",
+          "type": "uuid",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_merch_items",
+          "name": "id",
+          "type": "text",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_merch_items",
+          "name": "kind",
+          "type": "text",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_merch_items",
+          "name": "image_storage_path",
+          "type": "text",
+          "notNull": false,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_merch_items",
+          "name": "image_revision",
+          "type": "integer",
+          "notNull": true,
+          "defaultExpression": "0"
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_merch_items",
+          "name": "sort_order",
+          "type": "integer",
+          "notNull": true,
+          "defaultExpression": "0"
+        }
+      ]
     }
   ]
 }

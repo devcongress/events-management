@@ -19,7 +19,7 @@ const VOLUNTEER_FOLLOW_UP_REVIEW_UPDATE_PATH =
 const VOLUNTEER_FOLLOW_UP_OWNER_PATH =
   /^\/api\/annual-conference\/2026\/volunteer-follow-up(?:\/preview|\/settings|\/control)?$/;
 const WEBSITE_MERCH_OWNER_PATH =
-  /^\/api\/annual-conference\/\d{4}\/website-merch$/;
+  /^\/api\/annual-conference\/\d{4}\/website-merch(?:\/.*)?$/;
 const WEBSITE_SPONSORS_OWNER_PATH =
   /^\/api\/annual-conference\/\d{4}\/website-sponsors(?:\/.*)?$/;
 const MEMBERSHIP_ROLE_PATH = /^\/api\/admin\/organizers\/[^/]+\/role$/;

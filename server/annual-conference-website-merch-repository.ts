@@ -1,10 +1,23 @@
+import { createHash } from 'node:crypto';
 import type { Context } from 'hono';
-import type { WebsiteMerchVisibilityState } from '@/lib/annual-conference-website-merch';
+import { DEVCON26_SOCIAL_CARD_BUCKET } from '@/lib/annual-conference-social-cards';
+import {
+  DEVCON26_DEFAULT_WEBSITE_MERCH_ITEMS,
+  PUBLIC_WEBSITE_MERCH_PATH,
+  type PublicWebsiteMerchItem,
+  type StoredWebsiteMerchItem,
+  type WebsiteMerchVisibilityState,
+} from '@/lib/annual-conference-website-merch';
 import { readData, updateData } from '@/lib/mock-db';
 import { getSupabaseAdminClient, isSupabaseRuntimeEnabled } from '@/lib/supabase/server';
 import type { AppBindings } from '@/server/http/app-bindings';
+import { downloadCachedStorageObject, evictCachedStorageObject } from '@/server/http/storage-edge-cache';
 
 const MOCK_MERCH_SETTINGS_FILE = 'annual-conference-website-merch.json';
+const MOCK_MERCH_ITEMS_FILE = 'annual-conference-website-merch-items.json';
+const MOCK_MERCH_BLOBS_FILE = 'annual-conference-website-merch-blobs.json';
+
+export const MAX_WEBSITE_MERCH_IMAGE_BYTES = 5 * 1024 * 1024;
 
 interface MockWebsiteMerchRecord {
   edition_id: string;
@@ -14,14 +27,209 @@ interface MockWebsiteMerchRecord {
   updated_by: string | null;
 }
 
+interface MockMerchImageBlob {
+  path: string;
+  type: string;
+  data: string;
+}
+
 interface EditionMerchRow {
   website_merch_visible?: boolean | null;
   website_merch_updated_at?: string | null;
   website_merch_updated_by?: string | null;
 }
 
+export class WebsiteMerchError extends Error {
+  readonly status: 400 | 404 | 503;
+
+  constructor(status: 400 | 404 | 503, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export function sniffWebsiteMerchImageType(bytes: Uint8Array): string | null {
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (bytes.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((byte, index) => bytes[index] === byte)) {
+    return 'image/png';
+  }
+
+  const ascii = (start: number, end: number) => String.fromCharCode(...bytes.slice(start, end));
+
+  if (bytes.length >= 12 && ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') {
+    return 'image/webp';
+  }
+  if (bytes.length >= 16 && ascii(4, 8) === 'ftyp' && ['avif', 'avis'].includes(ascii(8, 12))) {
+    return 'image/avif';
+  }
+
+  return null;
+}
+
+export function websiteMerchImageVersion(
+  item: Pick<StoredWebsiteMerchItem, 'image_storage_path' | 'image_revision'>,
+): string | null {
+  if (!item.image_storage_path) return null;
+
+  return createHash('sha256')
+    .update(`${item.image_storage_path}:${item.image_revision}`)
+    .digest('base64url')
+    .slice(0, 16);
+}
+
+export function projectPublicWebsiteMerchItem(
+  row: StoredWebsiteMerchItem,
+  apiOrigin: string,
+): PublicWebsiteMerchItem {
+  const version = websiteMerchImageVersion(row);
+  const imageUrl = version
+    ? `${apiOrigin}${PUBLIC_WEBSITE_MERCH_PATH}/${encodeURIComponent(row.id)}/image?v=${encodeURIComponent(version)}`
+    : null;
+
+  return {
+    id: row.id,
+    kind: row.kind,
+    name: row.name,
+    description: row.description,
+    material: row.material,
+    detail: row.detail,
+    imageUrl,
+    imageVersion: version,
+  };
+}
+
+function buildDefaultRows(editionId: string): StoredWebsiteMerchItem[] {
+  const now = new Date().toISOString();
+
+  return DEVCON26_DEFAULT_WEBSITE_MERCH_ITEMS.map((seed) => ({
+    edition_id: editionId,
+    id: seed.id,
+    kind: seed.kind,
+    name: seed.name,
+    description: seed.description,
+    material: seed.material,
+    detail: seed.detail,
+    image_storage_path: null,
+    image_revision: 0,
+    sort_order: seed.sortOrder,
+    created_at: now,
+    updated_at: now,
+    updated_by: 'system-seed',
+  }));
+}
+
+function sortItems(rows: StoredWebsiteMerchItem[]): StoredWebsiteMerchItem[] {
+  return [...rows].sort((left, right) => (
+    left.sort_order - right.sort_order || left.id.localeCompare(right.id, 'en')
+  ));
+}
+
+async function validateUploadedImage(file: File): Promise<{ bytes: Uint8Array; contentType: string }> {
+  if (file.size === 0) {
+    throw new WebsiteMerchError(400, 'Choose a non-empty image file.');
+  }
+  if (file.size > MAX_WEBSITE_MERCH_IMAGE_BYTES) {
+    throw new WebsiteMerchError(400, 'Merch images must be 5 MB or smaller.');
+  }
+
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const contentType = sniffWebsiteMerchImageType(bytes);
+
+  if (!contentType) {
+    throw new WebsiteMerchError(400, 'Upload a JPEG, PNG, WebP, or AVIF image.');
+  }
+
+  return { bytes, contentType };
+}
+
 export function createAnnualConferenceWebsiteMerchRepository(c?: Context<AppBindings>) {
   const useSupabase = isSupabaseRuntimeEnabled(c);
+
+  async function ensureSeeded(editionId: string): Promise<StoredWebsiteMerchItem[]> {
+    if (!useSupabase) {
+      const existing = (await readData<StoredWebsiteMerchItem>(MOCK_MERCH_ITEMS_FILE))
+        .filter((item) => item.edition_id === editionId);
+
+      if (existing.length > 0) return sortItems(existing);
+
+      const seeded = buildDefaultRows(editionId);
+
+      await updateData<StoredWebsiteMerchItem, void>(MOCK_MERCH_ITEMS_FILE, (all) => ({
+        data: [...all.filter((item) => item.edition_id !== editionId), ...seeded],
+        result: undefined,
+      }));
+
+      return sortItems(seeded);
+    }
+
+    const supabase = getSupabaseAdminClient(c);
+    const { data, error } = await supabase
+      .from('annual_conference_website_merch_items')
+      .select('*')
+      .eq('edition_id', editionId)
+      .order('sort_order', { ascending: true })
+      .order('id', { ascending: true });
+
+    if (error) {
+      throw new Error(`Unable to load website merch items: ${error.message}`);
+    }
+
+    const rows = (data ?? []) as StoredWebsiteMerchItem[];
+
+    if (rows.length > 0) return sortItems(rows);
+
+    const defaults = buildDefaultRows(editionId);
+    const { error: seedError } = await supabase
+      .from('annual_conference_website_merch_items')
+      .upsert(defaults, { onConflict: 'edition_id,id', ignoreDuplicates: true });
+
+    if (seedError) {
+      throw new Error(`Unable to seed website merch items: ${seedError.message}`);
+    }
+
+    return sortItems(defaults);
+  }
+
+  async function uploadImageBlob(path: string, bytes: Uint8Array, contentType: string): Promise<void> {
+    if (!useSupabase) {
+      await updateData<MockMerchImageBlob, void>(MOCK_MERCH_BLOBS_FILE, (blobs) => ({
+        data: [
+          ...blobs.filter((blob) => blob.path !== path),
+          { path, type: contentType, data: Buffer.from(bytes).toString('base64') },
+        ],
+        result: undefined,
+      }));
+
+      return;
+    }
+
+    const supabase = getSupabaseAdminClient(c);
+    const { error } = await supabase.storage
+      .from(DEVCON26_SOCIAL_CARD_BUCKET)
+      .upload(path, bytes, { contentType, upsert: true });
+
+    if (error) {
+      throw new WebsiteMerchError(503, `Unable to store merch image: ${error.message}`);
+    }
+  }
+
+  async function removeImageBlob(path: string): Promise<void> {
+    if (!useSupabase) {
+      await updateData<MockMerchImageBlob, void>(MOCK_MERCH_BLOBS_FILE, (blobs) => ({
+        data: blobs.filter((blob) => blob.path !== path),
+        result: undefined,
+      }));
+
+      return;
+    }
+
+    const supabase = getSupabaseAdminClient(c);
+
+    await supabase.storage.from(DEVCON26_SOCIAL_CARD_BUCKET).remove([path]).catch(() => undefined);
+    await evictCachedStorageObject(c, DEVCON26_SOCIAL_CARD_BUCKET, path).catch(() => undefined);
+  }
 
   return {
     async get(editionId: string, year: number): Promise<WebsiteMerchVisibilityState> {
@@ -118,6 +326,172 @@ export function createAnnualConferenceWebsiteMerchRepository(c?: Context<AppBind
         updatedAt: row.website_merch_updated_at ?? updatedAt,
         updatedBy: row.website_merch_updated_by ?? actorEmail,
       };
+    },
+
+    async listItems(editionId: string): Promise<StoredWebsiteMerchItem[]> {
+      return ensureSeeded(editionId);
+    },
+
+    async getItemById(editionId: string, itemId: string): Promise<StoredWebsiteMerchItem | null> {
+      const items = await ensureSeeded(editionId);
+
+      return items.find((item) => item.id === itemId) ?? null;
+    },
+
+    async uploadItemImage(
+      editionId: string,
+      year: number,
+      itemId: string,
+      file: File,
+      actorEmail: string,
+    ): Promise<StoredWebsiteMerchItem> {
+      const existing = await this.getItemById(editionId, itemId);
+
+      if (!existing) {
+        throw new WebsiteMerchError(404, 'Merch item not found.');
+      }
+
+      const { bytes, contentType } = await validateUploadedImage(file);
+      const nextRevision = existing.image_revision + 1;
+      const nextPath = `website-merch/${year}/${itemId}/image-${nextRevision}`;
+      const updatedAt = new Date().toISOString();
+
+      await uploadImageBlob(nextPath, bytes, contentType);
+
+      try {
+        if (!useSupabase) {
+          const updated: StoredWebsiteMerchItem = {
+            ...existing,
+            image_storage_path: nextPath,
+            image_revision: nextRevision,
+            updated_at: updatedAt,
+            updated_by: actorEmail,
+          };
+
+          await updateData<StoredWebsiteMerchItem, void>(MOCK_MERCH_ITEMS_FILE, (all) => ({
+            data: all.map((row) => (row.edition_id === editionId && row.id === itemId ? updated : row)),
+            result: undefined,
+          }));
+
+          if (existing.image_storage_path && existing.image_storage_path !== nextPath) {
+            await removeImageBlob(existing.image_storage_path);
+          }
+
+          return updated;
+        }
+
+        const supabase = getSupabaseAdminClient(c);
+        const { data, error } = await supabase
+          .from('annual_conference_website_merch_items')
+          .update({
+            image_storage_path: nextPath,
+            image_revision: nextRevision,
+            updated_at: updatedAt,
+            updated_by: actorEmail,
+          })
+          .eq('edition_id', editionId)
+          .eq('id', itemId)
+          .select('*')
+          .single();
+
+        if (error) {
+          throw new Error(`Unable to save merch image metadata: ${error.message}`);
+        }
+
+        if (existing.image_storage_path && existing.image_storage_path !== nextPath) {
+          await removeImageBlob(existing.image_storage_path);
+        }
+
+        return data as StoredWebsiteMerchItem;
+      } catch (error) {
+        await removeImageBlob(nextPath);
+
+        throw error;
+      }
+    },
+
+    async clearItemImage(
+      editionId: string,
+      itemId: string,
+      actorEmail: string,
+    ): Promise<StoredWebsiteMerchItem> {
+      const existing = await this.getItemById(editionId, itemId);
+
+      if (!existing) {
+        throw new WebsiteMerchError(404, 'Merch item not found.');
+      }
+
+      const nextRevision = existing.image_revision + 1;
+      const updatedAt = new Date().toISOString();
+      const previousPath = existing.image_storage_path;
+
+      if (!useSupabase) {
+        const updated: StoredWebsiteMerchItem = {
+          ...existing,
+          image_storage_path: null,
+          image_revision: nextRevision,
+          updated_at: updatedAt,
+          updated_by: actorEmail,
+        };
+
+        await updateData<StoredWebsiteMerchItem, void>(MOCK_MERCH_ITEMS_FILE, (all) => ({
+          data: all.map((row) => (row.edition_id === editionId && row.id === itemId ? updated : row)),
+          result: undefined,
+        }));
+
+        if (previousPath) await removeImageBlob(previousPath);
+
+        return updated;
+      }
+
+      const supabase = getSupabaseAdminClient(c);
+      const { data, error } = await supabase
+        .from('annual_conference_website_merch_items')
+        .update({
+          image_storage_path: null,
+          image_revision: nextRevision,
+          updated_at: updatedAt,
+          updated_by: actorEmail,
+        })
+        .eq('edition_id', editionId)
+        .eq('id', itemId)
+        .select('*')
+        .single();
+
+      if (error) {
+        throw new Error(`Unable to clear merch image metadata: ${error.message}`);
+      }
+
+      if (previousPath) await removeImageBlob(previousPath);
+
+      return data as StoredWebsiteMerchItem;
+    },
+
+    async readItemImageBytes(item: StoredWebsiteMerchItem): Promise<{ bytes: Uint8Array; contentType: string } | null> {
+      if (!item.image_storage_path) return null;
+
+      if (!useSupabase) {
+        const blobs = await readData<MockMerchImageBlob>(MOCK_MERCH_BLOBS_FILE);
+        const found = blobs.find((blob) => blob.path === item.image_storage_path);
+
+        if (!found) return null;
+
+        return {
+          bytes: new Uint8Array(Buffer.from(found.data, 'base64')),
+          contentType: found.type,
+        };
+      }
+
+      const result = await downloadCachedStorageObject(
+        c,
+        DEVCON26_SOCIAL_CARD_BUCKET,
+        item.image_storage_path,
+        { maxBytes: MAX_WEBSITE_MERCH_IMAGE_BYTES, requireRasterImage: true },
+      );
+
+      if (!result) return null;
+
+      return { bytes: result.bytes, contentType: result.contentType };
     },
   };
 }

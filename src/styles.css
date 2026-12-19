@@ -9872,6 +9872,50 @@
   }
 }
 
+/* Give sticky mobile section bars a full-bleed surface and recessed lip shadow so scrolling cards tuck cleanly underneath. */
+@media (max-width: 767px) {
+  .editorial-wrap > .workspace-section-nav.finance-section-nav,
+  .editorial-wrap > .workspace-section-nav.ticketing-section-nav {
+    margin-inline: -1rem;
+    margin-bottom: 0.75rem;
+    overflow: visible;
+    border-bottom: 1px solid rgb(17 17 17 / 8%);
+    background: var(--surface-canvas, #f5f2e8);
+    padding: 0.5rem 1rem 0;
+  }
+
+  .editorial-wrap > .workspace-section-nav.workspace-section-nav--picker.finance-section-nav,
+  .editorial-wrap > .workspace-section-nav.workspace-section-nav--picker.ticketing-section-nav {
+    padding-bottom: 0.75rem;
+  }
+
+  .editorial-wrap > .workspace-section-nav.finance-section-nav::after,
+  .editorial-wrap > .workspace-section-nav.ticketing-section-nav::after {
+    content: '';
+    position: absolute;
+    top: 100%;
+    right: 0;
+    left: 0;
+    height: 18px;
+    pointer-events: none;
+    background: linear-gradient(
+      to bottom,
+      rgb(17 17 17 / 13%) 0%,
+      rgb(17 17 17 / 5%) 38%,
+      rgb(17 17 17 / 1%) 72%,
+      transparent 100%
+    );
+  }
+}
+
+@media (min-width: 640px) and (max-width: 767px) {
+  .editorial-wrap > .workspace-section-nav.finance-section-nav,
+  .editorial-wrap > .workspace-section-nav.ticketing-section-nav {
+    margin-inline: -1.5rem;
+    padding-inline: 1.5rem;
+  }
+}
+
 @media (min-width: 768px) and (hover: none) and (pointer: coarse) {
   .app-main:has(.ticketing-section-nav) > .organizer-breadcrumbs,
   .app-main:has(.finance-section-nav) > .organizer-breadcrumbs {

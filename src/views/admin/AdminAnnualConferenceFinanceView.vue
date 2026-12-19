@@ -5,19 +5,31 @@ import { useRoute, useRouter } from 'vue-router';
 import AnnualConferenceNav from '@/src/components/AnnualConferenceNav.vue';
 import AppDropdown from '@/src/components/AppDropdown.vue';
 import AppPagination from '@/src/components/AppPagination.vue';
+import ConfirmDialog from '@/src/components/ui/ConfirmDialog.vue';
 import WorkspaceSectionNav from '@/src/components/WorkspaceSectionNav.vue';
 import FinanceBreakdownChart from '@/src/components/finance/FinanceBreakdownChart.vue';
 import FinanceEntryDrawer from '@/src/components/finance/FinanceEntryDrawer.vue';
+import FinanceReceiptUploader from '@/src/components/finance/FinanceReceiptUploader.vue';
 import FinanceSpendGauge from '@/src/components/finance/FinanceSpendGauge.vue';
 import FinanceTicketTrendChart from '@/src/components/finance/FinanceTicketTrendChart.vue';
 import { ACTIVE_ANNUAL_CONFERENCE_EDITION, annualConferencePath } from '@/src/annual-conference';
 import {
+  annualConferenceFinanceReceiptFileUrl,
   createAnnualConferenceFinanceEntry,
+  deleteAnnualConferenceFinanceReceipt,
   fetchAnnualConferenceFinance,
+  fetchAnnualConferenceFinanceReceipts,
   queryKeys,
   updateAnnualConferenceFinanceEntry,
+  updateAnnualConferenceFinanceReceipt,
 } from '@/src/lib/api';
 import { notify } from '@/src/lib/notify';
+import {
+  financeReceiptTypeBadge,
+  formatFinanceReceiptSize,
+  isFinanceReceiptImageType,
+  type AnnualConferenceFinanceReceipt,
+} from '@/lib/annual-conference-finance-receipts';
 import {
   ANNUAL_CONFERENCE_FINANCE_CATEGORIES,
   ANNUAL_CONFERENCE_FINANCE_CATEGORY_LABELS,
@@ -32,9 +44,10 @@ import {
   type AnnualConferenceFinanceEntryKind,
 } from '@/lib/annual-conference-finance';
 
-type FinanceSection = 'overview' | 'expenses' | 'income' | 'tickets';
+type FinanceSection = 'overview' | 'expenses' | 'income' | 'receipts' | 'tickets';
 type ExpenseFilter = 'all' | 'unpaid' | 'partially_paid' | 'paid' | 'cancelled';
 type IncomeFilter = 'all' | 'received' | 'expected' | 'cancelled';
+type ReceiptFilter = 'all' | 'unlinked' | 'linked';
 
 const PAGE_SIZE = 15;
 const LIVE_POLL_INTERVAL_MS = 15_000;
@@ -48,7 +61,7 @@ const year = computed(() => String(route.params.year ?? ACTIVE_ANNUAL_CONFERENCE
 const activeSection = computed<FinanceSection>(() => {
   const raw = typeof route.query.section === 'string' ? route.query.section : '';
 
-  if (raw === 'expenses' || raw === 'income' || raw === 'tickets') return raw;
+  if (raw === 'expenses' || raw === 'income' || raw === 'receipts' || raw === 'tickets') return raw;
 
   return 'overview';
 });
@@ -57,6 +70,7 @@ const sectionItems = computed(() => [
   { key: 'overview', label: 'Overview', to: { path: annualConferencePath('finance', year.value), query: { section: 'overview' } } },
   { key: 'expenses', label: 'Expenses', to: { path: annualConferencePath('finance', year.value), query: { section: 'expenses' } } },
   { key: 'income', label: 'Income', to: { path: annualConferencePath('finance', year.value), query: { section: 'income' } } },
+  { key: 'receipts', label: 'Receipts', to: { path: annualConferencePath('finance', year.value), query: { section: 'receipts' } } },
   { key: 'tickets', label: 'Live tickets', to: { path: annualConferencePath('finance', year.value), query: { section: 'tickets' } } },
 ]);
 
@@ -65,6 +79,11 @@ const financeQuery = useQuery({
   queryFn: () => fetchAnnualConferenceFinance(year.value),
   refetchInterval: LIVE_POLL_INTERVAL_MS,
   refetchIntervalInBackground: false,
+});
+
+const receiptsQuery = useQuery({
+  queryKey: computed(() => queryKeys.annualConferenceFinanceReceipts(year.value)),
+  queryFn: () => fetchAnnualConferenceFinanceReceipts(year.value),
 });
 
 const nowTick = ref(Date.now());
@@ -322,6 +341,241 @@ function incomeStatusLabel(status: AnnualConferenceFinanceEntry['status']): stri
 
 function handleRefresh() {
   void financeQuery.refetch();
+  void receiptsQuery.refetch();
+}
+
+// Payment receipts state & mutations
+const allEntries = computed(() => financeQuery.data.value?.entries ?? []);
+const allReceipts = computed(() => receiptsQuery.data.value?.receipts ?? []);
+
+const entryLabelById = computed(() => {
+  const map = new Map<string, string>();
+
+  for (const entry of allEntries.value) {
+    map.set(entry.id, `${entry.kind === 'expense' ? 'Expense' : 'Income'} · ${entry.description}`);
+  }
+
+  return map;
+});
+
+const receiptsByEntryId = computed(() => {
+  const map = new Map<string, AnnualConferenceFinanceReceipt[]>();
+
+  for (const receipt of allReceipts.value) {
+    if (!receipt.entry_id) continue;
+    const list = map.get(receipt.entry_id) ?? [];
+
+    list.push(receipt);
+    map.set(receipt.entry_id, list);
+  }
+
+  return map;
+});
+
+const editingEntryReceipts = computed(() => (
+  editingEntry.value ? (receiptsByEntryId.value.get(editingEntry.value.id) ?? []) : []
+));
+
+const receiptLinkOptions = computed(() => [
+  { value: '', label: 'Unlinked' },
+  ...allEntries.value.map((entry) => ({
+    value: entry.id,
+    label: `${entry.kind === 'expense' ? 'Expense' : 'Income'} · ${entry.description}`,
+  })),
+]);
+
+const receiptFilter = ref<ReceiptFilter>('all');
+const receiptSearch = ref('');
+const receiptPage = ref(1);
+const deletingReceiptTarget = ref<AnnualConferenceFinanceReceipt | null>(null);
+const updatingReceiptId = ref<string | null>(null);
+
+const filteredReceipts = computed(() => {
+  const query = receiptSearch.value.trim().toLowerCase();
+
+  return allReceipts.value.filter((receipt) => {
+    if (receiptFilter.value === 'unlinked' && receipt.entry_id !== null) return false;
+    if (receiptFilter.value === 'linked' && receipt.entry_id === null) return false;
+    if (!query) return true;
+
+    const linkedLabel = receipt.entry_id ? (entryLabelById.value.get(receipt.entry_id) ?? '') : '';
+
+    return receipt.file_name.toLowerCase().includes(query)
+      || receipt.uploaded_by_email.toLowerCase().includes(query)
+      || (receipt.notes ?? '').toLowerCase().includes(query)
+      || linkedLabel.toLowerCase().includes(query);
+  });
+});
+
+const receiptPageCount = computed(() => Math.max(1, Math.ceil(filteredReceipts.value.length / PAGE_SIZE)));
+const pagedReceipts = computed(() => {
+  const start = (receiptPage.value - 1) * PAGE_SIZE;
+
+  return filteredReceipts.value.slice(start, start + PAGE_SIZE);
+});
+
+watch([receiptFilter, receiptSearch], () => {
+  receiptPage.value = 1;
+});
+
+function handleReceiptUploaded(receipt: AnnualConferenceFinanceReceipt) {
+  queryClient.setQueryData<{ receipts: AnnualConferenceFinanceReceipt[] }>(
+    queryKeys.annualConferenceFinanceReceipts(year.value),
+    (current) => {
+      const existing = current?.receipts ?? [];
+
+      if (existing.some((item) => item.id === receipt.id)) return { receipts: existing };
+
+      return { receipts: [receipt, ...existing] };
+    },
+  );
+}
+
+function handleReceiptBatchComplete(count: number) {
+  notify.success(`Uploaded ${count} payment ${count === 1 ? 'receipt' : 'receipts'}.`);
+  void queryClient.invalidateQueries({ queryKey: queryKeys.annualConferenceFinanceReceipts(year.value) });
+}
+
+const linkReceiptMutation = useMutation({
+  mutationFn: async (payload: { receiptId: string; entryId: string | null }) => {
+    updatingReceiptId.value = payload.receiptId;
+
+    return updateAnnualConferenceFinanceReceipt(year.value, payload.receiptId, {
+      entry_id: payload.entryId,
+    });
+  },
+  onSuccess: async () => {
+    await queryClient.invalidateQueries({ queryKey: queryKeys.annualConferenceFinanceReceipts(year.value) });
+    notify.success('Receipt link updated.');
+  },
+  onError: (error) => {
+    notify.error(error instanceof Error ? error.message : 'Unable to update receipt link.');
+  },
+  onSettled: () => {
+    updatingReceiptId.value = null;
+  },
+});
+
+const deleteReceiptMutation = useMutation({
+  mutationFn: (receiptId: string) => deleteAnnualConferenceFinanceReceipt(year.value, receiptId),
+  onSuccess: async (_data, receiptId) => {
+    deletingReceiptTarget.value = null;
+    if (previewingReceipt.value?.id === receiptId) {
+      closeReceiptPreview();
+    }
+    revokeReceiptPreviewUrl(receiptId);
+    await queryClient.invalidateQueries({ queryKey: queryKeys.annualConferenceFinanceReceipts(year.value) });
+    notify.success('Receipt removed.');
+  },
+  onError: (error) => {
+    notify.error(error instanceof Error ? error.message : 'Unable to remove receipt.');
+  },
+});
+
+// Session-only in-memory preview cache so viewing the Receipts tab triggers zero eager
+// Supabase Storage downloads, and re-opening the same receipt avoids duplicate egress.
+const receiptPreviewUrls = ref<Record<string, string>>({});
+const previewingReceipt = ref<AnnualConferenceFinanceReceipt | null>(null);
+const previewLoading = ref(false);
+const previewError = ref('');
+let previewAbortController: AbortController | null = null;
+
+function revokeReceiptPreviewUrl(receiptId: string) {
+  const existing = receiptPreviewUrls.value[receiptId];
+
+  if (!existing) return;
+  URL.revokeObjectURL(existing);
+  const next = { ...receiptPreviewUrls.value };
+
+  delete next[receiptId];
+  receiptPreviewUrls.value = next;
+}
+
+async function loadReceiptPreview(receipt: AnnualConferenceFinanceReceipt) {
+  if (receiptPreviewUrls.value[receipt.id]) return;
+
+  previewAbortController?.abort();
+  const controller = new AbortController();
+
+  previewAbortController = controller;
+  previewLoading.value = true;
+  previewError.value = '';
+
+  try {
+    const response = await fetch(
+      annualConferenceFinanceReceiptFileUrl(year.value, receipt.id, { inline: true }),
+      { credentials: 'include', signal: controller.signal },
+    );
+
+    if (!response.ok) {
+      throw new Error('Unable to load receipt preview.');
+    }
+
+    const blob = await response.blob();
+    const objectUrl = URL.createObjectURL(blob);
+
+    receiptPreviewUrls.value = {
+      ...receiptPreviewUrls.value,
+      [receipt.id]: objectUrl,
+    };
+  } catch (cause) {
+    if (cause instanceof DOMException && cause.name === 'AbortError') return;
+    previewError.value = cause instanceof Error ? cause.message : 'Unable to load receipt preview.';
+  } finally {
+    if (previewAbortController === controller) {
+      previewAbortController = null;
+      previewLoading.value = false;
+    }
+  }
+}
+
+function openReceiptPreview(receipt: AnnualConferenceFinanceReceipt) {
+  if (!isFinanceReceiptImageType(receipt.content_type)) return;
+  previewingReceipt.value = receipt;
+  previewError.value = '';
+  void loadReceiptPreview(receipt);
+}
+
+function closeReceiptPreview() {
+  previewAbortController?.abort();
+  previewAbortController = null;
+  previewLoading.value = false;
+  previewError.value = '';
+  previewingReceipt.value = null;
+}
+
+function handlePreviewKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && previewingReceipt.value) {
+    event.preventDefault();
+    event.stopPropagation();
+    closeReceiptPreview();
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', handlePreviewKeydown, true);
+});
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', handlePreviewKeydown, true);
+  previewAbortController?.abort();
+  Object.values(receiptPreviewUrls.value).forEach((url) => URL.revokeObjectURL(url));
+  receiptPreviewUrls.value = {};
+});
+
+function handleReceiptEntryChange(receiptId: string, nextValue: string | number) {
+  const nextEntryId = String(nextValue) || null;
+
+  linkReceiptMutation.mutate({ receiptId, entryId: nextEntryId });
+}
+
+function requestDeleteReceipt(receipt: AnnualConferenceFinanceReceipt) {
+  deletingReceiptTarget.value = receipt;
+}
+
+function confirmDeleteReceipt() {
+  if (!deletingReceiptTarget.value || deleteReceiptMutation.isPending.value) return;
+  deleteReceiptMutation.mutate(deletingReceiptTarget.value.id);
 }
 </script>
 
@@ -724,7 +978,19 @@ function handleRefresh() {
                     <span class="finance-row-num finance-tabular">{{ row.numberLabel }}</span>
                   </td>
                   <td>
-                    <div class="finance-cell-title">{{ row.entry.description }}</div>
+                    <div class="finance-cell-title">
+                      <span>{{ row.entry.description }}</span>
+                      <span
+                        v-if="(receiptsByEntryId.get(row.entry.id)?.length ?? 0) > 0"
+                        class="finance-receipt-count finance-tabular"
+                        :title="`${receiptsByEntryId.get(row.entry.id)?.length} payment receipts attached`"
+                      >
+                        <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                          <path d="M11.2 4.8 6.3 9.7a1.75 1.75 0 0 0 2.48 2.48l4.9-4.9a3.25 3.25 0 0 0-4.6-4.6L4 7.75a4.75 4.75 0 0 0 6.72 6.72l4.2-4.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                        {{ receiptsByEntryId.get(row.entry.id)?.length }}
+                      </span>
+                    </div>
                     <div v-if="row.entry.vendor || row.entry.notes" class="finance-cell-note">
                       <span v-if="row.entry.vendor">{{ row.entry.vendor }}</span>
                       <span v-if="row.entry.vendor && row.entry.notes"> · </span>
@@ -1053,6 +1319,169 @@ function handleRefresh() {
         </section>
       </section>
 
+      <!-- RECEIPTS SECTION -->
+      <section v-else-if="activeSection === 'receipts'" class="finance-stack">
+        <section v-if="canManage" class="finance-panel">
+          <FinanceReceiptUploader
+            :year="year"
+            :entries="allEntries"
+            @uploaded="handleReceiptUploaded"
+            @batch-complete="handleReceiptBatchComplete"
+          />
+        </section>
+
+        <section class="finance-panel finance-stack">
+          <header class="finance-toolbar">
+            <div>
+              <h2 class="finance-panel__title">Uploaded payment receipts</h2>
+              <p class="finance-toolbar__sub finance-tabular">
+                {{ allReceipts.length }} {{ allReceipts.length === 1 ? 'receipt' : 'receipts' }} stored privately
+                <template v-if="allReceipts.filter((item) => !item.entry_id).length > 0">
+                  · {{ allReceipts.filter((item) => !item.entry_id).length }} unlinked
+                </template>
+              </p>
+            </div>
+          </header>
+
+          <div class="finance-filters">
+            <div class="finance-filter-pills" role="group" aria-label="Filter receipts">
+              <button
+                v-for="pill in [
+                  { key: 'all', label: 'All' },
+                  { key: 'unlinked', label: 'Unlinked' },
+                  { key: 'linked', label: 'Linked' },
+                ]"
+                :key="pill.key"
+                type="button"
+                class="finance-filter-pill"
+                :class="{ 'is-active': receiptFilter === pill.key }"
+                :aria-pressed="receiptFilter === pill.key"
+                @click="receiptFilter = pill.key as ReceiptFilter"
+              >
+                {{ pill.label }}
+              </button>
+            </div>
+
+            <input
+              v-model="receiptSearch"
+              type="search"
+              class="finance-search-input"
+              placeholder="Search receipt name, uploader, entry…"
+              aria-label="Search uploaded receipts"
+            >
+          </div>
+
+          <div v-if="receiptsQuery.isPending.value && allReceipts.length === 0" class="finance-empty-box">
+            <p>Loading uploaded receipts…</p>
+          </div>
+
+          <div v-else-if="receiptsQuery.isError.value && allReceipts.length === 0" class="finance-empty-box">
+            <p>Unable to load uploaded receipts.</p>
+            <span>{{ receiptsQuery.error.value instanceof Error ? receiptsQuery.error.value.message : 'Please refresh and try again.' }}</span>
+          </div>
+
+          <div v-else-if="pagedReceipts.length === 0" class="finance-empty-box">
+            <p>{{ allReceipts.length === 0 ? 'No payment receipts uploaded yet.' : 'No receipts match your filter.' }}</p>
+            <span>{{ allReceipts.length === 0 ? 'Upload up to 7 JPG, PNG, WebP, or PDF receipts at a time above.' : 'Adjust the filter or search query to see other receipts.' }}</span>
+          </div>
+
+          <template v-else>
+            <ul class="finance-receipt-grid" aria-label="Uploaded payment receipts">
+              <li
+                v-for="receipt in pagedReceipts"
+                :key="receipt.id"
+                class="finance-receipt-card"
+              >
+                <button
+                  v-if="isFinanceReceiptImageType(receipt.content_type)"
+                  type="button"
+                  class="finance-receipt-card__preview finance-receipt-card__preview-btn"
+                  :aria-label="`Preview ${receipt.file_name}`"
+                  @click="openReceiptPreview(receipt)"
+                >
+                  <img
+                    v-if="receiptPreviewUrls[receipt.id]"
+                    :src="receiptPreviewUrls[receipt.id]"
+                    :alt="receipt.file_name"
+                  >
+                  <div v-else class="finance-receipt-card__placeholder">
+                    <span class="finance-receipt-card__type-badge">
+                      {{ financeReceiptTypeBadge(receipt.content_type) }}
+                    </span>
+                    <small>Click to preview</small>
+                  </div>
+                </button>
+                <a
+                  v-else
+                  :href="annualConferenceFinanceReceiptFileUrl(year, receipt.id)"
+                  class="finance-receipt-card__preview"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  :aria-label="`Open ${receipt.file_name}`"
+                >
+                  <div class="finance-receipt-card__pdf">
+                    <span>PDF</span>
+                    <small>Open document</small>
+                  </div>
+                </a>
+
+                <div class="finance-receipt-card__body">
+                  <strong class="finance-receipt-card__name" :title="receipt.file_name">{{ receipt.file_name }}</strong>
+                  <p class="finance-receipt-card__meta finance-tabular">
+                    {{ formatFinanceReceiptSize(receipt.size_bytes) }} · {{ formatAccraDateTime(receipt.created_at) }}
+                  </p>
+                  <p class="finance-receipt-card__uploader">
+                    Uploaded by {{ receipt.uploaded_by_email }}
+                  </p>
+
+                  <div v-if="canManage && allEntries.length > 0" class="finance-receipt-card__link-select">
+                    <AppDropdown
+                      :model-value="receipt.entry_id ?? ''"
+                      :options="receiptLinkOptions"
+                      :disabled="updatingReceiptId === receipt.id"
+                      density="compact"
+                      aria-label="Linked finance entry"
+                      @update:model-value="handleReceiptEntryChange(receipt.id, $event)"
+                    />
+                  </div>
+                  <p v-else class="finance-receipt-card__linked-text">
+                    {{ receipt.entry_id ? (entryLabelById.get(receipt.entry_id) ?? 'Linked entry') : 'Unlinked receipt' }}
+                  </p>
+
+                  <div class="finance-receipt-card__actions">
+                    <a
+                      :href="annualConferenceFinanceReceiptFileUrl(year, receipt.id)"
+                      class="finance-row-btn finance-receipt-card__btn"
+                      download
+                    >
+                      Download
+                    </a>
+                    <button
+                      v-if="canManage"
+                      type="button"
+                      class="finance-row-btn finance-receipt-card__btn finance-receipt-card__btn--danger"
+                      @click="requestDeleteReceipt(receipt)"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              </li>
+            </ul>
+
+            <AppPagination
+              :page="receiptPage"
+              :page-count="receiptPageCount"
+              :total="filteredReceipts.length"
+              :range-start="(receiptPage - 1) * PAGE_SIZE + 1"
+              :range-end="Math.min(receiptPage * PAGE_SIZE, filteredReceipts.length)"
+              item-label="receipts"
+              @update:page="receiptPage = $event"
+            />
+          </template>
+        </section>
+      </section>
+
       <!-- LIVE TICKETS SECTION -->
       <section v-else class="finance-panel finance-stack">
         <header class="finance-toolbar">
@@ -1161,12 +1590,95 @@ function handleRefresh() {
 
     <FinanceEntryDrawer
       :open="drawerOpen"
+      :year="year"
       :mode="drawerMode"
       :initial-kind="drawerInitialKind"
       :entry="editingEntry"
+      :receipts="editingEntryReceipts"
+      :can-manage-receipts="canManage"
       :saving="saveEntryMutation.isPending.value"
       @close="drawerOpen = false"
       @submit="saveEntryMutation.mutate($event)"
+      @receipt-uploaded="handleReceiptUploaded"
+      @preview-receipt="openReceiptPreview"
+      @delete-receipt="requestDeleteReceipt"
+    />
+
+    <Teleport to="body">
+      <Transition name="finance-lightbox">
+        <div
+          v-if="previewingReceipt"
+          class="finance-receipt-lightbox"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="`Receipt preview: ${previewingReceipt.file_name}`"
+          @click.self="closeReceiptPreview"
+        >
+          <div class="finance-receipt-lightbox__panel">
+            <header class="finance-receipt-lightbox__head">
+              <div class="finance-receipt-lightbox__meta">
+                <strong :title="previewingReceipt.file_name">{{ previewingReceipt.file_name }}</strong>
+                <span class="finance-tabular">
+                  {{ formatFinanceReceiptSize(previewingReceipt.size_bytes) }} · {{ formatAccraDateTime(previewingReceipt.created_at) }}
+                </span>
+              </div>
+              <div class="finance-receipt-lightbox__actions">
+                <a
+                  :href="annualConferenceFinanceReceiptFileUrl(year, previewingReceipt.id)"
+                  class="finance-row-btn finance-receipt-lightbox__download"
+                  download
+                >
+                  Download
+                </a>
+                <button
+                  type="button"
+                  class="finance-receipt-lightbox__close"
+                  aria-label="Close receipt preview"
+                  @click="closeReceiptPreview"
+                >
+                  ×
+                </button>
+              </div>
+            </header>
+
+            <div class="finance-receipt-lightbox__stage">
+              <p v-if="previewLoading" class="finance-receipt-lightbox__state">
+                Loading receipt…
+              </p>
+              <div v-else-if="previewError" class="finance-receipt-lightbox__state">
+                <p>{{ previewError }}</p>
+                <button
+                  type="button"
+                  class="finance-row-btn"
+                  @click="loadReceiptPreview(previewingReceipt)"
+                >
+                  Try again
+                </button>
+              </div>
+              <img
+                v-else-if="receiptPreviewUrls[previewingReceipt.id]"
+                :src="receiptPreviewUrls[previewingReceipt.id]"
+                :alt="previewingReceipt.file_name"
+                class="finance-receipt-lightbox__img"
+              >
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
+    <ConfirmDialog
+      :open="deletingReceiptTarget !== null"
+      title="Remove payment receipt"
+      :message="deletingReceiptTarget ? `Remove ${deletingReceiptTarget.file_name}? This deletes the stored file permanently.` : ''"
+      confirm-label="Remove receipt"
+      busy-label="Removing…"
+      :busy="deleteReceiptMutation.isPending.value"
+      danger
+      mobile-sheet
+      above-drawer
+      @cancel="deletingReceiptTarget = null"
+      @confirm="confirmDeleteReceipt"
     />
       </div>
     </div>
@@ -1926,8 +2438,326 @@ function handleRefresh() {
 }
 
 .finance-cell-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
   font-weight: 700;
   color: #111111;
+}
+
+.finance-receipt-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border: 1px solid #e0ddd4;
+  border-radius: 999px;
+  background: #faf9f5;
+  padding: 1px 7px;
+  color: #555555;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.finance-receipt-count svg {
+  width: 12px;
+  height: 12px;
+}
+
+.finance-receipt-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (max-width: 1024px) {
+  .finance-receipt-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.finance-receipt-card {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  border: 1px solid #e0ddd4;
+  border-radius: 8px;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.finance-receipt-card__preview {
+  display: grid;
+  width: 100%;
+  height: 140px;
+  place-items: center;
+  border: 0;
+  border-bottom: 1px solid #efece3;
+  background: #faf9f5;
+  padding: 0;
+  overflow: hidden;
+  text-decoration: none;
+}
+
+.finance-receipt-card__preview-btn {
+  cursor: pointer;
+  transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .finance-receipt-card__preview-btn:hover {
+    background: #f4f1e8;
+  }
+}
+
+.finance-receipt-card__preview-btn:focus-visible {
+  outline: 2px solid #e8117f;
+  outline-offset: -2px;
+}
+
+.finance-receipt-card__preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.finance-receipt-card__placeholder,
+.finance-receipt-card__pdf {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+}
+
+.finance-receipt-card__type-badge {
+  border: 1px solid #dcd7ca;
+  border-radius: 6px;
+  background: #ffffff;
+  padding: 4px 10px;
+  color: #111111;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.finance-receipt-card__placeholder small {
+  color: #6b6860;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.finance-receipt-card__pdf span {
+  border: 1px solid #f0c9c5;
+  border-radius: 6px;
+  background: #fff5f5;
+  padding: 4px 10px;
+  color: #b42318;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.finance-receipt-card__pdf small {
+  color: #6b6860;
+  font-size: 12px;
+}
+
+.finance-receipt-card__body {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 12px 14px 14px;
+}
+
+.finance-receipt-card__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #111111;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.finance-receipt-card__meta,
+.finance-receipt-card__uploader,
+.finance-receipt-card__linked-text {
+  margin: 0;
+  color: #6b6860;
+  font-size: 12px;
+}
+
+.finance-receipt-card__uploader {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.finance-receipt-card__link-select {
+  margin-top: 4px;
+}
+
+.finance-receipt-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.finance-receipt-card__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  text-decoration: none;
+}
+
+.finance-receipt-card__btn--danger {
+  color: #b42318;
+}
+
+.finance-receipt-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--layer-app-modal, 60) + 10);
+  display: grid;
+  place-items: center;
+  background: rgb(17 17 17 / 64%);
+  padding: 16px;
+}
+
+.finance-receipt-lightbox__panel {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: min(860px, 100%);
+  max-height: min(90dvh, 780px);
+  border: 1px solid #e0ddd4;
+  border-radius: 10px;
+  background: #ffffff;
+  overflow: hidden;
+  box-shadow: 0 20px 50px rgb(17 17 17 / 24%);
+}
+
+.finance-receipt-lightbox__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid #e0ddd4;
+  padding: 12px 16px;
+}
+
+.finance-receipt-lightbox__meta {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.finance-receipt-lightbox__meta strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #111111;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.finance-receipt-lightbox__meta span {
+  color: #6b6860;
+  font-size: 12px;
+}
+
+.finance-receipt-lightbox__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.finance-receipt-lightbox__download {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.finance-receipt-lightbox__close {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border: 1px solid #d8d4c8;
+  border-radius: 6px;
+  background: #faf9f5;
+  color: #111111;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform 120ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.finance-receipt-lightbox__close:active {
+  transform: scale(0.97);
+}
+
+.finance-receipt-lightbox__close:focus-visible {
+  outline: 2px solid #e8117f;
+  outline-offset: 2px;
+}
+
+.finance-receipt-lightbox__stage {
+  display: grid;
+  place-items: center;
+  min-height: 240px;
+  overflow: auto;
+  background: #f5f2e8;
+  padding: 16px;
+}
+
+.finance-receipt-lightbox__img {
+  display: block;
+  max-width: 100%;
+  max-height: calc(min(90dvh, 780px) - 100px);
+  width: auto;
+  height: auto;
+  border-radius: 6px;
+  object-fit: contain;
+}
+
+.finance-receipt-lightbox__state {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  margin: 0;
+  color: #555555;
+  font-size: 14px;
+  text-align: center;
+}
+
+.finance-receipt-lightbox__state p {
+  margin: 0;
+  color: #b42318;
+  font-weight: 600;
+}
+
+.finance-lightbox-enter-active,
+.finance-lightbox-leave-active {
+  transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.finance-lightbox-enter-active .finance-receipt-lightbox__panel,
+.finance-lightbox-leave-active .finance-receipt-lightbox__panel {
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.finance-lightbox-enter-from,
+.finance-lightbox-leave-to {
+  opacity: 0;
+}
+
+.finance-lightbox-enter-from .finance-receipt-lightbox__panel,
+.finance-lightbox-leave-to .finance-receipt-lightbox__panel {
+  transform: scale(0.97);
 }
 
 .finance-cell-note {
@@ -2412,6 +3242,14 @@ function handleRefresh() {
     width: 100%;
   }
 
+  .finance-receipt-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .finance-receipt-card__btn {
+    min-height: 44px;
+  }
+
   .finance-loading-grid,
   .finance-loading-charts {
     grid-template-columns: minmax(0, 1fr);
@@ -2425,7 +3263,13 @@ function handleRefresh() {
   .finance-mobile-btn,
   .finance-ticket-card__action,
   .finance-paystack-switch__track,
-  .finance-paystack-switch__thumb {
+  .finance-paystack-switch__thumb,
+  .finance-receipt-card__preview-btn,
+  .finance-receipt-lightbox__close,
+  .finance-lightbox-enter-active,
+  .finance-lightbox-leave-active,
+  .finance-lightbox-enter-active .finance-receipt-lightbox__panel,
+  .finance-lightbox-leave-active .finance-receipt-lightbox__panel {
     transition: none;
   }
 

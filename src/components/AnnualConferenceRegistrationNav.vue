@@ -5,14 +5,14 @@ import { annualConferencePath } from '@/src/annual-conference';
 import WorkspaceSectionNav from '@/src/components/WorkspaceSectionNav.vue';
 
 const props = defineProps<{
-  active: 'summary' | 'guests' | 'form' | 'emails' | 'blasts' | 'community';
+  active: 'summary' | 'check-in' | 'form' | 'emails' | 'blasts' | 'community';
   sections: readonly string[];
 }>();
 const route = useRoute();
 const year = computed(() => String(route.params.year ?? '2026'));
 const tabs = computed(() => [
     { key: 'summary', label: 'Summary', icon: 'summary' },
-    { key: 'guests', label: 'Guests', icon: 'guests' },
+    { key: 'check-in', label: 'Check-in', icon: 'check-in' },
     { key: 'form', label: 'Form & capacity', icon: 'form' },
     { key: 'emails', label: 'Emails', icon: 'emails' },
     { key: 'community', label: 'Community seats', icon: 'community' },
@@ -27,7 +27,7 @@ const sectionItems = computed(() => tabs.value.map(tab => ({
 <template>
   <header class="registration-page-header">
     <h1>Registration</h1>
-    <p>Manage capacity, guests, and confirmations for DevCon{{ year.slice(-2) }}.</p>
+    <p>Manage capacity, check-in, and confirmations for DevCon{{ year.slice(-2) }}.</p>
   </header>
   <WorkspaceSectionNav :active="active" label="Registration sections" :items="sectionItems">
     <template #icon="{ item: tab }">
@@ -36,8 +36,9 @@ const sectionItems = computed(() => tabs.value.map(tab => ({
           <rect x="3" y="3" width="5.5" height="5.5" rx="1" /><rect x="11.5" y="3" width="5.5" height="5.5" rx="1" />
           <rect x="3" y="11.5" width="5.5" height="5.5" rx="1" /><rect x="11.5" y="11.5" width="5.5" height="5.5" rx="1" />
         </template>
-        <template v-else-if="tab.icon === 'guests'">
-          <circle cx="7.25" cy="7" r="2.5" /><path d="M2.75 16.25c.45-2.35 2.15-3.75 4.5-3.75s4.05 1.4 4.5 3.75M13.25 4.75a2.25 2.25 0 0 1 0 4.5M14.25 12.75c1.6.3 2.65 1.4 3 3.5" />
+        <template v-else-if="tab.icon === 'check-in'">
+          <path d="M3.5 7V5a1.5 1.5 0 0 1 1.5-1.5h2M13 3.5h2A1.5 1.5 0 0 1 16.5 5v2M16.5 13v2a1.5 1.5 0 0 1-1.5 1.5h-2M7 16.5H5A1.5 1.5 0 0 1 3.5 15v-2" />
+          <path d="m7.25 10.25 2 2 3.75-4" />
         </template>
         <template v-else-if="tab.icon === 'form'">
           <rect x="4" y="2.75" width="12" height="14.5" rx="1.5" /><path d="M7 7h6M7 10.25h6M7 13.5h3.5" />

@@ -1,4 +1,6 @@
 import { protectedFetch } from './admin-session-signal';
+import { uploadMultipart } from './upload-multipart';
+import type { AnnualConferenceFinanceReceipt } from '@/lib/annual-conference-finance-receipts';
 import type {
   Event,
   EventSubmission,
@@ -548,6 +550,7 @@ export const queryKeys = {
   eventSubmissions: (status: EventSubmissionQueueFilter | 'all') => ['event-submissions', status] as const,
   annualConferenceWorkPlan: (year: string) => ['annual-conference-work-plan', year] as const,
   annualConferenceFinance: (year: string) => ['annual-conference-finance', year] as const,
+  annualConferenceFinanceReceipts: (year: string) => ['annual-conference-finance-receipts', year] as const,
   annualConferenceTicketing: (year: string) => ['annual-conference-ticketing', year] as const,
   annualConferenceTicketOrders: (year: string, page: number, view: AnnualConferenceTicketOrderView = 'all') => ['annual-conference-ticket-orders', year, page, view] as const,
   annualConferenceWebsiteMerch: (year: string) => ['annual-conference-website-merch', year] as const,
@@ -1372,11 +1375,23 @@ export class WebsiteSponsorProgrammeConflictError extends Error {
   }
 }
 
+export interface AnnualConferenceWebsiteMerchItem {
+  id: string;
+  kind: 'shirt' | 'tote';
+  name: string;
+  description: string;
+  material: string;
+  detail: string;
+  imageUrl: string | null;
+  imageVersion: string | null;
+}
+
 export interface AnnualConferenceWebsiteMerchResponse {
   year: number;
   visible: boolean;
   updatedAt: string | null;
   updatedBy: string | null;
+  items: AnnualConferenceWebsiteMerchItem[];
 }
 
 export function fetchAnnualConferenceWebsiteMerch(year: string) {
@@ -1394,6 +1409,31 @@ export function updateAnnualConferenceWebsiteMerch(year: string, visible: boolea
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ visible }),
+    },
+  );
+}
+
+export function uploadAnnualConferenceWebsiteMerchImage(year: string, itemId: string, file: File) {
+  const formData = new FormData();
+
+  formData.append('image', file);
+
+  return fetchJson<{ item: AnnualConferenceWebsiteMerchItem }>(
+    `/api/annual-conference/${encodeURIComponent(year)}/website-merch/items/${encodeURIComponent(itemId)}/image`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      body: formData,
+    },
+  );
+}
+
+export function clearAnnualConferenceWebsiteMerchImage(year: string, itemId: string) {
+  return fetchJson<{ item: AnnualConferenceWebsiteMerchItem }>(
+    `/api/annual-conference/${encodeURIComponent(year)}/website-merch/items/${encodeURIComponent(itemId)}/image`,
+    {
+      method: 'DELETE',
+      credentials: 'include',
     },
   );
 }
@@ -1675,4 +1715,73 @@ export function cancelAnnualConferenceIncomeExpectation(
       body: JSON.stringify(input),
     },
   );
+}
+
+export function fetchAnnualConferenceFinanceReceipts(year: string, entryId?: string) {
+  const query = entryId ? `?entryId=${encodeURIComponent(entryId)}` : '';
+
+  return fetchJson<{ receipts: AnnualConferenceFinanceReceipt[] }>(
+    `/api/annual-conference/${encodeURIComponent(year)}/finance/receipts${query}`,
+    { credentials: 'include' },
+  );
+}
+
+export function uploadAnnualConferenceFinanceReceipt(
+  year: string,
+  file: File,
+  options: {
+    entryId?: string | null;
+    notes?: string | null;
+    onProgress?: (percent: number | null) => void;
+  } = {},
+) {
+  const body = new FormData();
+
+  body.append('file', file);
+  if (options.entryId) body.append('entry_id', options.entryId);
+  if (options.notes?.trim()) body.append('notes', options.notes.trim());
+
+  return uploadMultipart<{ receipt: AnnualConferenceFinanceReceipt }>(
+    `/api/annual-conference/${encodeURIComponent(year)}/finance/receipts`,
+    body,
+    { onProgress: options.onProgress },
+  );
+}
+
+export function updateAnnualConferenceFinanceReceipt(
+  year: string,
+  receiptId: string,
+  input: { entry_id?: string | null; notes?: string | null },
+) {
+  return fetchJson<{ receipt: AnnualConferenceFinanceReceipt }>(
+    `/api/annual-conference/${encodeURIComponent(year)}/finance/receipts/${encodeURIComponent(receiptId)}`,
+    {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function deleteAnnualConferenceFinanceReceipt(year: string, receiptId: string) {
+  return fetchJson<{ ok: true }>(
+    `/api/annual-conference/${encodeURIComponent(year)}/finance/receipts/${encodeURIComponent(receiptId)}`,
+    {
+      method: 'DELETE',
+      credentials: 'include',
+    },
+  );
+}
+
+export function annualConferenceFinanceReceiptFileUrl(
+  year: string,
+  receiptId: string,
+  options: { inline?: boolean } = {},
+): string {
+  const path = `/api/annual-conference/${encodeURIComponent(year)}/finance/receipts/${encodeURIComponent(receiptId)}/file${options.inline ? '?inline=1' : ''}`;
+  const apiBase = import.meta.env.VITE_API_BASE_URL?.replace(/\/+$/, '');
+  const splitApi = import.meta.env.VITE_FORCE_API_BASE_URL === 'true' && apiBase;
+
+  return splitApi ? `${apiBase}${path}` : path;
 }

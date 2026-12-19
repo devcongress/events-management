@@ -81,7 +81,7 @@ const talkSections: Record<string, string> = {
 };
 const registrationSections: Record<string, string> = {
   summary: 'Summary',
-  guests: 'Guests',
+  'check-in': 'Check-in',
   form: 'Form & capacity',
   emails: 'Emails',
   blasts: 'Blasts',
@@ -300,7 +300,9 @@ function conferenceBreadcrumbs(
       if (!canLink(path)) return [];
       const raw = scalar(query.section);
       const allowed = Object.keys(registrationSections).filter((key) => (key !== 'community' || year === '2026')
-        && hasAnyAnnualConferenceCapability(capabilities, [`registration.${key}.view` as AnnualConferenceCapability]));
+        && hasAnyAnnualConferenceCapability(capabilities, [
+          (key === 'check-in' ? 'ticketing.check_in' : `registration.${key}.view`) as AnnualConferenceCapability,
+        ]));
       const section = raw && allowed.includes(raw) ? raw : allowed[0] ?? 'summary';
 
       return [overviewCrumb, { label: 'Registration', to: { path, query: { section: allowed[0] ?? 'summary' } } }, { label: registrationSections[section] }];
@@ -384,7 +386,9 @@ function conferenceBreadcrumbs(
     if (!canLink(path)) return [];
     const raw = scalar(query.section);
     const allowed = Object.keys(registrationSections).filter((key) => (key !== 'community' || year === '2026')
-      && hasAnyAnnualConferenceCapability(capabilities, [`registration.${key}.view` as AnnualConferenceCapability]));
+      && hasAnyAnnualConferenceCapability(capabilities, [
+        (key === 'check-in' ? 'ticketing.check_in' : `registration.${key}.view`) as AnnualConferenceCapability,
+      ]));
     const section = raw && allowed.includes(raw) ? raw : allowed[0] ?? 'summary';
 
     return [...base, { label: 'Registration', ...(section === allowed[0] ? {} : { to: { path, query: { section: allowed[0] ?? 'summary' } } }) }, { label: registrationSections[section] }];

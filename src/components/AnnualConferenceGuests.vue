@@ -521,16 +521,43 @@ onBeforeUnmount(() => {
             class="check-in-text-button"
             :disabled="statusBusy || busy"
             @click="toggleCheckInOverride(true)"
-          >{{ statusBusy ? 'Opening…' : 'Open check-in now' }}</button>
+          >
+            <svg class="check-in-btn-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <rect x="4" y="9" width="12" height="8" rx="1.5" />
+              <path d="M7 9V6.5a3 3 0 0 1 5.65-1.4" />
+            </svg>
+            <span>{{ statusBusy ? 'Opening…' : 'Open check-in now' }}</span>
+          </button>
           <button
             v-else-if="canCheckIn && isOwner && checkInOverrideOpen"
             type="button"
             class="check-in-text-button"
             :disabled="statusBusy || busy"
             @click="toggleCheckInOverride(false)"
-          >{{ statusBusy ? 'Updating…' : 'Return to 5:00 AM schedule' }}</button>
-          <button type="button" class="check-in-text-button" :disabled="rosterLoading" @click="refreshAfterAdmission">{{ rosterLoading ? 'Refreshing…' : 'Refresh' }}</button>
-          <button v-if="canCheckIn" type="button" class="check-in-scan-button" :disabled="busy || managementBusy || (!checkInOpen && !scannerOpen)" @click="scannerOpen ? closeScanner() : openScanner()">{{ scannerOpen ? 'Close scanner' : 'Scan with camera' }}</button>
+          >
+            <svg class="check-in-btn-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <circle cx="10" cy="10" r="7" />
+              <path d="M10 6v4l2.5 1.5" />
+            </svg>
+            <span>{{ statusBusy ? 'Updating…' : 'Return to 5:00 AM schedule' }}</span>
+          </button>
+          <button type="button" class="check-in-text-button" :disabled="rosterLoading" @click="refreshAfterAdmission">
+            <svg :class="['check-in-btn-icon', { 'check-in-btn-icon--spin': rosterLoading }]" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path d="M16.25 10a6.25 6.25 0 1 1-1.6-4.18" />
+              <path d="M16.25 3.75v2.75H13.5" />
+            </svg>
+            <span>{{ rosterLoading ? 'Refreshing…' : 'Refresh' }}</span>
+          </button>
+          <button v-if="canCheckIn" type="button" class="check-in-scan-button" :disabled="busy || managementBusy || (!checkInOpen && !scannerOpen)" @click="scannerOpen ? closeScanner() : openScanner()">
+            <svg v-if="scannerOpen" class="check-in-btn-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path d="M5 5l10 10M15 5 5 15" />
+            </svg>
+            <svg v-else class="check-in-btn-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path d="M3.5 7V5a1.5 1.5 0 0 1 1.5-1.5h2M13 3.5h2A1.5 1.5 0 0 1 16.5 5v2M16.5 13v2a1.5 1.5 0 0 1-1.5 1.5h-2M7 16.5H5A1.5 1.5 0 0 1 3.5 15v-2" />
+              <rect x="7" y="7" width="6" height="6" rx="1" />
+            </svg>
+            <span>{{ scannerOpen ? 'Close scanner' : 'Scan with camera' }}</span>
+          </button>
         </div>
       </div>
       <p v-if="canCheckIn && (!checkInOpen || checkInOverrideOpen)" class="check-in-safety-note" role="status">{{ checkInNotice }}</p>
@@ -838,6 +865,10 @@ onBeforeUnmount(() => {
 }
 
 .check-in-scan-button, .check-in-manual-submit, .check-in-admit-button, .check-in-email-search, .check-in-text-button, .guest-status-filter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   min-height: 44px;
   padding: 8px 12px;
   border: 1px solid #d6d2c8;
@@ -849,6 +880,26 @@ onBeforeUnmount(() => {
   font-weight: 600;
   text-transform: uppercase;
   transition: transform 120ms cubic-bezier(.4, 0, .2, 1);
+}
+
+.check-in-btn-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.check-in-btn-icon--spin {
+  animation: check-in-spin 0.8s linear infinite;
+}
+
+@keyframes check-in-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .guest-status-filter--active {
@@ -888,6 +939,9 @@ button:active:not(:disabled) {
   }
   button:active:not(:disabled) {
     transform: none;
+  }
+  .check-in-btn-icon--spin {
+    animation: none;
   }
 }
 </style>

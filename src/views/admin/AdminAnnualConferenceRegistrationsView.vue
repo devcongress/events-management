@@ -35,7 +35,7 @@ const activeSection = computed(() => {
   const section = route.query.section;
 
   return typeof section === 'string' && sections.value.some((item) => item === section)
-    ? section as 'summary' | 'guests' | 'form' | 'emails' | 'community' | 'blasts'
+    ? section as 'summary' | 'check-in' | 'form' | 'emails' | 'community' | 'blasts'
     : sections.value[0] ?? 'summary';
 });
 const message = ref('');
@@ -83,16 +83,16 @@ const workPlan = useQuery({
 });
 const capabilities = computed(() => workPlan.data.value?.permissions.capabilities ?? []);
 const can = (capability: Parameters<typeof hasAnyAnnualConferenceCapability>[1][number]) => hasAnyAnnualConferenceCapability(capabilities.value, [capability]);
-const sections = computed<Array<'summary' | 'guests' | 'form' | 'emails' | 'community' | 'blasts'>>(() => [
+const sections = computed<Array<'summary' | 'check-in' | 'form' | 'emails' | 'community' | 'blasts'>>(() => [
   ...(can('registration.summary.view') ? ['summary' as const] : []),
-  ...(can('registration.guests.view') ? ['guests' as const] : []),
+  ...(can('ticketing.check_in') ? ['check-in' as const] : []),
   ...(can('registration.form.view') ? ['form' as const] : []),
   ...(can('registration.emails.view') ? ['emails' as const] : []),
   ...(year.value === '2026' && can('registration.community.view') ? ['community' as const] : []),
   ...(can('registration.blasts.view') ? ['blasts' as const] : []),
 ]);
 const canManageRegistration = computed(() => can('registration.form.manage'));
-const canViewRegistration = computed(() => ['summary', 'guests', 'form'].includes(activeSection.value) && sections.value.includes(activeSection.value));
+const canViewRegistration = computed(() => ['summary', 'form'].includes(activeSection.value) && sections.value.includes(activeSection.value));
 const canCancelRegistration = computed(() => can('registration.guests.manage'));
 const ticketing = useQuery({
   queryKey: computed(() => ['conference-registration-capacity', year.value]),
@@ -391,10 +391,7 @@ async function mutate(path: string, body: unknown, success: string, method = 'PO
           <p v-if="error" role="alert" class="text-dc-pink">{{ error }}</p>
         </ConfirmDialog>
       </section>
-      <AnnualConferenceGuests v-if="activeSection === 'guests'" :registrations="guests"
-        :refresh-registrations="() => registrations.refetch()" :management-busy="busy" :allow-recovery="owner && canCancelRegistration"
-        :registration-only="true" :allow-cancellation="canCancelRegistration"
-        @cancel="cancellation = $event" @recover="error = ''; recovery = $event" />
+      <AnnualConferenceGuests v-if="activeSection === 'check-in'" />
       <ConfirmDialog :open="Boolean(recovery)" :title="'Recover ' + (recovery?.name ?? '') + '’s registration?'" message="Create a fresh registration using this guest’s saved details. Older waitlisted guests keep priority. A new admission QR or waitlist notice will be queued for email. The cancelled registration and its old QR remain cancelled." confirm-label="Recover and queue email" :busy="busy" @cancel="error = ''; recovery = null" @confirm="recovery && mutate('/' + recovery.id + '/recover', { confirmed: true }, 'Registration recovered.')">
         <p v-if="error" role="alert" class="text-dc-pink">{{ error }}</p>
       </ConfirmDialog>

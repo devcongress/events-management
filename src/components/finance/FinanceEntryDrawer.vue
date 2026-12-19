@@ -2,6 +2,14 @@
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import AppDropdown from '@/src/components/AppDropdown.vue';
 import AppDatePicker from '@/src/components/ui/AppDatePicker.vue';
+import FinanceReceiptUploader from '@/src/components/finance/FinanceReceiptUploader.vue';
+import { annualConferenceFinanceReceiptFileUrl } from '@/src/lib/api';
+import {
+  financeReceiptTypeBadge,
+  formatFinanceReceiptSize,
+  isFinanceReceiptImageType,
+  type AnnualConferenceFinanceReceipt,
+} from '@/lib/annual-conference-finance-receipts';
 import {
   ANNUAL_CONFERENCE_FINANCE_CATEGORIES,
   ANNUAL_CONFERENCE_FINANCE_CATEGORY_LABELS,
@@ -17,15 +25,21 @@ import {
 
 const props = defineProps<{
   open: boolean;
+  year: string;
   mode: 'create' | 'edit';
   initialKind: AnnualConferenceFinanceEntryKind;
   entry?: AnnualConferenceFinanceEntry | null;
+  receipts?: AnnualConferenceFinanceReceipt[];
+  canManageReceipts?: boolean;
   saving: boolean;
 }>();
 
 const emit = defineEmits<{
   close: [];
   submit: [payload: { entryId?: string; input: AnnualConferenceFinanceEntryInput }];
+  'receipt-uploaded': [receipt: AnnualConferenceFinanceReceipt];
+  'preview-receipt': [receipt: AnnualConferenceFinanceReceipt];
+  'delete-receipt': [receipt: AnnualConferenceFinanceReceipt];
 }>();
 
 const titleInput = ref<HTMLInputElement | null>(null);
@@ -420,6 +434,72 @@ function handleSubmit() {
                   placeholder="Payment breakdown, receipt reference, or breakdown like 12 volunteers x GHS 150"
                 />
               </label>
+
+              <section v-if="mode === 'edit' && entry" class="finance-drawer-receipts">
+                <div class="finance-drawer-receipts__head">
+                  <span class="editorial-label">Payment receipts</span>
+                  <span class="finance-drawer-receipts__count">
+                    {{ (receipts ?? []).length }} {{ (receipts ?? []).length === 1 ? 'file' : 'files' }}
+                  </span>
+                </div>
+
+                <ul v-if="(receipts ?? []).length > 0" class="finance-drawer-receipt-list">
+                  <li
+                    v-for="receipt in receipts"
+                    :key="receipt.id"
+                    class="finance-drawer-receipt-item"
+                  >
+                    <button
+                      v-if="isFinanceReceiptImageType(receipt.content_type)"
+                      type="button"
+                      class="finance-drawer-receipt-item__link finance-drawer-receipt-item__btn"
+                      @click="emit('preview-receipt', receipt)"
+                    >
+                      <span class="finance-drawer-receipt-item__thumb">
+                        <span class="finance-drawer-receipt-item__badge">
+                          {{ financeReceiptTypeBadge(receipt.content_type) }}
+                        </span>
+                      </span>
+                      <span class="finance-drawer-receipt-item__info">
+                        <strong>{{ receipt.file_name }}</strong>
+                        <span>{{ formatFinanceReceiptSize(receipt.size_bytes) }} · Tap to preview</span>
+                      </span>
+                    </button>
+                    <a
+                      v-else
+                      :href="annualConferenceFinanceReceiptFileUrl(year, receipt.id)"
+                      class="finance-drawer-receipt-item__link"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <span class="finance-drawer-receipt-item__thumb">
+                        <span class="finance-drawer-receipt-item__pdf">PDF</span>
+                      </span>
+                      <span class="finance-drawer-receipt-item__info">
+                        <strong>{{ receipt.file_name }}</strong>
+                        <span>{{ formatFinanceReceiptSize(receipt.size_bytes) }}</span>
+                      </span>
+                    </a>
+                    <button
+                      v-if="canManageReceipts"
+                      type="button"
+                      class="finance-drawer-receipt-item__remove"
+                      :aria-label="`Remove ${receipt.file_name}`"
+                      @click="emit('delete-receipt', receipt)"
+                    >
+                      Remove
+                    </button>
+                  </li>
+                </ul>
+
+                <FinanceReceiptUploader
+                  v-if="canManageReceipts"
+                  :year="year"
+                  :locked-entry-id="entry.id"
+                  compact
+                  @uploaded="emit('receipt-uploaded', $event)"
+                />
+              </section>
             </div>
 
             <footer class="finance-drawer-footer">
@@ -793,6 +873,127 @@ function handleSubmit() {
     display: grid;
     grid-template-columns: 1fr 1fr;
   }
+}
+
+.finance-drawer-receipts {
+  display: grid;
+  gap: 10px;
+  border-top: 1px solid #efece3;
+  padding-top: 16px;
+}
+
+.finance-drawer-receipts__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.finance-drawer-receipts__count {
+  color: #6b6860;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.finance-drawer-receipt-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.finance-drawer-receipt-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid #e6e2d8;
+  border-radius: 6px;
+  background: #faf9f5;
+  padding: 8px 10px;
+}
+
+.finance-drawer-receipt-item__link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+  color: inherit;
+  text-decoration: none;
+}
+
+.finance-drawer-receipt-item__btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.finance-drawer-receipt-item__thumb {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 1px solid #e0ddd4;
+  border-radius: 5px;
+  background: #ffffff;
+  overflow: hidden;
+  flex: none;
+}
+
+.finance-drawer-receipt-item__badge {
+  color: #3f3d38;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.finance-drawer-receipt-item__pdf {
+  color: #b42318;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.finance-drawer-receipt-item__info {
+  display: grid;
+  min-width: 0;
+}
+
+.finance-drawer-receipt-item__info strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #111111;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.finance-drawer-receipt-item__info span {
+  color: #6b6860;
+  font-size: 12px;
+}
+
+.finance-drawer-receipt-item__remove {
+  min-height: 36px;
+  border: 1px solid #e0ddd4;
+  border-radius: 6px;
+  background: #ffffff;
+  padding: 0 10px;
+  color: #b42318;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  flex: none;
+}
+
+.finance-drawer-receipt-item__remove:focus-visible,
+.finance-drawer-receipt-item__link:focus-visible {
+  outline: 2px solid #e8117f;
+  outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {

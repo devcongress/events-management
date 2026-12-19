@@ -271,6 +271,7 @@ import { registerDevcon26CompleteTestCheckout } from '@/server/routes/devcon26-c
 import { COMPLETE_TEST_CHECKOUT_PATH, completeTestConfiguration } from '@/lib/devcon26-complete-test-checkout';
 import { registerAnnualConferenceTicketingRoutes } from '@/server/routes/annual-conference-ticketing';
 import { registerAnnualConferenceFinanceRoutes } from '@/server/routes/annual-conference-finance';
+import { registerAnnualConferenceFinanceReceiptRoutes } from '@/server/routes/annual-conference-finance-receipts';
 import { registerAnnualConferenceFlexibleOperationsRoutes } from '@/server/routes/annual-conference-flexible-operations';
 import { registerAnnualConferenceComplimentaryRoutes } from '@/server/routes/annual-conference-complimentary';
 import { registerAnnualConferenceFlexibleRefundRoutes } from '@/server/routes/annual-conference-flexible-refunds';
@@ -389,6 +390,7 @@ app.use('*', async (c, next) => {
 });
 
 const API_BODY_MAX_BYTES = 7 * 1024 * 1024;
+const FINANCE_RECEIPT_UPLOAD_MAX_BYTES = 8 * 1024 * 1024 + 256 * 1024;
 const PUBLIC_JSON_BODY_MAX_BYTES = 64 * 1024;
 const FLEXIBLE_CHECKOUT_BODY_MAX_BYTES = 512 * 1024;
 const PUBLIC_EVENT_SUBMISSION_COVER_MAX_BYTES = 5 * 1024 * 1024 + 64 * 1024;
@@ -408,10 +410,15 @@ function bodyLimitForPayloadMethods(maxSize: number) {
 }
 
 const apiBodyLimit = bodyLimitForPayloadMethods(API_BODY_MAX_BYTES);
+const financeReceiptUploadBodyLimit = bodyLimitForPayloadMethods(FINANCE_RECEIPT_UPLOAD_MAX_BYTES);
+const FINANCE_RECEIPT_UPLOAD_PATH = /^\/api\/annual-conference\/\d{4}\/finance\/receipts$/;
 
 app.use('/api/*', (c, next) => {
   // The Telegram route authenticates before reading and applies its own smaller limit.
   if (c.req.method === 'POST' && c.req.path === '/api/webhooks/telegram/devcon26-tickets') return next();
+  if (c.req.method === 'POST' && FINANCE_RECEIPT_UPLOAD_PATH.test(c.req.path)) {
+    return financeReceiptUploadBodyLimit(c, next);
+  }
 
   return apiBodyLimit(c, next);
 });
@@ -1135,6 +1142,7 @@ function registrationCorsOrigin(origin: string | undefined, c: Context): string 
 
 const websiteSpeakerPhotoPath = /^\/api\/public\/annual-conference\/2026\/speakers\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/photo$/i;
 const websiteSponsorLogoPath = /^\/api\/public\/annual-conference\/2026\/sponsors\/[a-z0-9][a-z0-9_-]{0,63}\/logo$/;
+const websiteMerchImagePath = /^\/api\/public\/annual-conference\/2026\/merch\/[a-z0-9][a-z0-9_-]{0,63}\/image$/;
 const programmeSpeakerPhotoPath = /^\/api\/public\/annual-conference\/2026\/programme\/speakers\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/photo$/i;
 const publicMeetupMediaPath = /^\/api\/public\/media\/meetup-media\/.+$/;
 
@@ -1146,10 +1154,14 @@ function isWebsiteSponsorReadPath(path: string): boolean {
   return path === '/api/public/annual-conference/2026/sponsors' || websiteSponsorLogoPath.test(path);
 }
 
+function isWebsiteMerchReadPath(path: string): boolean {
+  return path === '/api/public/annual-conference/2026/merch' || websiteMerchImagePath.test(path);
+}
+
 function isPublicReadApiPath(path: string): boolean {
   return isWebsiteSpeakerReadPath(path)
     || isWebsiteSponsorReadPath(path)
-    || path === '/api/public/annual-conference/2026/merch'
+    || isWebsiteMerchReadPath(path)
     || publicMeetupMediaPath.test(path)
     || path === '/api/public/annual-conference/2026/attendance-counter'
     || path === '/api/public/annual-conference/2026/programme'
@@ -1272,7 +1284,7 @@ export function isUnauthenticatedApiRequest(path: string, method: string): boole
     || ((method === 'GET' || method === 'HEAD') && (
     isWebsiteSpeakerReadPath(path)
     || isWebsiteSponsorReadPath(path)
-    || path === '/api/public/annual-conference/2026/merch'
+    || isWebsiteMerchReadPath(path)
     || publicMeetupMediaPath.test(path)
     || path === '/api/public/annual-conference/2026/attendance-counter'
     || path === '/api/public/annual-conference/2026/programme'
@@ -1652,6 +1664,7 @@ app.use('/api/public/*', async (c, next) => {
     const validPhotoRevision = (
       websiteSpeakerPhotoPath.test(c.req.path)
       || websiteSponsorLogoPath.test(c.req.path)
+      || websiteMerchImagePath.test(c.req.path)
       || programmeSpeakerPhotoPath.test(c.req.path)
     ) && /^\?v=[A-Za-z0-9_-]{16}$/.test(search);
     const validMeetupMediaRevision = publicMeetupMediaPath.test(c.req.path)
@@ -5516,6 +5529,7 @@ registerAnnualConferenceAttendanceCounter(app);
 registerDevcon26CompleteTestCheckout(app);
 registerAnnualConferenceTicketingRoutes(app);
 registerAnnualConferenceFinanceRoutes(app);
+registerAnnualConferenceFinanceReceiptRoutes(app);
 registerAnnualConferenceFlexibleOperationsRoutes(app);
 registerAnnualConferenceComplimentaryRoutes(app);
 registerAnnualConferenceFlexibleRefundRoutes(app);

@@ -10,6 +10,11 @@ Historical schema migrations retained in the database inventory:
 - `20260808070000_annual_conference_income_lifecycle.sql`
 - `20260808150000_integrity_hardening.sql`
 - `20261219020000_annual_conference_finance_reopen.sql`
+- `20261219040000_annual_conference_finance_receipts.sql`
+
+## Payment receipts (Phase 1)
+
+Organizers with `finance.manage` can upload up to 7 payment receipt files at a time (JPG, PNG, WebP, or PDF, up to 8 MiB per file) from the **Receipts** section or directly inside an entry in `FinanceEntryDrawer.vue`. Large receipt photos are downscaled and compressed in the browser (`src/lib/finance-receipt-image-compress.ts`, 2000 px max edge) before upload while PDFs stay untouched. Uploads stream with per-file and overall progress bars, validate file magic bytes on the server, store objects in the private Supabase Storage bucket `annual-conference-finance-receipts`, and record metadata in `annual_conference_finance_receipts` with optional linking (`entry_id`) to an expense or income entry. Users with `finance.view` preview image receipts on demand in a session-cached lightbox and download receipts through authenticated `no-store` server routes, avoiding eager Storage egress when opening the Receipts tab. Apply `20261219040000_annual_conference_finance_receipts.sql` before enabling receipt storage in production.
 
 ## Access
 

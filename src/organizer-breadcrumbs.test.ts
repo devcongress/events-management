@@ -212,7 +212,7 @@ describe('conference breadcrumb context', () => {
 
   it('links phone ticketing and registration subsections to same-year parent views', () => {
     const ticketing = resolve('admin-annual-conference-ticketing', { params: { year: '2027' }, phone: true, query: { section: 'orders' } });
-    const registration = resolve('admin-annual-conference-registrations', { params: { year }, phone: true, query: { section: 'guests' } });
+    const registration = resolve('admin-annual-conference-registrations', { params: { year }, phone: true, query: { section: 'check-in' } });
 
     expect(ticketing).toEqual([
       { label: 'Overview', to: { path: adminPath('mobile/annual-conference/2027'), query: { section: 'overview' } } },
@@ -222,7 +222,7 @@ describe('conference breadcrumb context', () => {
     expect(registration).toEqual([
       { label: 'Overview', to: { path: adminPath('mobile/annual-conference/2026'), query: { section: 'overview' } } },
       { label: 'Registration', to: { path: annualConferencePath('registrations', year), query: { section: 'summary' } } },
-      { label: 'Guests' },
+      { label: 'Check-in' },
     ]);
     expect(resolve('admin-annual-conference-ticketing', { params: { year: '2027' }, phone: true, query: { section: 'delivery' } }).at(-1)).toEqual({ label: 'Delivery' });
   });
