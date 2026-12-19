@@ -472,6 +472,8 @@ async function journey(
       body = { count: 25, source: "ticket_count", baseline: 20, purchases: 5 };
     } else if (request.method() === "GET" && url.pathname === "/api/annual-conference/2026/website-merch") {
       body = { year: 2026, visible: false, updatedAt: null, updatedBy: null };
+    } else if (request.method() === "GET" && url.pathname === "/api/annual-conference/2026/website-merch/orders") {
+      body = { year: 2026, orders: [] };
     } else if (request.method() === "GET" && [
       "/api/annual-conference/2026/programme/speakers",
       "/api/annual-conference/2027/programme/speakers",
