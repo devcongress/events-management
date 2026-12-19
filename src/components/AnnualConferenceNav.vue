@@ -12,6 +12,7 @@ import {
   RESTRICTED_CONFERENCE_HOME,
   restrictedConferencePlaces,
   canCreateConferenceBadge,
+  canViewConferenceRegistrationPass,
   canManageWebsiteSponsors,
 } from '@/src/annual-conference';
 import {
@@ -111,9 +112,15 @@ const canViewSpeakers = computed(() => hasAnyAnnualConferenceCapability(
 const registrationTarget = computed(() => annualConferenceRegistrationTarget(capabilities.value, year.value));
 const links = computed<AnnualConferenceNavLink[]>(() => isRestricted.value ? [
   { href: RESTRICTED_CONFERENCE_HOME, label: 'Your access', icon: 'overview' },
+  ...(sessionQuery.data.value?.authenticated && canViewConferenceRegistrationPass(year.value, sessionQuery.data.value.user?.role)
+    ? [{ href: annualConferencePath('pass', year.value), label: 'My QR pass', icon: 'tickets' as const }]
+    : []),
   ...restrictedConferencePlaces(year.value, capabilities.value),
 ] : [
   { href: annualConferencePath('', year.value), label: 'Overview', icon: 'overview' },
+  ...(sessionQuery.data.value?.authenticated && canViewConferenceRegistrationPass(year.value, sessionQuery.data.value.user?.role)
+    ? [{ href: annualConferencePath('pass', year.value), label: 'My QR pass', icon: 'tickets' as const }]
+    : []),
   ...(sessionQuery.data.value?.authenticated && canCreateConferenceBadge(year.value, sessionQuery.data.value.user?.role)
     ? [{ href: `${annualConferencePath('', year.value)}?section=badge`, label: 'Conference badge', icon: 'tickets' as const }]
     : []),
@@ -128,7 +135,14 @@ const links = computed<AnnualConferenceNavLink[]>(() => isRestricted.value ? [
   ...(sessionQuery.data.value?.authenticated && canManageWebsiteSponsors(year.value, sessionQuery.data.value.user?.role)
     ? [{ href: annualConferencePath('sponsors', year.value), label: 'Sponsors', icon: 'finance' as const }]
     : []),
+  ...(hasAnyAnnualConferenceCapability(capabilities.value, ['finance.view'])
+    ? [{ href: annualConferencePath('finance', year.value), label: 'Finance', icon: 'finance' as const }]
+    : []),
   ...(registrationTarget.value ? [{ href: registrationTarget.value, label: 'Registration', icon: 'tickets' as const }] : []),
+  ...(hasAnyAnnualConferenceCapability(capabilities.value, ['ticketing.check_in'])
+    && registrationTarget.value !== annualConferencePath('check-in', year.value)
+    ? [{ href: annualConferencePath('check-in', year.value), label: 'Check-in', icon: 'tickets' as const }]
+    : []),
   ...(hasAnyAnnualConferenceCapability(capabilities.value, TICKETING_VIEW_CAPABILITIES)
     ? [{ href: annualConferencePath('ticketing', year.value), label: 'Ticketing', icon: 'tickets' as const }]
     : []),
@@ -231,10 +245,6 @@ function submitEdition() {
 
 function isActive(href: string): boolean {
   if (href === `${annualConferencePath('', year.value)}?section=badge`) return route.path === annualConferencePath('', year.value) && route.query.section === 'badge';
-
-  if (href === registrationTarget.value && route.path === annualConferencePath('check-in', year.value)) {
-    return true;
-  }
 
   if (href === annualConferencePath('', year.value)) {
     return route.path === href && route.query.section !== 'badge';

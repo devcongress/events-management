@@ -122,7 +122,7 @@ describe("admin API role policy", () => {
     ]);
     expect(
       adminRolesForApiRequest("/api/annual-conference/2026/finance", "GET"),
-    ).toEqual(["owner", "organizer"]);
+    ).toEqual(["owner", "organizer", "member"]);
     expect(
       adminRolesForApiRequest("/api/annual-conference/2026/finance", "GET"),
     ).not.toContain("volunteer");
@@ -213,6 +213,18 @@ describe("admin API role policy", () => {
         "GET",
       ),
     ).not.toContain("volunteer");
+    expect(
+      adminRolesForApiRequest(
+        "/api/annual-conference/2026/check-in/status",
+        "PATCH",
+      ),
+    ).toEqual(["owner"]);
+    expect(
+      adminRolesForApiRequest(
+        "/api/annual-conference/2026/check-in/tickets/20000000-0000-4000-8000-000000000001",
+        "DELETE",
+      ),
+    ).toEqual(["owner"]);
   });
 
   it("admits delegated campaign and reviewer requests to their handler authorization", () => {

@@ -408,6 +408,11 @@ export const router = createRouter({
       },
     },
     {
+      path: adminPath("annual-conference/:year(\\d{4})/pass"),
+      name: "admin-annual-conference-pass",
+      component: () => import("./views/admin/AdminAnnualConferencePassView.vue"),
+    },
+    {
       path: adminPath("annual-conference/:year(\\d{4})/check-in"),
       name: "admin-annual-conference-check-in",
       component: () => import("./views/admin/AdminAnnualConferenceCheckInView.vue"),
@@ -415,11 +420,6 @@ export const router = createRouter({
         if (readOrganizerSessionLock() || restrictedConferenceSession()) return true;
 
         const year = String(to.params.year);
-        const target = await annualConferenceRegistrationRouteTarget(year);
-
-        if (target === annualConferencePath("registrations", year)) {
-          return { path: target, query: { section: "guests" } };
-        }
 
         return await canOpenAnnualConferenceCheckInRoute(to.params.year)
           ? true
@@ -462,6 +462,20 @@ export const router = createRouter({
       path: adminPath("annual-conference/:year(\\d{4})/sponsors"),
       name: "admin-annual-conference-sponsors",
       component: () => import("./views/admin/AdminAnnualConferenceSponsorsView.vue"),
+    },
+    {
+      path: adminPath("annual-conference/:year(\\d{4})/finance"),
+      name: "admin-annual-conference-finance",
+      component: () => import("./views/admin/AdminAnnualConferenceFinanceView.vue"),
+      beforeEnter: async (to) => {
+        if (readOrganizerSessionLock() || restrictedConferenceSession()) return true;
+
+        const year = String(to.params.year);
+
+        return await canOpenAnnualConferenceFinanceRoute(year)
+          ? true
+          : annualConferencePath("", year);
+      },
     },
     {
       path: adminPath("annual-conference/:year(\\d{4})/ticketing"),
@@ -652,6 +666,19 @@ async function canOpenAnnualConferenceTicketingRoute(year: string): Promise<bool
   }
 }
 
+async function canOpenAnnualConferenceFinanceRoute(year: string): Promise<boolean> {
+  try {
+    const workspace = await queryClient.fetchQuery({
+      queryKey: queryKeys.annualConferenceWorkPlan(year),
+      queryFn: () => fetchAnnualConferenceWorkPlan(year),
+    });
+
+    return hasAnyAnnualConferenceCapability(workspace.permissions.capabilities, ['finance.view']);
+  } catch {
+    return false;
+  }
+}
+
 function restrictedConferenceSession() {
   return queryClient.getQueryData<AdminSessionResponse>(queryKeys.adminSession)?.user?.role === 'member';
 }
@@ -660,6 +687,8 @@ async function restrictedConferenceRoute(to: { path: string; params: Record<stri
   if (to.path === RESTRICTED_CONFERENCE_HOME) return true;
   if (typeof to.params.year !== 'string') return RESTRICTED_CONFERENCE_HOME;
   const year = to.params.year;
+
+  if (year === '2026' && to.path === annualConferencePath('pass', year)) return true;
 
   try {
     const access = await queryClient.fetchQuery({
@@ -746,7 +775,8 @@ router.beforeEach(async (to, from) => {
       to.name !== "admin-annual-conference-volunteer-display" &&
       to.name !== "admin-annual-conference-registrations" &&
       to.name !== "admin-annual-conference-ticketing" &&
-      to.name !== "admin-annual-conference-check-in"
+      to.name !== "admin-annual-conference-check-in" &&
+      to.name !== "admin-annual-conference-pass"
     ) {
       if (
         viewportRedirect?.path.startsWith(
@@ -825,7 +855,8 @@ router.beforeEach(async (to, from) => {
         to.name !== "admin-annual-conference-volunteer-display" &&
         to.name !== "admin-annual-conference-registrations" &&
         to.name !== "admin-annual-conference-ticketing" &&
-        to.name !== "admin-annual-conference-check-in"
+        to.name !== "admin-annual-conference-check-in" &&
+        to.name !== "admin-annual-conference-pass"
       ) {
         if (
           viewportRedirect?.path.startsWith(

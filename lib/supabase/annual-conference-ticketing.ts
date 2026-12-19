@@ -1,5 +1,13 @@
 import type { Context } from 'hono';
 import {
+  accraDateKey,
+  ANNUAL_CONFERENCE_FINANCE_CURRENCY,
+  emptyLiveTicketFinance,
+  type AnnualConferenceFinanceLiveTickets,
+  type AnnualConferenceFinanceTicketDailyPoint,
+  type AnnualConferenceFinanceTicketSale,
+} from '@/lib/annual-conference-finance';
+import {
   defaultAnnualConferenceTicketingSettings,
   summarizeAnnualConferenceTicketingInventory,
   ticketTiersForPrices,
@@ -869,4 +877,165 @@ export async function retrySupabaseAnnualConferenceTicketEmailDelivery(input: {
   if (!result.data) throw new Error('Ticket email retry did not return a delivery.');
 
   return ticketEmailDeliveryForOperator(result.data as unknown as AnnualConferenceTicketEmailDeliveryRow);
+}
+
+interface LivePaidTicketFinanceOrderRow {
+  id: string;
+  purchaser_name: string | null;
+  quantity: number;
+  ticket_amount_minor?: number | null;
+  amount_minor?: number | null;
+  currency?: string | null;
+  payment_reference?: string | null;
+  paid_at?: string | null;
+  created_at: string;
+  provider?: string | null;
+}
+
+export async function getSupabaseAnnualConferenceLiveTicketFinance(
+  editionId: string,
+  c?: Context,
+): Promise<AnnualConferenceFinanceLiveTickets | null> {
+  if (!isSupabaseRuntimeEnabled(c)) return null;
+
+  const client = getSupabaseAdminClient(c);
+  const rawOrders: LivePaidTicketFinanceOrderRow[] = [];
+  let from = 0;
+
+  while (true) {
+    const page = await client.from('annual_conference_ticket_orders')
+      .select('id, purchaser_name, quantity, ticket_amount_minor, amount_minor, currency, payment_reference, paid_at, created_at, provider')
+      .eq('edition_id', editionId)
+      .eq('status', 'paid')
+      .eq('payment_mode', 'live')
+      .order('paid_at', { ascending: false, nullsFirst: false })
+      .order('created_at', { ascending: false })
+      .range(from, from + INVENTORY_PAGE_SIZE - 1);
+
+    if (page.error) throw new Error(page.error.message);
+    const rows = (page.data ?? []) as unknown as LivePaidTicketFinanceOrderRow[];
+
+    rawOrders.push(...rows);
+    if (rows.length < INVENTORY_PAGE_SIZE) break;
+    from += INVENTORY_PAGE_SIZE;
+  }
+
+  const paidOrders = rawOrders.filter((row) => {
+    const baseAmount = typeof row.ticket_amount_minor === 'number'
+      ? row.ticket_amount_minor
+      : typeof row.amount_minor === 'number'
+        ? row.amount_minor
+        : 0;
+    const providerOk = !row.provider || row.provider.toLowerCase() === 'paystack';
+
+    return providerOk && baseAmount > 0;
+  });
+
+  if (paidOrders.length === 0) return emptyLiveTicketFinance();
+
+  const orderIds = paidOrders.map((row) => row.id);
+  const refundedByOrder = new Map<string, number>();
+
+  for (let start = 0; start < orderIds.length; start += REFUND_LOOKUP_CHUNK_SIZE) {
+    const chunk = orderIds.slice(start, start + REFUND_LOOKUP_CHUNK_SIZE);
+    let refundFrom = 0;
+
+    while (true) {
+      const refundPage = await client.from('annual_conference_flexible_ticket_refunds')
+        .select('order_id, amount_minor')
+        .in('order_id', chunk)
+        .eq('status', 'refunded')
+        .range(refundFrom, refundFrom + INVENTORY_PAGE_SIZE - 1);
+
+      if (refundPage.error) throw new Error(refundPage.error.message);
+      const refundRows = (refundPage.data ?? []) as unknown as FlexibleTicketRefundRow[];
+
+      for (const refund of refundRows) {
+        const current = refundedByOrder.get(refund.order_id) ?? 0;
+
+        refundedByOrder.set(refund.order_id, current + Math.max(0, refund.amount_minor));
+      }
+
+      if (refundRows.length < INVENTORY_PAGE_SIZE) break;
+      refundFrom += INVENTORY_PAGE_SIZE;
+    }
+  }
+
+  const sales: AnnualConferenceFinanceTicketSale[] = [];
+  const dailyMap = new Map<string, { orders_count: number; tickets_count: number; amount_minor: number }>();
+  let paidOrdersCount = 0;
+  let paidTicketsCount = 0;
+  let ticketProceedsMinor = 0;
+  let refundedMinorTotal = 0;
+  let lastPaidAt: string | null = null;
+
+  for (const row of paidOrders) {
+    const ticketAmountMinor = Math.max(
+      0,
+      typeof row.ticket_amount_minor === 'number'
+        ? row.ticket_amount_minor
+        : typeof row.amount_minor === 'number'
+          ? row.amount_minor
+          : 0,
+    );
+    const refundedMinor = Math.min(ticketAmountMinor, refundedByOrder.get(row.id) ?? 0);
+    const netAmountMinor = Math.max(0, ticketAmountMinor - refundedMinor);
+    const paidAt = row.paid_at ?? row.created_at;
+
+    refundedMinorTotal += refundedMinor;
+    if (netAmountMinor <= 0) continue;
+
+    paidOrdersCount += 1;
+    paidTicketsCount += Math.max(0, Number(row.quantity) || 0);
+    ticketProceedsMinor += netAmountMinor;
+    if (!lastPaidAt || paidAt > lastPaidAt) lastPaidAt = paidAt;
+
+    const dateKey = accraDateKey(paidAt);
+    const bucket = dailyMap.get(dateKey) ?? { orders_count: 0, tickets_count: 0, amount_minor: 0 };
+
+    bucket.orders_count += 1;
+    bucket.tickets_count += Math.max(0, Number(row.quantity) || 0);
+    bucket.amount_minor += netAmountMinor;
+    dailyMap.set(dateKey, bucket);
+
+    sales.push({
+      id: row.id,
+      purchaser_name: row.purchaser_name?.trim() || 'Website buyer',
+      quantity: Math.max(0, Number(row.quantity) || 0),
+      ticket_amount_minor: ticketAmountMinor,
+      refunded_minor: refundedMinor,
+      net_amount_minor: netAmountMinor,
+      currency: ANNUAL_CONFERENCE_FINANCE_CURRENCY,
+      payment_reference: row.payment_reference ?? null,
+      paid_at: paidAt,
+    });
+  }
+
+  sales.sort((a, b) => b.paid_at.localeCompare(a.paid_at));
+
+  let runningCumulative = 0;
+  const dailySeries: AnnualConferenceFinanceTicketDailyPoint[] = Array.from(dailyMap.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, point]) => {
+      runningCumulative += point.amount_minor;
+
+      return {
+        date,
+        orders_count: point.orders_count,
+        tickets_count: point.tickets_count,
+        amount_minor: point.amount_minor,
+        cumulative_amount_minor: runningCumulative,
+      };
+    });
+
+  return {
+    paid_orders_count: paidOrdersCount,
+    paid_tickets_count: paidTicketsCount,
+    ticket_proceeds_minor: ticketProceedsMinor,
+    refunded_minor: refundedMinorTotal,
+    average_order_minor: paidOrdersCount > 0 ? Math.round(ticketProceedsMinor / paidOrdersCount) : 0,
+    last_paid_at: lastPaidAt,
+    daily_series: dailySeries,
+    recent_orders: sales.slice(0, 50),
+  };
 }

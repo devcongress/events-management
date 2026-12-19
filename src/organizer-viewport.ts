@@ -37,8 +37,10 @@ export interface OrganizerViewportRedirectTarget {
 type OrganizerRouteQuery = Record<string, unknown>;
 
 const PHONE_ALLOWED_ADMIN_ROUTE_NAMES = new Set([
+  "admin-annual-conference-pass",
   "admin-annual-conference-programme",
   "admin-annual-conference-sponsors",
+  "admin-annual-conference-finance",
   "admin-annual-conference-ticketing",
   "admin-annual-conference-speakers",
   "admin-annual-conference-check-in",

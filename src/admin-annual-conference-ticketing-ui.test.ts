@@ -27,10 +27,9 @@ const mobileSource = readFileSync(
 );
 
 describe('annual conference ticketing operations UI', () => {
-  it('removes the retired Finance navigation and route from conference UI', () => {
-    expect(navSource).not.toContain("label: 'Finance'");
-    expect(mobileSource).not.toContain("<span>Finance</span>");
-    expect(routerSource).not.toContain('admin-annual-conference-finance');
+  it('wires Finance navigation and route under conference capabilities', () => {
+    expect(navSource).toContain("label: 'Finance'");
+    expect(routerSource).toContain('admin-annual-conference-finance');
   });
 
   it('keeps check-in independent and opens Ticketing for any section viewer', () => {

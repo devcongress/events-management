@@ -513,6 +513,7 @@ export interface Database {
           website_merch_visible: boolean;
           website_merch_updated_at: string | null;
           website_merch_updated_by: string | null;
+          check_in_override_open: boolean;
           created_at: string;
           updated_at: string;
         };
@@ -531,6 +532,7 @@ export interface Database {
           website_merch_visible?: boolean;
           website_merch_updated_at?: string | null;
           website_merch_updated_by?: string | null;
+          check_in_override_open?: boolean;
           created_at?: string;
           updated_at?: string;
         };
@@ -549,6 +551,7 @@ export interface Database {
           website_merch_visible?: boolean;
           website_merch_updated_at?: string | null;
           website_merch_updated_by?: string | null;
+          check_in_override_open?: boolean;
           created_at?: string;
           updated_at?: string;
         };
@@ -973,6 +976,8 @@ export interface Database {
           description: string;
           amount_minor: number;
           original_amount_minor: number;
+          paid_amount_minor: number;
+          display_order: number;
           currency: string;
           status: string;
           source_type: string;
@@ -993,6 +998,8 @@ export interface Database {
           description: string;
           amount_minor: number;
           original_amount_minor: number;
+          paid_amount_minor?: number;
+          display_order?: number;
           currency?: string;
           status: string;
           source_type?: string;
@@ -1013,6 +1020,8 @@ export interface Database {
           description?: string;
           amount_minor?: number;
           original_amount_minor?: number;
+          paid_amount_minor?: number;
+          display_order?: number;
           currency?: string;
           status?: string;
           source_type?: string;

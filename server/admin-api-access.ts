@@ -27,8 +27,10 @@ const MEMBERSHIP_ENABLE_PATH = /^\/api\/admin\/organizers\/[^/]+\/enable$/;
 const MEMBERSHIP_PERMANENT_REMOVE_PATH =
   /^\/api\/admin\/organizers\/[^/]+\/permanent$/;
 const RESTRICTED_CONFERENCE_ROLES: AdminRole[] = ['owner', 'organizer', 'volunteer', 'member'];
+const FINANCE_CONFERENCE_ROLES: AdminRole[] = ['owner', 'organizer', 'member'];
 // These route families enforce their precise edition capability in their handlers.
 const DELEGATED_CONFERENCE_PATH = /^\/api\/annual-conference\/\d{4}\/(?:programme|speaker-outcomes|speaker-updates|speakers|speaker-submissions|speaker-headshots|volunteer-follow-up|phases|registrations)(?:\/.*)?$/;
+const FINANCE_CONFERENCE_PATH = /^\/api\/annual-conference\/\d{4}\/finance(?:\/.*)?$/;
 const DELEGATED_TICKETING_PATH = /^\/api\/annual-conference\/\d{4}\/ticketing\/(?:test-coupons|complimentary|flexible)(?:\/.*)?$/;
 const RESTRICTED_READ_PATH = /^\/api\/annual-conference\/\d{4}\/(?:work-plan(?:\/[^/]+\/resources)?|task-members|team|volunteer-applications|volunteer-follow-up\/reviews|speakers|speaker-headshots\/[^/]+\/photo|ticketing(?:\/(?:orders|sponsor-allocations|email-deliveries))?|registrations|check-in\/attendees)$/;
 const RESTRICTED_WRITE_PATHS = [
@@ -68,6 +70,9 @@ export function adminRolesForApiRequest(
     || (method === 'GET' && VOLUNTEER_FOLLOW_UP_REVIEW_UPDATE_PATH.test(path))) {
     return ORGANIZER_ROLES;
   }
+  if (FINANCE_CONFERENCE_PATH.test(path) && ['GET', 'POST', 'PATCH', 'PUT', 'DELETE'].includes(method)) {
+    return FINANCE_CONFERENCE_ROLES;
+  }
   if ((DELEGATED_CONFERENCE_PATH.test(path) || DELEGATED_TICKETING_PATH.test(path)) && ['GET', 'POST', 'PATCH', 'PUT', 'DELETE'].includes(method)) {
     return RESTRICTED_CONFERENCE_ROLES;
   }
@@ -77,6 +82,9 @@ export function adminRolesForApiRequest(
     return RESTRICTED_CONFERENCE_ROLES;
   }
   if (method === 'POST' && path === LOGOUT_PATH) return RESTRICTED_CONFERENCE_ROLES;
+  if (method === 'GET' && /^\/api\/annual-conference\/\d{4}\/registration-pass$/.test(path)) {
+    return RESTRICTED_CONFERENCE_ROLES;
+  }
   if (method === 'GET' && (path === '/api/annual-conference/my-access' || RESTRICTED_READ_PATH.test(path))) {
     return [...adminRolesForLegacyApiRequest(path, method), 'member'];
   }
@@ -94,6 +102,13 @@ function adminRolesForLegacyApiRequest(path: string, method: string): AdminRole[
 
   if (method === 'POST' && /^\/api\/annual-conference\/\d{4}\/(?:ticketing\/check-in|check-in\/(?:search|admit))$/.test(path)) {
     return CONFERENCE_MEMBER_ROLES;
+  }
+
+  if (
+    (method === 'PATCH' && /^\/api\/annual-conference\/\d{4}\/check-in\/status$/.test(path))
+    || (method === 'DELETE' && /^\/api\/annual-conference\/\d{4}\/check-in\/tickets\/[^/]+$/.test(path))
+  ) {
+    return OWNER_ROLES;
   }
   if (
     (method === 'GET' && path === '/api/admin/access-requests')

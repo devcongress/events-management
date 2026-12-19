@@ -282,6 +282,7 @@ const phoneConferenceRoute = computed(() => phoneViewport.value && typeof route.
   'admin-annual-conference-sponsors',
   'admin-annual-conference-speakers',
   'admin-annual-conference-ticketing',
+  'admin-annual-conference-pass',
   'admin-annual-conference-check-in',
   'admin-annual-conference-registrations',
 ].includes(route.name));

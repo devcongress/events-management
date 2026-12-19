@@ -12,7 +12,7 @@ import AppDatePicker from '@/src/components/ui/AppDatePicker.vue';
 import { createAnnualConferenceEdition, fetchAdminOrganizers, fetchAdminSession, fetchAnnualConferenceEditions, fetchAnnualConferenceWorkPlan, queryKeys } from '@/src/lib/api';
 import { notify } from '@/src/lib/notify';
 import { adminPath } from '@/src/admin-routes';
-import { ACTIVE_ANNUAL_CONFERENCE_EDITION, annualConferencePath, annualConferenceRegistrationTarget, canCreateConferenceBadge, canManageWebsiteSponsors, mobileAnnualConferencePath } from '@/src/annual-conference';
+import { ACTIVE_ANNUAL_CONFERENCE_EDITION, annualConferencePath, annualConferenceRegistrationTarget, canCreateConferenceBadge, canManageWebsiteSponsors, canViewConferenceRegistrationPass, mobileAnnualConferencePath } from '@/src/annual-conference';
 import { organizerConferenceContextQuery, organizerMobileConferenceSection } from '@/src/organizer-viewport';
 import { hasAnyAnnualConferenceCapability, VOLUNTEER_SECTION_CAPABILITIES } from '@/lib/annual-conference-capabilities';
 import { TICKETING_VIEW_CAPABILITIES } from '@/src/ticketing-navigation';
@@ -21,6 +21,7 @@ const menuIcons: Record<string, string> = {
   overview: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   tasks: 'M5 6h14v14H5zM8 3h8v5H8zM8 12l2 2 4-4M8 17h7',
   badge: 'M5 4h14v16H5zM8 8h8M8 12h8M8 16h5',
+  pass: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2v2h-2zM14 18h6v2h-6z',
   volunteers: 'M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM16 10a2.5 2.5 0 1 0 0-5M3 19c0-3 2-5 5-5s5 2 5 5M13 14c3 0 5 2 5 5',
   speakers: 'M4 20c.5-3 2.5-5 5.5-5s5 2 5.5 5M9.5 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M17 8h5M19.5 5.5v5',
   registration: 'M4 5h16v14H4zM8 9h8M8 13h5',
@@ -28,6 +29,7 @@ const menuIcons: Record<string, string> = {
   add: 'M12 5v14M5 12h14',
   programme: 'M5 5h14v15H5zM8 3v4M16 3v4M8 10h2M13 10h3M8 14h2M13 14h3M8 18h2M13 18h3',
   sponsors: 'M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8-4.3-4.1 5.9-.9z',
+  finance: 'M3 6h18v12H3zM3 10h18M7 15h4',
   ticketing: 'M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4zM13 7v10',
   home: 'm3 11 9-7 9 7M5 10v10h14V10M9 20v-6h6v6',
   events: 'M4 6h16v14H4zM8 3v6M16 3v6M4 10h16',
@@ -94,8 +96,10 @@ const isMobileWorkspace = computed(() => route.name === 'admin-mobile-annual-con
 const section = computed(() => isMobileWorkspace.value ? organizerMobileConferenceSection(route.query) : null);
 const registration = computed(() => annualConferenceRegistrationTarget(capabilities.value, year.value));
 const canBadge = computed(() => sessionQuery.data.value?.authenticated === true && canCreateConferenceBadge(year.value, sessionQuery.data.value?.user?.role));
+const canPass = computed(() => sessionQuery.data.value?.authenticated === true && canViewConferenceRegistrationPass(year.value, sessionQuery.data.value?.user?.role));
 const canVolunteers = computed(() => year.value === '2026' && hasAnyAnnualConferenceCapability(capabilities.value, VOLUNTEER_SECTION_CAPABILITIES));
 const canSpeakers = computed(() => hasAnyAnnualConferenceCapability(capabilities.value, ['speakers.proposals.view', 'speakers.participation.view', 'speakers.delivery.view', 'speakers.outcomes.view']));
+const canFinance = computed(() => hasAnyAnnualConferenceCapability(capabilities.value, ['finance.view']));
 const canTicketing = computed(() => hasAnyAnnualConferenceCapability(capabilities.value, TICKETING_VIEW_CAPABILITIES));
 const title = computed(() => {
   if (!props.conference) {
@@ -110,9 +114,11 @@ const title = computed(() => {
   if (section.value === 'badge' && canBadge.value) return 'Conference badge';
   if (section.value === 'volunteers') return 'Volunteers';
   if (section.value === 'overview') return 'Overview';
+  if (route.name === 'admin-annual-conference-pass') return 'My QR pass';
   if (route.name === 'admin-annual-conference-programme') return 'Programme';
   if (route.name === 'admin-annual-conference-speakers') return 'Speakers';
   if (route.name === 'admin-annual-conference-sponsors') return 'Sponsors';
+  if (route.name === 'admin-annual-conference-finance') return 'Finance';
   if (route.name === 'admin-annual-conference-ticketing') return 'Ticketing';
   if (route.name === 'admin-annual-conference-check-in') return 'Check-in';
 
@@ -120,6 +126,7 @@ const title = computed(() => {
 });
 const items = computed(() => [
   { key: 'overview', label: 'Overview', icon: 'overview' },
+  ...(canPass.value ? [{ key: 'pass', label: 'QR pass', icon: 'pass' }] : []),
   { key: 'tasks', label: assigned.value ? 'My tasks' : 'Work plan', icon: 'tasks' },
   ...(canVolunteers.value ? [{ key: 'volunteers', label: 'Volunteers', icon: 'volunteers' }] : []),
   ...(canSpeakers.value ? [{ key: 'speakers', label: 'Speakers', icon: 'speakers' }] : []),
@@ -129,7 +136,7 @@ const items = computed(() => [
 
 const visibleItems = computed(() => items.value.slice(0, 4));
 const overflowItems = computed(() => items.value.slice(4));
-const showMore = computed(() => !props.conference || isOrganizer.value || canTicketing.value || overflowItems.value.length > 0
+const showMore = computed(() => !props.conference || isOrganizer.value || canFinance.value || canTicketing.value || overflowItems.value.length > 0
   || (Boolean(registration.value) && !items.value.some(item => item.key === 'registration')));
 
 watch(() => [identity.value, year.value, route.fullPath] as const, () => {
@@ -207,6 +214,11 @@ onUnmounted(() => {
 
 function select(key: string) {
   closeMenu();
+  if (key === 'pass' && canPass.value) {
+    void router.push(annualConferencePath('pass', year.value));
+
+    return;
+  }
   if (key === 'registration' && registration.value) {
     void router.push(registration.value);
 
@@ -274,12 +286,13 @@ function createEdition() {
         v-for="item in visibleItems"
         :key="item.key"
         type="button"
-        :aria-label="item.key === 'badge' ? 'Conference badge' : undefined"
-        :aria-current="section === item.key || (item.key === 'speakers' && title === 'Speakers') || (item.key === 'registration' && (title === 'Registration' || title === 'Check-in')) ? 'page' : undefined"
+        :aria-label="item.key === 'badge' ? 'Conference badge' : item.key === 'pass' ? 'My QR pass' : undefined"
+        :aria-current="section === item.key || (item.key === 'pass' && title === 'My QR pass') || (item.key === 'speakers' && title === 'Speakers') || (item.key === 'registration' && (title === 'Registration' || title === 'Check-in')) ? 'page' : undefined"
         @click="select(item.key)"
       >
         <svg viewBox="0 0 24 24" class="conference-phone-bottom__icon" aria-hidden="true">
           <path v-if="item.icon === 'overview'" d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" />
+          <path v-else-if="item.icon === 'pass'" d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2v2h-2zM14 18h6v2h-6z" />
           <path v-else-if="item.icon === 'tasks'" d="M5 6h14v14H5zM8 3h8v5H8zM8 12l2 2 4-4M8 17h7" />
           <path v-else-if="item.icon === 'volunteers'" d="M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM16 10a2.5 2.5 0 1 0 0-5M3 19c0-3 2-5 5-5s5 2 5 5M13 14c3 0 5 2 5 5" />
           <path v-else-if="item.icon === 'speakers'" d="M4 20c.5-3 2.5-5 5.5-5s5 2 5.5 5M9.5 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M17 8h5M19.5 5.5v5" />
@@ -294,7 +307,7 @@ function createEdition() {
         type="button"
         :aria-expanded="menuOpen"
         aria-controls="conference-phone-more"
-        :aria-current="!section && !items.some(item => item.key === 'speakers' && title === 'Speakers' || item.key === 'registration' && (title === 'Registration' || title === 'Check-in')) ? 'page' : undefined"
+        :aria-current="!section && !items.some(item => (item.key === 'pass' && title === 'My QR pass') || (item.key === 'speakers' && title === 'Speakers') || (item.key === 'registration' && (title === 'Registration' || title === 'Check-in'))) ? 'page' : undefined"
         @click="toggleBottomMenu"
       >
         <svg viewBox="0 0 24 24" class="conference-phone-bottom__icon" aria-hidden="true"><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></svg>
@@ -343,6 +356,7 @@ function createEdition() {
               <button v-for="item in overflowItems" :key="item.key" type="button" @click="select(item.key)"><svg class="conference-phone-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="menuIcons[item.icon]" /></svg><span>{{ item.label }}</span></button>
               <RouterLink v-if="hasAnyAnnualConferenceCapability(capabilities, ['programme.view'])" :to="annualConferencePath('programme', year)" @click="closeMenu()"><svg class="conference-phone-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="menuIcons['programme']" /></svg><span>Programme</span></RouterLink>
               <RouterLink v-if="canManageWebsiteSponsors(year, role ?? undefined)" :to="annualConferencePath('sponsors', year)" @click="closeMenu()"><svg class="conference-phone-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="menuIcons['sponsors']" /></svg><span>Sponsors</span></RouterLink>
+              <RouterLink v-if="canFinance" :to="annualConferencePath('finance', year)" @click="closeMenu()"><svg class="conference-phone-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="menuIcons['finance']" /></svg><span>Finance</span></RouterLink>
               <RouterLink v-if="registration && !items.some(item => item.key === 'registration')" :to="registration" @click="closeMenu()"><svg class="conference-phone-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="menuIcons['registration']" /></svg><span>{{ registration.endsWith('/check-in') ? 'Check-in' : 'Registration' }}</span></RouterLink>
               <RouterLink v-if="canTicketing" :to="annualConferencePath('ticketing', year)" @click="closeMenu()"><svg class="conference-phone-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="menuIcons['ticketing']" /></svg><span>Ticketing</span></RouterLink>
             </nav>

@@ -34,6 +34,19 @@ import type { FeedbackKind, FeedbackStatus } from '@/types/supabase';
 import type { AdminMembershipStatus, AdminRole } from '@/types/supabase';
 import type { AnnualConferenceCapability } from '@/lib/annual-conference-capabilities';
 import type { AnnualConferenceTicketingInventory, AnnualConferenceTicketingSettings } from '@/lib/annual-conference-ticketing';
+import type {
+  AnnualConferenceFinanceBudgetLine,
+  AnnualConferenceFinanceBudgetLineInput,
+  AnnualConferenceFinanceEntry,
+  AnnualConferenceFinanceEntryInput,
+  AnnualConferenceFinanceIncomeAmendment,
+  AnnualConferenceFinanceIncomeCancellationInput,
+  AnnualConferenceFinanceIncomeExpectationAmendmentInput,
+  AnnualConferenceFinanceIncomeReceipt,
+  AnnualConferenceFinanceIncomeReceiptInput,
+  AnnualConferenceFinanceLiveTickets,
+  AnnualConferenceFinanceSummary,
+} from '@/lib/annual-conference-finance';
 
 export interface OverviewRegular {
   key: string;
@@ -534,10 +547,12 @@ export const queryKeys = {
   annualConferenceTaskMembers: (year: string) => ['annual-conference-task-members', year] as const,
   eventSubmissions: (status: EventSubmissionQueueFilter | 'all') => ['event-submissions', status] as const,
   annualConferenceWorkPlan: (year: string) => ['annual-conference-work-plan', year] as const,
+  annualConferenceFinance: (year: string) => ['annual-conference-finance', year] as const,
   annualConferenceTicketing: (year: string) => ['annual-conference-ticketing', year] as const,
   annualConferenceTicketOrders: (year: string, page: number, view: AnnualConferenceTicketOrderView = 'all') => ['annual-conference-ticket-orders', year, page, view] as const,
   annualConferenceWebsiteMerch: (year: string) => ['annual-conference-website-merch', year] as const,
   annualConferenceWebsiteSponsors: (year: string) => ['annual-conference-website-sponsors', year] as const,
+  annualConferenceRegistrationPass: (year: string) => ['annual-conference-registration-pass', year] as const,
   annualConferenceEditions: ['annual-conference-editions'] as const,
   adminSession: ['admin-session'] as const,
   adminOrganizers: ['admin-organizers'] as const,
@@ -1448,6 +1463,37 @@ export function clearAnnualConferenceWebsiteSponsorLogo(year: string, sponsorId:
   );
 }
 
+export interface AnnualConferenceRegistrationPassResponse {
+  edition: {
+    year: number;
+    label: string;
+    name: string;
+    date: string | null;
+    venue: string;
+  };
+  pass: {
+    ticket_id: string;
+    name: string;
+    email: string;
+    role_label: string;
+    status: 'issued' | 'checked_in';
+    checked_in_at: string | null;
+    qr_token: string;
+  };
+  walk_in_registration: {
+    url: string;
+  };
+  can_scan_check_in: boolean;
+  check_in_open: boolean;
+}
+
+export function fetchAnnualConferenceRegistrationPass(year: string) {
+  return fetchJson<AnnualConferenceRegistrationPassResponse>(
+    `/api/annual-conference/${encodeURIComponent(year)}/registration-pass`,
+    { credentials: 'include' },
+  );
+}
+
 export function reorderAnnualConferenceWebsiteSponsors(
   year: string,
   category: 'sponsors' | 'media' | 'community' | 'showcase',
@@ -1499,4 +1545,134 @@ export async function deleteAnnualConferenceWebsiteSponsor(
   }
 
   return { deleted: true, id: payload?.id ?? sponsorId };
+}
+
+export interface AnnualConferenceFinanceResponse {
+  edition_id: string;
+  budgets: AnnualConferenceFinanceBudgetLine[];
+  entries: AnnualConferenceFinanceEntry[];
+  income_amendments: AnnualConferenceFinanceIncomeAmendment[];
+  income_receipts: AnnualConferenceFinanceIncomeReceipt[];
+  live_tickets: AnnualConferenceFinanceLiveTickets;
+  summary: AnnualConferenceFinanceSummary;
+  permissions: {
+    can_manage: boolean;
+  };
+}
+
+export function fetchAnnualConferenceFinance(year: string) {
+  return fetchJson<AnnualConferenceFinanceResponse>(
+    `/api/annual-conference/${encodeURIComponent(year)}/finance`,
+    { credentials: 'include' },
+  );
+}
+
+export function createAnnualConferenceFinanceBudget(
+  year: string,
+  input: AnnualConferenceFinanceBudgetLineInput,
+) {
+  return fetchJson<{ budget: AnnualConferenceFinanceBudgetLine }>(
+    `/api/annual-conference/${encodeURIComponent(year)}/finance/budgets`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function updateAnnualConferenceFinanceBudget(
+  year: string,
+  budgetId: string,
+  input: AnnualConferenceFinanceBudgetLineInput,
+) {
+  return fetchJson<{ budget: AnnualConferenceFinanceBudgetLine }>(
+    `/api/annual-conference/${encodeURIComponent(year)}/finance/budgets/${encodeURIComponent(budgetId)}`,
+    {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function createAnnualConferenceFinanceEntry(
+  year: string,
+  input: AnnualConferenceFinanceEntryInput,
+) {
+  return fetchJson<{ entry: AnnualConferenceFinanceEntry }>(
+    `/api/annual-conference/${encodeURIComponent(year)}/finance/entries`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function updateAnnualConferenceFinanceEntry(
+  year: string,
+  entryId: string,
+  input: AnnualConferenceFinanceEntryInput,
+) {
+  return fetchJson<{ entry: AnnualConferenceFinanceEntry }>(
+    `/api/annual-conference/${encodeURIComponent(year)}/finance/entries/${encodeURIComponent(entryId)}`,
+    {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function amendAnnualConferenceIncomeExpectation(
+  year: string,
+  entryId: string,
+  input: AnnualConferenceFinanceIncomeExpectationAmendmentInput,
+) {
+  return fetchJson<{ entry: AnnualConferenceFinanceEntry }>(
+    `/api/annual-conference/${encodeURIComponent(year)}/finance/entries/${encodeURIComponent(entryId)}/expected`,
+    {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function recordAnnualConferenceIncomeReceipt(
+  year: string,
+  entryId: string,
+  input: Omit<AnnualConferenceFinanceIncomeReceiptInput, 'idempotency_key'> & { idempotency_key?: string },
+) {
+  return fetchJson<{ entry: AnnualConferenceFinanceEntry }>(
+    `/api/annual-conference/${encodeURIComponent(year)}/finance/entries/${encodeURIComponent(entryId)}/receipts`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function cancelAnnualConferenceIncomeExpectation(
+  year: string,
+  entryId: string,
+  input: AnnualConferenceFinanceIncomeCancellationInput,
+) {
+  return fetchJson<{ entry: AnnualConferenceFinanceEntry }>(
+    `/api/annual-conference/${encodeURIComponent(year)}/finance/entries/${encodeURIComponent(entryId)}/cancel`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    },
+  );
 }

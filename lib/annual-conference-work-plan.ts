@@ -38,6 +38,7 @@ export interface AnnualConferenceEdition {
   venue_note: string | null;
   keynote_note: string | null;
   task_creator_email: string;
+  check_in_override_open?: boolean;
   created_at: string;
   updated_at: string;
 }

@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import BoneyardPageSkeleton from '@/src/components/ui/BoneyardPageSkeleton.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { useQuery } from '@tanstack/vue-query';
+import { useQuery, useQueryClient } from '@tanstack/vue-query';
 import { useRoute } from 'vue-router';
 import AppPagination from '@/src/components/AppPagination.vue';
 import AnnualConferenceGuestEmails from '@/src/components/AnnualConferenceGuestEmails.vue';
 import ConfirmDialog from '@/src/components/ui/ConfirmDialog.vue';
 import RegistrationAlphabetFilter from '@/src/components/ui/RegistrationAlphabetFilter.vue';
-import { fetchAnnualConferenceWorkPlan, fetchJson, queryKeys } from '@/src/lib/api';
+import { fetchAdminSession, fetchAnnualConferenceWorkPlan, fetchJson, queryKeys } from '@/src/lib/api';
 import { hasAnyAnnualConferenceCapability } from '@/lib/annual-conference-capabilities';
 import {
   ALL_REGISTRATION_INITIALS,
@@ -47,7 +47,10 @@ type RosterPage = {
 const ROSTER_PAGE_SIZE = 100;
 const DISPLAY_PAGE_SIZE = 8;
 const route = useRoute();
+const queryClient = useQueryClient();
 const year = computed(() => String(route.params.year));
+const session = useQuery({ queryKey: queryKeys.adminSession, queryFn: fetchAdminSession });
+const isOwner = computed(() => session.data.value?.user?.role === 'owner');
 const workPlan = useQuery({
   queryKey: computed(() => queryKeys.annualConferenceWorkPlan(year.value)),
   queryFn: () => fetchAnnualConferenceWorkPlan(year.value),
@@ -59,8 +62,11 @@ const canSeeRegistrations = computed(() => canManageRegistration.value || props.
 const canCancelRegistration = computed(() => props.allowCancellation ?? canManageRegistration.value);
 const canCheckIn = computed(() => !props.registrationOnly && hasAnyAnnualConferenceCapability(capabilities.value, ['ticketing.check_in']));
 const now = ref(new Date());
-const checkInOpen = computed(() => isAnnualConferenceCheckInOpen(workPlan.data.value?.edition.provisional_date, now.value));
-const checkInNotice = computed(() => annualConferenceCheckInNotice(workPlan.data.value?.edition.provisional_date));
+const checkInOverrideOpen = computed(() => Boolean(workPlan.data.value?.edition.check_in_override_open));
+const checkInOpen = computed(() => isAnnualConferenceCheckInOpen(workPlan.data.value?.edition.provisional_date, now.value, checkInOverrideOpen.value));
+const checkInNotice = computed(() => checkInOverrideOpen.value
+  ? 'Check-in is open early by owner override.'
+  : annualConferenceCheckInNotice(workPlan.data.value?.edition.provisional_date));
 let clockTimer: ReturnType<typeof setTimeout> | undefined;
 
 function refreshClock() {
@@ -79,6 +85,7 @@ const scanning = ref(false);
 const rosterLoading = ref(false);
 const emailLookupLoading = ref(false);
 const busy = ref(false);
+const statusBusy = ref(false);
 const pastedCode = ref('');
 const outcome = ref<ScanOutcome | null>(null);
 const error = ref('');
@@ -91,6 +98,7 @@ const page = ref(1);
 const attendees = ref<AttendeeRecord[]>([]);
 const emailResults = ref<AttendeeRecord[] | null>(null);
 const selected = ref<AttendeeRecord | null>(null);
+const undoTarget = ref<AttendeeRecord | null>(null);
 const emailGuest = ref<ConferenceRegistrationGuest | null>(null);
 
 watch(year, () => { emailGuest.value = null; });
@@ -284,6 +292,56 @@ async function admitSelected() {
   }
 }
 
+async function toggleCheckInOverride(open: boolean) {
+  if (!isOwner.value || statusBusy.value) return;
+  statusBusy.value = true;
+  error.value = '';
+  const request = requestGeneration;
+
+  try {
+    await fetchJson<{ check_in_override_open: boolean }>(`/api/annual-conference/${year.value}/check-in/status`, {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ open }),
+    });
+
+    if (request !== requestGeneration) return;
+    await queryClient.invalidateQueries({ queryKey: queryKeys.annualConferenceWorkPlan(year.value) });
+  } catch {
+    if (request !== requestGeneration) return;
+    error.value = 'Unable to update check-in status. Check your connection and try again.';
+  } finally {
+    if (request === requestGeneration) statusBusy.value = false;
+  }
+}
+
+async function undoSelectedCheckIn() {
+  const target = undoTarget.value;
+
+  if (!isOwner.value || !target || busy.value) return;
+  busy.value = true;
+  error.value = '';
+  const request = requestGeneration;
+
+  try {
+    await fetchJson<{ outcome: 'undone' }>(`/api/annual-conference/${year.value}/check-in/tickets/${target.ticket_id}`, {
+      method: 'DELETE',
+      credentials: 'include',
+    });
+
+    if (request !== requestGeneration) return;
+    undoTarget.value = null;
+    outcome.value = null;
+    await refreshAfterAdmission();
+  } catch {
+    if (request !== requestGeneration) return;
+    error.value = 'Unable to undo check-in right now. Check your connection and try again.';
+  } finally {
+    if (request === requestGeneration) busy.value = false;
+  }
+}
+
 async function submitCode(value: string) {
   if (!checkInOpen.value || busy.value) return;
   const token = conferenceQrToken(value);
@@ -316,6 +374,56 @@ async function submitCode(value: string) {
   } catch {
     if (request !== requestGeneration) return;
     error.value = 'Admission was not confirmed. Check your connection and retry; do not admit yet.';
+  } finally {
+    if (request === requestGeneration) busy.value = false;
+  }
+}
+
+async function toggleCheckInOverride(open: boolean) {
+  if (!isOwner.value || statusBusy.value) return;
+  statusBusy.value = true;
+  error.value = '';
+  const request = requestGeneration;
+
+  try {
+    await fetchJson<{ check_in_override_open: boolean }>(`/api/annual-conference/${year.value}/check-in/status`, {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ open }),
+    });
+
+    if (request !== requestGeneration) return;
+    await queryClient.invalidateQueries({ queryKey: queryKeys.annualConferenceWorkPlan(year.value) });
+  } catch {
+    if (request !== requestGeneration) return;
+    error.value = 'Unable to update check-in status. Check your connection and try again.';
+  } finally {
+    if (request === requestGeneration) statusBusy.value = false;
+  }
+}
+
+async function undoSelectedCheckIn() {
+  const target = undoTarget.value;
+
+  if (!isOwner.value || !target || busy.value) return;
+  busy.value = true;
+  error.value = '';
+  const request = requestGeneration;
+
+  try {
+    await fetchJson<{ outcome: 'undone' }>(`/api/annual-conference/${year.value}/check-in/tickets/${target.ticket_id}`, {
+      method: 'DELETE',
+      credentials: 'include',
+    });
+
+    if (request !== requestGeneration) return;
+    undoTarget.value = null;
+    outcome.value = null;
+    await refreshAfterAdmission();
+  } catch {
+    if (request !== requestGeneration) return;
+    error.value = 'Unable to undo check-in right now. Check your connection and try again.';
   } finally {
     if (request === requestGeneration) busy.value = false;
   }
@@ -457,11 +565,25 @@ onBeforeUnmount(() => {
       <div class="flex flex-wrap items-center justify-between gap-3 border-b border-dc-border px-4 py-4">
         <p v-if="canCheckIn" class="text-sm font-semibold text-dc-gray" aria-live="polite">{{ checkedInCount }} / {{ attendees.length }} checked in</p>
         <div class="flex flex-wrap gap-2">
+          <button
+            v-if="canCheckIn && isOwner && !checkInOpen"
+            type="button"
+            class="check-in-text-button"
+            :disabled="statusBusy || busy"
+            @click="toggleCheckInOverride(true)"
+          >{{ statusBusy ? 'Opening…' : 'Open check-in now' }}</button>
+          <button
+            v-else-if="canCheckIn && isOwner && checkInOverrideOpen"
+            type="button"
+            class="check-in-text-button"
+            :disabled="statusBusy || busy"
+            @click="toggleCheckInOverride(false)"
+          >{{ statusBusy ? 'Updating…' : 'Return to 5:00 AM schedule' }}</button>
           <button type="button" class="check-in-text-button" :disabled="rosterLoading" @click="refreshAfterAdmission">{{ rosterLoading ? 'Refreshing…' : 'Refresh' }}</button>
           <button v-if="canCheckIn" type="button" class="check-in-scan-button" :disabled="busy || managementBusy || (!checkInOpen && !scannerOpen)" @click="scannerOpen ? closeScanner() : openScanner()">{{ scannerOpen ? 'Close scanner' : 'Scan with camera' }}</button>
         </div>
       </div>
-      <p v-if="canCheckIn && !checkInOpen" class="check-in-safety-note" role="status">{{ checkInNotice }}</p>
+      <p v-if="canCheckIn && (!checkInOpen || checkInOverrideOpen)" class="check-in-safety-note" role="status">{{ checkInNotice }}</p>
 
       <section v-if="scannerOpen" class="check-in-scanner" aria-label="Optional QR scanner">
         <div class="check-in-scanner-heading">
@@ -562,7 +684,16 @@ onBeforeUnmount(() => {
                 :disabled="busy || managementBusy || rosterLoading || Boolean(rosterError) || !checkInOpen"
                 @click="selectAttendee(guest.admission)"
               >Check in</button>
-              <span v-else-if="guest.admission?.status === 'checked_in'" class="check-in-checked-label" aria-label="Already checked in">Done</span>
+              <template v-else-if="guest.admission?.status === 'checked_in'">
+                <span class="check-in-checked-label" aria-label="Already checked in">Done</span>
+                <button
+                  v-if="canCheckIn && isOwner"
+                  type="button"
+                  class="check-in-text-button"
+                  :disabled="busy || managementBusy || rosterLoading"
+                  @click="undoTarget = guest.admission"
+                >Undo check-in</button>
+              </template>
               <button v-if="canManageRegistration && guest.registration" type="button" class="check-in-text-button" @click="emailGuest = guest.registration">Email: {{ guest.registration.email_status === 'accepted' ? 'Accepted by provider' : (guest.registration.email_status ?? 'View activity').replaceAll('_', ' ') }}</button>
               <span v-if="guest.registration && recoveredSources.has(guest.registration.id)" class="check-in-status">Recovered as a new registration</span>
               <button v-else-if="allowRecovery && guest.registration?.status === 'cancelled'"
@@ -587,7 +718,7 @@ onBeforeUnmount(() => {
         />
       </section>
 
-      <p class="check-in-safety-note">Stay online while admitting guests. If an action fails or is still pending, do not admit; retry after checking the list status.</p>
+      <p v-if="!registrationOnly" class="check-in-safety-note">Stay online while admitting guests. If an action fails or is still pending, do not admit; retry after checking the list status.</p>
     </section>
 
     <AnnualConferenceGuestEmails v-if="canManageRegistration" :year="year" :guest="emailGuest" @close="emailGuest = null" />
@@ -603,6 +734,19 @@ onBeforeUnmount(() => {
       mobile-sheet
       @cancel="selected = null"
       @confirm="admitSelected"
+    />
+    <ConfirmDialog
+      :open="Boolean(undoTarget)"
+      title="Undo guest check-in?"
+      :message="undoTarget ? `Mark ${undoTarget.name} as not checked in yet?` : ''"
+      confirm-label="Undo check-in"
+      busy-label="Undoing…"
+      cancel-label="Cancel"
+      :busy="busy"
+      danger
+      mobile-sheet
+      @cancel="undoTarget = null"
+      @confirm="undoSelectedCheckIn"
     />
 </template>
 

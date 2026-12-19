@@ -111,7 +111,11 @@ describe('AdminOrganizersView', () => {
       expect.objectContaining({ value: 'registration.form.manage', section: 'Registration', subsection: 'Form & capacity', action: 'Manage' }),
       expect.objectContaining({ value: 'speakers.outcomes.send', section: 'Speakers', subsection: 'Outcome messages', action: 'Send' }),
     ]));
-    expect(values).not.toContain('finance.view');
+    expect(values).toContain('finance.view');
+    expect(values).toContain('finance.manage');
+    expect(canDelegateAnnualConferenceCapability('finance.view', 'volunteer')).toBe(false);
+    expect(canDelegateAnnualConferenceCapability('finance.manage', 'volunteer')).toBe(false);
+    expect(canDelegateAnnualConferenceCapability('finance.manage', 'organizer')).toBe(true);
     expect(canDelegateAnnualConferenceCapability('programme.view', 'volunteer')).toBe(false);
     expect(canDelegateAnnualConferenceCapability('programme.view', 'member')).toBe(true);
     expect(canDelegateAnnualConferenceCapability('programme.view', 'owner')).toBe(false);

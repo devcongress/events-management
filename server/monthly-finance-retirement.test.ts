@@ -6,7 +6,9 @@ describe('monthly finance retirement', () => {
     expect(app.routes.filter((route) => route.path.startsWith('/api/events/:eventId/finance'))).toEqual([]);
   });
 
-  it('does not register Annual Conference finance endpoints', () => {
-    expect(app.routes.filter((route) => route.path.startsWith('/api/annual-conference/:year/finance'))).toEqual([]);
+  it('registers Annual Conference finance endpoints', () => {
+    const financeRoutes = app.routes.filter((route) => route.path.startsWith('/api/annual-conference/:year/finance'));
+
+    expect(financeRoutes.length).toBeGreaterThan(0);
   });
 });

@@ -270,11 +270,13 @@ import { isManagedCheckoutRequest, MANAGED_CHECKOUT_PATH, MANAGED_PAYMENT_WEBHOO
 import { registerDevcon26CompleteTestCheckout } from '@/server/routes/devcon26-complete-test-checkout';
 import { COMPLETE_TEST_CHECKOUT_PATH, completeTestConfiguration } from '@/lib/devcon26-complete-test-checkout';
 import { registerAnnualConferenceTicketingRoutes } from '@/server/routes/annual-conference-ticketing';
+import { registerAnnualConferenceFinanceRoutes } from '@/server/routes/annual-conference-finance';
 import { registerAnnualConferenceFlexibleOperationsRoutes } from '@/server/routes/annual-conference-flexible-operations';
 import { registerAnnualConferenceComplimentaryRoutes } from '@/server/routes/annual-conference-complimentary';
 import { registerAnnualConferenceFlexibleRefundRoutes } from '@/server/routes/annual-conference-flexible-refunds';
 import { registerAnnualConferenceRegistrationRoutes } from '@/server/routes/annual-conference-registration';
 import { registerAnnualConferenceCheckInRoutes } from '@/server/routes/annual-conference-check-in';
+import { registerAnnualConferenceRegistrationPassRoutes } from '@/server/routes/annual-conference-registration-pass';
 import { registerAnnualConferenceSocialCardRoutes } from '@/server/routes/annual-conference-social-cards';
 import {
   isDevcon26FlexibleTicketAccessRequest,
@@ -5513,11 +5515,13 @@ registerManagedConferencePaymentSettings(app);
 registerAnnualConferenceAttendanceCounter(app);
 registerDevcon26CompleteTestCheckout(app);
 registerAnnualConferenceTicketingRoutes(app);
+registerAnnualConferenceFinanceRoutes(app);
 registerAnnualConferenceFlexibleOperationsRoutes(app);
 registerAnnualConferenceComplimentaryRoutes(app);
 registerAnnualConferenceFlexibleRefundRoutes(app);
 registerAnnualConferenceRegistrationRoutes(app);
 registerAnnualConferenceCheckInRoutes(app);
+registerAnnualConferenceRegistrationPassRoutes(app);
 registerAnnualConferenceSocialCardRoutes(app);
 registerDevcon26FlexibleTicketAccessRoutes(app);
 registerDevcon26TestCheckoutRoutes(app);

@@ -8717,6 +8717,106 @@
           "defaultExpression": null
         }
       ]
+    },
+    {
+      "file": "20261219020000_annual_conference_finance_reopen.sql",
+      "sha256": "879be2cab68fe2f653f0497cde77348148dbb4bc9c40704edd30582bb476a066",
+      "checks": [
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_finance_entries",
+          "name": "paid_amount_minor",
+          "type": "bigint",
+          "notNull": true,
+          "defaultExpression": "0"
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_finance_entries",
+          "name": "display_order",
+          "type": "integer",
+          "notNull": true,
+          "defaultExpression": "0"
+        },
+        {
+          "kind": "constraint",
+          "schema": "public",
+          "table": "annual_conference_finance_entries",
+          "name": "annual_conference_finance_entries_paid_amount_check",
+          "contains": [
+            "paid_amount_minor",
+            "0"
+          ]
+        },
+        {
+          "kind": "constraint",
+          "schema": "public",
+          "table": "annual_conference_finance_entries",
+          "name": "annual_conference_finance_entries_status_check",
+          "contains": [
+            "partially_paid",
+            "committed",
+            "paid",
+            "partially_received",
+            "received"
+          ]
+        },
+        {
+          "kind": "index",
+          "schema": "public",
+          "table": "annual_conference_finance_entries",
+          "name": "annual_conference_finance_entries_edition_source_ref_idx",
+          "contains": [
+            "UNIQUE INDEX",
+            "edition_id",
+            "source_reference"
+          ]
+        },
+        {
+          "kind": "constraint",
+          "schema": "public",
+          "table": "annual_conference_access_grants",
+          "name": "annual_conference_access_grants_capability_valid",
+          "contains": [
+            "work_plan.tasks.view",
+            "speakers.delivery.retry",
+            "registration.blasts.send",
+            "ticketing.check_in",
+            "finance.view",
+            "finance.manage"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "20261219030000_annual_conference_check_in_controls.sql",
+      "sha256": "c80b4944b188acb3478b08d65b02a0315f81ae8998217f8e05c8b2154cf92815",
+      "checks": [
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_editions",
+          "name": "check_in_override_open",
+          "type": "boolean",
+          "notNull": true,
+          "defaultExpression": "false"
+        },
+        {
+          "kind": "function",
+          "schema": "public",
+          "name": "undo_check_in_annual_conference_ticket",
+          "argumentTypes": "uuid, uuid, text",
+          "result": "text",
+          "language": "plpgsql",
+          "bodySha256": "ed6d2fe7dcc76ae280b413fbe2d6b0d7e74322de44ecf520e046cf3e45324a06",
+          "securityDefiner": true,
+          "searchPath": "public",
+          "private": true,
+          "serviceExecute": true
+        }
+      ]
     }
   ]
 }

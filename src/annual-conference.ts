@@ -35,6 +35,10 @@ export function canCreateConferenceBadge(year: string, role?: AdminRole): boolea
   return year === '2026' && (role === 'volunteer' || role === 'organizer' || role === 'owner');
 }
 
+export function canViewConferenceRegistrationPass(year: string, role?: AdminRole): boolean {
+  return year === '2026' && (role === 'owner' || role === 'organizer' || role === 'volunteer' || role === 'member');
+}
+
 export function canManageWebsiteSponsors(year: string, role?: AdminRole): boolean {
   return year === '2026' && role === 'owner';
 }
@@ -77,6 +81,7 @@ const RESTRICTED_CONFERENCE_PLACES = [
   { path: 'volunteers', label: 'Volunteers', icon: 'volunteers', capabilities: VOLUNTEER_SECTION_CAPABILITIES },
   { path: 'programme', label: 'Programme', icon: 'work-plan', capabilities: ['programme.view'] },
   { path: 'speakers', label: 'Speakers', icon: 'speakers', capabilities: SPEAKER_VIEW_CAPABILITIES },
+  { path: 'finance', label: 'Finance', icon: 'finance', capabilities: ['finance.view'] },
   { path: 'ticketing', label: 'Ticketing', icon: 'tickets', capabilities: TICKETING_VIEW_CAPABILITIES },
   { path: 'registrations', label: 'Registration', icon: 'tickets', capabilities: REGISTRATION_VIEW_CAPABILITIES },
   { path: 'check-in', label: 'Check-in', icon: 'tickets', capabilities: ['ticketing.check_in'] },
@@ -95,6 +100,7 @@ export function volunteerCanAccessOrganizerPath(
   capabilities: readonly AnnualConferenceCapability[] = [],
 ): boolean {
   return path === annualConferencePath()
+    || /^\/organizer-console\/annual-conference\/\d{4}\/pass$/.test(path)
     || (/^\/organizer-console\/annual-conference\/\d{4}\/ticketing$/.test(path)
       && hasAnyAnnualConferenceCapability(capabilities, TICKETING_VIEW_CAPABILITIES))
     || (/^\/organizer-console\/annual-conference\/\d{4}\/check-in$/.test(path)

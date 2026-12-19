@@ -59,6 +59,7 @@ const breadcrumbRoutes = new Set([
   'admin-annual-conference-speakers',
   'admin-annual-conference-sponsors',
   'admin-annual-conference-programme',
+  'admin-annual-conference-finance',
   'admin-annual-conference-ticketing',
   'admin-annual-conference-registrations',
   'admin-annual-conference-check-in',
@@ -277,6 +278,22 @@ function conferenceBreadcrumbs(
       return [overviewCrumb, { label: 'Ticketing', to: { path, query: { section: 'overview' } } }, { label: ticketingSectionLabel(section) }];
     }
 
+    if (name === 'admin-annual-conference-finance') {
+      const path = annualConferencePath('finance', year);
+
+      if (!canLink(path)) return [];
+      const financeLabels: Record<string, string> = {
+        overview: 'Overview',
+        expenses: 'Expenses',
+        income: 'Income',
+        tickets: 'Live tickets',
+      };
+      const rawSection = scalar(query.section);
+      const sectionLabel = rawSection && financeLabels[rawSection] ? financeLabels[rawSection] : 'Overview';
+
+      return [overviewCrumb, { label: 'Finance', to: { path, query: { section: 'overview' } } }, { label: sectionLabel }];
+    }
+
     if (name === 'admin-annual-conference-registrations') {
       const path = annualConferencePath('registrations', year);
 
@@ -305,6 +322,7 @@ function conferenceBreadcrumbs(
     }
 
     const phoneSections: Record<string, { path: string; label: string }> = {
+      'admin-annual-conference-pass': { path: 'pass', label: 'My QR pass' },
       'admin-annual-conference-work-plan': { path: 'work-plan', label: 'Work plan' },
       'admin-annual-conference-programme': { path: 'programme', label: 'Programme' },
       'admin-annual-conference-check-in': { path: 'check-in', label: 'Guests' },
@@ -344,6 +362,22 @@ function conferenceBreadcrumbs(
     return [...base, { label: 'Ticketing', ...(section === 'overview' ? {} : { to: { path: annualConferencePath('ticketing', year), query: { section: 'overview' } } }) }, { label: ticketingSectionLabel(section) }];
   }
 
+  if (name === 'admin-annual-conference-finance') {
+    const path = annualConferencePath('finance', year);
+
+    if (!canLink(path)) return [];
+    const financeLabels: Record<string, string> = {
+      overview: 'Overview',
+      expenses: 'Expenses',
+      income: 'Income',
+      tickets: 'Live tickets',
+    };
+    const rawSection = scalar(query.section);
+    const sectionKey = rawSection && financeLabels[rawSection] ? rawSection : 'overview';
+
+    return [...base, { label: 'Finance', ...(sectionKey === 'overview' ? {} : { to: { path, query: { section: 'overview' } } }) }, { label: financeLabels[sectionKey] }];
+  }
+
   if (name === 'admin-annual-conference-registrations') {
     const path = annualConferencePath('registrations', year);
 
@@ -372,6 +406,7 @@ function conferenceBreadcrumbs(
   }
 
   const sections: Record<string, { path: string; label: string }> = {
+    'admin-annual-conference-pass': { path: 'pass', label: 'My QR pass' },
     'admin-annual-conference-work-plan': { path: 'work-plan', label: 'Work plan' },
     'admin-annual-conference-programme': { path: 'programme', label: 'Programme' },
     'admin-annual-conference-check-in': { path: 'check-in', label: 'Guests' },
@@ -389,7 +424,13 @@ export function resolveOrganizerBreadcrumbs(
   const name = String(input.name);
   const labels = input.labels ?? {};
 
-  if (input.role === 'member') return [{ label: 'Your conference access', to: RESTRICTED_CONFERENCE_HOME }];
+  if (input.role === 'member') {
+    if (name === 'admin-annual-conference-pass') {
+      return [{ label: 'Your conference access', to: RESTRICTED_CONFERENCE_HOME }, { label: 'My QR pass' }];
+    }
+
+    return [{ label: 'Your conference access', to: RESTRICTED_CONFERENCE_HOME }];
+  }
   if (name.startsWith('admin-annual-conference') || name === 'admin-mobile-annual-conference') return conferenceBreadcrumbs(input, input.role, labels, input.phone);
   if (input.role === 'volunteer') return [];
   if (name === 'admin-mobile') return [{ label: 'Home' }];

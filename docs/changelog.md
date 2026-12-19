@@ -2,6 +2,7 @@
 
 ## 2026-12-19
 
+- Reopened Annual Conference **Finance** (`/organizer-console/annual-conference/:year/finance`, `20261219020000_annual_conference_finance_reopen.sql`, `lib/annual-conference-finance.ts`, `server/routes/annual-conference-finance.ts`, `AdminAnnualConferenceFinanceView.vue`, and `src/components/finance/*`) with live Paystack website ticket revenue (strictly paid live website orders minus finalized refunds, excluding complimentary and test tickets, auto-refreshing every 15 seconds with trend charts and timestamped live purchase feed), numbered Budgeted Cost versus Actual Paid expense tracking with partial payments, delegatable `finance.view` and `finance.manage` permissions, responsive desktop and phone layouts, and idempotent DevCon26 workbook seed records.
 - Added an Owner-only **Show merch on website** toggle for DevCon26 (`20261219010000_annual_conference_website_merch.sql`, `lib/annual-conference-website-merch.ts`, `server/annual-conference-website-merch-repository.ts`, `server/routes/annual-conference-website-merch.ts`, `AnnualConferenceWebsiteMerchToggle.vue`, and `AdminAnnualConferenceView.vue`), exposing `GET /api/public/annual-conference/2026/merch` with `Cache-Control: no-store` so website visibility updates take effect immediately without cache delay.
 
 ## 2026-12-15

@@ -2,17 +2,22 @@
 
 ## Status
 
-The Annual Conference Finance UI, People & Access permission controls, and Hono API routes are retired from the application. Existing PostgreSQL `annual_conference_finance_*` tables and historical rows remain untouched in Supabase so no destructive database migration is required.
+Annual Conference Finance is active for edition-scoped budget-versus-actual tracking, manual funding records, and live Paystack website ticket revenue. Forward migration `20261219020000_annual_conference_finance_reopen.sql` adds `paid_amount_minor` and `display_order` on `annual_conference_finance_entries`, supports `partially_paid` expense states, adds delegatable `finance.manage` access in `annual_conference_access_grants`, and idempotently seeds the 13 DevCon26 manual income records and 15 expense records from the conference finance workbook (excluding manual ticket sales so live Paystack proceeds stay authoritative).
 
 Historical schema migrations retained in the database inventory:
 
 - `20260805010000_annual_conference_finance.sql`
 - `20260808070000_annual_conference_income_lifecycle.sql`
 - `20260808150000_integrity_hardening.sql`
+- `20261219020000_annual_conference_finance_reopen.sql`
 
 ## Access
 
-Finance is private. A platform Owner can grant an active Organizer **View the finance workspace** in People & Access → Access for a single conference edition. The server checks `finance.view` for reads; Volunteers cannot receive it. Owners remain the only people who can change finance records.
+Finance is private. Platform Owners have `finance.view` and `finance.manage` automatically. In People & Access, an Owner can grant an active Organizer or Member `finance.view` (read-only) or `finance.manage` (create and adjust manual entries) for a single conference edition. Volunteers remain ineligible.
+
+## Live Paystack ticket revenue
+
+`GET /api/annual-conference/:year/finance` reads confirmed website purchases directly from `annual_conference_ticket_orders` (`status = 'paid'`, `payment_mode = 'live'`, Paystack provider, positive ticket amount) minus finalized refunds in `annual_conference_flexible_ticket_refunds` (`status = 'refunded'`). Complimentary admissions, 100% referral redemptions, pending holds, and test orders are excluded. The workspace polls every 15 seconds while visible, displays daily and cumulative ticket revenue charts, and lists recent website purchases with Africa/Accra timestamps. Live ticket rows remain read-only in Finance.
 
 ## Income commitments
 

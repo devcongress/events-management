@@ -673,7 +673,7 @@ export function registerAnnualConferenceTicketingRoutes(app: Hono<AppBindings>):
       const edition = await getAnnualConferenceEditionByYear(Number(year.data), c);
 
       if (!edition || edition.id !== ticketing.settings.edition_id) return c.json({ error: 'Conference not found.' }, 404);
-      if (!isAnnualConferenceCheckInOpen(edition.provisional_date)) return c.json({ error: CONFERENCE_CHECK_IN_UNAVAILABLE }, 409);
+      if (!isAnnualConferenceCheckInOpen(edition.provisional_date, new Date(), Boolean(edition.check_in_override_open))) return c.json({ error: CONFERENCE_CHECK_IN_UNAVAILABLE }, 409);
       const result = await checkInSupabaseAnnualConferenceBearerTicket({
         editionId: ticketing.settings.edition_id,
         qrToken: body.data.qr_token,

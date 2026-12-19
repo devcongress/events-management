@@ -94,7 +94,7 @@ export function registerAnnualConferenceCheckInRoutes(app: Hono<AppBindings>) {
     const session = await getAdminSession(c);
 
     if (!edition || !session.authenticated) return c.json({ error: 'Conference not found.' }, 404);
-    if (!isAnnualConferenceCheckInOpen(edition.provisional_date)) return c.json({ error: CONFERENCE_CHECK_IN_UNAVAILABLE }, 409);
+    if (!isAnnualConferenceCheckInOpen(edition.provisional_date, new Date(), Boolean(edition.check_in_override_open))) return c.json({ error: CONFERENCE_CHECK_IN_UNAVAILABLE }, 409);
     const result = await getSupabaseAdminClient(c).rpc('check_in_annual_conference_named_ticket' as never, {
       p_edition_id: edition.id, p_ticket_id: input.data.ticket_id, p_actor: session.email,
     } as never);
@@ -108,5 +108,63 @@ export function registerAnnualConferenceCheckInRoutes(app: Hono<AppBindings>) {
     });
 
     return c.json({ outcome });
+  });
+
+  app.patch(`${path}/status`, async (c) => {
+    const year = z.coerce.number().int().min(2000).max(2200).safeParse(c.req.param('year'));
+    const input = z.object({ open: z.boolean() }).strict().safeParse(await c.req.json().catch(() => null));
+
+    if (!year.success || !input.success) return c.json({ error: 'Choose whether check-in should be open.' }, 400);
+    const auth = await requireAdmin(c, ['owner']);
+
+    if (auth) return auth;
+    const edition = await getAnnualConferenceEditionByYear(year.data, c);
+
+    if (!edition) return c.json({ error: 'Conference not found.' }, 404);
+    const updateResult = await getSupabaseAdminClient(c)
+      .from('annual_conference_editions')
+      .update({ check_in_override_open: input.data.open })
+      .eq('id', edition.id);
+
+    if (updateResult.error) return c.json({ error: 'Unable to update check-in status.' }, 503);
+    await recordProtectedMutationAudit(c, {
+      action: 'annual_conference.check_in.override_updated',
+      targetType: 'annual_conference_edition',
+      targetId: edition.id,
+      metadata: { edition_year: year.data, check_in_override_open: input.data.open },
+    });
+
+    return c.json({ check_in_override_open: input.data.open });
+  });
+
+  app.delete(`${path}/tickets/:ticketId`, async (c) => {
+    const year = z.coerce.number().int().min(2000).max(2200).safeParse(c.req.param('year'));
+    const ticketId = z.string().uuid().safeParse(c.req.param('ticketId'));
+
+    if (!year.success || !ticketId.success) return c.json({ error: 'Invalid ticket.' }, 400);
+    const auth = await requireAdmin(c, ['owner']);
+
+    if (auth) return auth;
+    const edition = await getAnnualConferenceEditionByYear(year.data, c);
+    const session = await getAdminSession(c);
+
+    if (!edition || !session.authenticated) return c.json({ error: 'Conference not found.' }, 404);
+    const result = await getSupabaseAdminClient(c).rpc('undo_check_in_annual_conference_ticket' as never, {
+      p_edition_id: edition.id, p_ticket_id: ticketId.data, p_actor: session.email,
+    } as never);
+
+    if (result.error) return c.json({ error: 'Unable to undo check-in right now.' }, 503);
+    const outcome = result.data as unknown;
+
+    if (outcome === 'not_found') return c.json({ error: 'Ticket not found.' }, 404);
+    if (outcome === 'not_checked_in') return c.json({ error: 'Guest is not checked in.' }, 409);
+    await recordProtectedMutationAudit(c, {
+      action: 'annual_conference.ticketing.check_in_undo',
+      targetType: 'annual_conference_ticket',
+      targetId: ticketId.data,
+      metadata: { edition_year: year.data },
+    });
+
+    return c.json({ outcome: 'undone' });
   });
 }

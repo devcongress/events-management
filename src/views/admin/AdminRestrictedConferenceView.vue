@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQuery } from '@tanstack/vue-query';
-import { restrictedConferencePlaces } from '@/src/annual-conference';
+import { annualConferencePath, restrictedConferencePlaces } from '@/src/annual-conference';
 import { fetchRestrictedConferenceAccess, queryKeys } from '@/src/lib/api';
 
 const access = useQuery({
@@ -18,6 +18,17 @@ const access = useQuery({
         <h1 class="mt-2 text-3xl font-bold text-dc-ink">Your conference access</h1>
         <p class="mt-2 text-sm text-dc-gray">Open a workspace assigned to you for a conference edition.</p>
       </header>
+
+      <section class="editorial-panel mb-4 p-5">
+        <h2 class="font-semibold text-dc-ink">DevCon26 registration QR pass</h2>
+        <p class="mt-1 text-sm text-dc-gray">Open your personal check-in QR code and the walk-in attendee registration QR code.</p>
+        <RouterLink
+          :to="annualConferencePath('pass', '2026')"
+          class="editorial-action mt-3 inline-flex"
+        >
+          Open my QR pass
+        </RouterLink>
+      </section>
 
       <p v-if="access.isPending.value" role="status" class="text-sm text-dc-gray">Checking your access…</p>
       <div v-else-if="access.isError.value" class="editorial-panel p-5" role="alert">
