@@ -260,21 +260,21 @@ async function cancel(ticket: Ticket) {
 
 <template>
   <section class="space-y-5" aria-labelledby="complimentary-title">
-    <div class="flex flex-wrap items-start justify-between gap-4">
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
       <div>
         <h2 id="complimentary-title" ref="heading" tabindex="-1" class="text-xl font-semibold">Complimentary tickets <span class="text-dc-gray">({{ activeCount }})</span></h2>
         <p class="mt-1 text-sm text-dc-gray">Named guests receive a private ticket and attendee badge link.</p>
       </div>
-      <div v-if="canManage" class="flex flex-wrap gap-2">
-        <button type="button" class="motion-press min-h-11 rounded-md border border-dc-border bg-dc-paper px-3 text-sm font-semibold hover:bg-dc-cream" @click="testMessage = ''; drawerMode = 'test'; drawerOpen = true">Send test email</button>
-        <button ref="reopenButton" type="button" class="motion-press inline-flex min-h-11 items-center gap-2 rounded-md border border-dc-border bg-dc-paper px-3 text-sm font-semibold text-dc-ink hover:bg-dc-cream" @click="drawerMode = preview ? 'review' : 'compose'; if (!preview) message = ''; drawerOpen = true">
-          <svg v-if="!preview" viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a2 2 0 0 0 0 4v4h18v-4a2 2 0 0 1 0-4V4H3zM8 4v12M15 7v6M12 10h6" /></svg>
+      <div v-if="canManage" class="grid w-full grid-cols-1 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
+        <button type="button" class="editorial-action editorial-action--neutral min-h-11 w-full gap-2 sm:w-auto" @click="testMessage = ''; drawerMode = 'test'; drawerOpen = true">Send test email</button>
+        <button ref="reopenButton" type="button" class="editorial-action min-h-11 w-full gap-2 sm:w-auto" @click="drawerMode = preview ? 'review' : 'compose'; if (!preview) message = ''; drawerOpen = true">
+          <svg v-if="!preview" viewBox="0 0 24 24" class="size-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a2 2 0 0 0 0 4v4h18v-4a2 2 0 0 1 0-4V4H3zM8 4v12M15 7v6M12 10h6" /></svg>
           {{ preview ? 'Continue review' : 'Add tickets' }}
         </button>
       </div>
     </div>
-    <p v-if="pageMessage && !drawerOpen" class="text-sm font-medium" role="status">{{ pageMessage }}</p>
-    <p v-if="message && !drawerOpen" class="text-sm font-medium" role="status">{{ message }}</p>
+    <p v-if="pageMessage && !drawerOpen" class="rounded-md border border-dc-border bg-dc-paper-warm px-4 py-3 text-sm font-medium" role="status">{{ pageMessage }}</p>
+    <p v-if="message && !drawerOpen" class="rounded-md border border-dc-border bg-dc-paper-warm px-4 py-3 text-sm font-medium" role="status">{{ message }}</p>
     <section v-if="recentTests.length" aria-labelledby="recent-tests-title" class="space-y-2">
       <h3 id="recent-tests-title" class="font-semibold">Recent test emails</h3>
       <p class="text-sm text-dc-gray">This session only, up to 10 tests. Provider acceptance does not confirm inbox delivery. Tests do not issue tickets or reserve seats.</p>
@@ -298,21 +298,28 @@ async function cancel(ticket: Ticket) {
         </table>
       </div>
     </section>
-    <div class="rounded-lg border border-dc-border bg-dc-paper">
+    <div class="overflow-hidden rounded-lg border border-dc-border bg-dc-paper">
       <BoneyardPageSkeleton v-if="tickets.isLoading.value" name="annual-conference-complimentary-tickets" label="complimentary tickets" layout="list" :show-header="false" />
-      <p v-else-if="tickets.isError.value" class="p-5">Unable to load tickets. <button class="underline" @click="tickets.refetch()">Try again</button></p>
+      <p v-else-if="tickets.isError.value" class="p-5 text-sm">Unable to load tickets. <button type="button" class="editorial-action editorial-action--neutral ml-2 min-h-11" @click="tickets.refetch()">Try again</button></p>
       <table v-else class="w-full table-fixed text-left text-sm" aria-label="Issued complimentary tickets">
         <thead><tr class="border-b border-dc-border text-dc-gray"><th scope="col" class="px-4 py-3 font-semibold">Guest</th><th scope="col" class="hidden px-4 py-3 font-semibold sm:table-cell">Email</th><th scope="col" class="w-28 px-4 py-3 font-semibold sm:w-40">Status</th></tr></thead>
         <tbody>
-          <tr v-if="!tickets.data.value?.tickets.length"><td colspan="3" class="px-4 py-6 text-dc-gray">No complimentary tickets issued yet.</td></tr>
-          <tr v-for="ticket in tickets.data.value?.tickets ?? []" :key="ticket.ticket_id" class="cursor-pointer border-b border-dc-border last:border-0" @click="selectedTicket = ticket; drawerMode = 'detail'; drawerOpen = true">
-            <td class="px-4 py-2"><button type="button" class="min-h-11 max-w-full text-left font-semibold underline" @click="selectedTicket = ticket; drawerMode = 'detail'; drawerOpen = true">{{ ticket.name }}</button></td>
-            <td class="hidden break-all px-4 py-2 sm:table-cell">{{ ticket.email }}</td>
-            <td class="break-words px-4 py-2">{{ ticket.status.replace('_', ' ') }}</td>
+          <tr v-if="!tickets.data.value?.tickets.length"><td colspan="3" class="px-4 py-8 text-center text-dc-gray">No complimentary tickets issued yet.</td></tr>
+          <tr v-for="ticket in tickets.data.value?.tickets ?? []" :key="ticket.ticket_id" class="complimentary-row cursor-pointer border-b border-dc-border last:border-0" @click="selectedTicket = ticket; drawerMode = 'detail'; drawerOpen = true">
+            <td class="px-4 py-2.5">
+              <button type="button" class="min-h-11 max-w-full text-left font-semibold underline decoration-dc-border underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dc-pink" @click.stop="selectedTicket = ticket; drawerMode = 'detail'; drawerOpen = true">
+                {{ ticket.name }}
+              </button>
+              <span class="block break-all text-xs text-dc-gray sm:hidden">{{ ticket.email }}</span>
+            </td>
+            <td class="hidden break-all px-4 py-2.5 text-dc-gray sm:table-cell">{{ ticket.email }}</td>
+            <td class="px-4 py-2.5">
+              <span class="inline-flex items-center rounded-full border border-dc-border bg-dc-cream px-2.5 py-0.5 text-xs font-semibold capitalize text-dc-ink" :class="{ 'border-emerald-200 bg-emerald-50 text-emerald-800': ticket.status === 'checked_in', 'border-red-200 bg-red-50 text-red-700': ticket.status === 'cancelled' }">{{ ticket.status.replace('_', ' ') }}</span>
+            </td>
           </tr>
         </tbody>
       </table>
-      <div v-if="totalCount > 25" class="px-4"><AppPagination v-model:page="currentPage" :page-count="Math.ceil(totalCount / 25)" :total="totalCount" :range-start="page * 25 + 1" :range-end="Math.min((page + 1) * 25, totalCount)" :disabled="tickets.isFetching.value" item-label="tickets" aria-label="Complimentary ticket pagination" /></div>
+      <div v-if="totalCount > 25" class="border-t border-dc-border px-4"><AppPagination v-model:page="currentPage" :page-count="Math.ceil(totalCount / 25)" :total="totalCount" :range-start="page * 25 + 1" :range-end="Math.min((page + 1) * 25, totalCount)" :disabled="tickets.isFetching.value" item-label="tickets" aria-label="Complimentary ticket pagination" /></div>
     </div>
     <Teleport to="body">
       <Transition name="complimentary-drawer">
@@ -320,83 +327,116 @@ async function cancel(ticket: Ticket) {
           <section ref="drawer" class="complimentary-drawer flex h-full w-full max-w-[var(--organizer-detail-drawer-width)] flex-col border-l border-dc-border bg-dc-paper shadow-xl" role="dialog" aria-modal="true" aria-labelledby="complimentary-drawer-title" tabindex="-1">
             <header class="flex shrink-0 items-start justify-between gap-4 border-b border-dc-border bg-dc-paper-warm px-5 py-4 sm:px-6">
               <div><p class="editorial-eyebrow">Complimentary tickets</p><h2 id="complimentary-drawer-title" class="mt-1 text-2xl font-bold">{{ drawerMode === 'compose' ? 'Add complimentary tickets' : drawerMode === 'review' ? 'Review email' : drawerMode === 'test' ? 'Send test email' : 'Ticket details' }}</h2></div>
-              <button ref="closeButton" type="button" :disabled="pending || testing" class="motion-press grid min-h-11 min-w-11 place-items-center rounded-md text-2xl font-semibold text-dc-pink hover:bg-dc-pink/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dc-pink disabled:opacity-50" aria-label="Close complimentary ticket drawer" @click="closeDrawer">×</button>
+              <button ref="closeButton" type="button" :disabled="pending || testing" class="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-md border border-transparent text-2xl font-semibold text-dc-ink hover:bg-dc-cream focus-visible:outline focus-visible:outline-2 focus-visible:outline-dc-pink disabled:opacity-50" aria-label="Close complimentary ticket drawer" @click="closeDrawer">×</button>
             </header>
             <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 sm:p-6">
               <template v-if="drawerMode === 'compose'">
-                <form class="space-y-5" @submit.prevent="showPreview">
-                  <fieldset :disabled="pending || testing || attempted" class="space-y-4">
-                    <legend class="font-semibold">Guests</legend>
-                    <section aria-labelledby="supporter-selection-title">
+                <form id="complimentary-compose-form" class="space-y-5" @submit.prevent="showPreview">
+                  <fieldset :disabled="pending || testing || attempted" class="space-y-5">
+                    <legend class="sr-only">Guests</legend>
+                    <section aria-labelledby="supporter-selection-title" class="rounded-lg border border-dc-border bg-dc-cream/40 p-4">
                       <h3 id="supporter-selection-title" class="font-semibold">Community supporters</h3>
-                      <p class="text-sm text-dc-gray">Choose paid live supporters to thank with their own additional admission. Community pool seats are unchanged.</p>
-                      <p v-if="supporters.isLoading.value" class="mt-3 text-sm">Loading supporters…</p>
-                      <p v-else-if="supporters.isError.value" class="mt-3 text-sm">Unable to load supporters. <button type="button" class="min-h-11 underline" @click="supporters.refetch()">Try again</button></p>
-                      <p v-else-if="!supporters.data.value?.supporters.length" class="mt-3 text-sm">No paid live community supporters found.</p>
+                      <p class="mt-1 text-sm text-dc-gray">Choose paid live supporters to thank with their own additional admission. Community pool seats are unchanged.</p>
+                      <p v-if="supporters.isLoading.value" class="mt-3 text-sm text-dc-gray">Loading supporters…</p>
+                      <p v-else-if="supporters.isError.value" class="mt-3 text-sm">Unable to load supporters. <button type="button" class="min-h-11 font-semibold underline" @click="supporters.refetch()">Try again</button></p>
+                      <p v-else-if="!supporters.data.value?.supporters.length" class="mt-3 text-sm text-dc-gray">No paid live community supporters found.</p>
                       <div v-else class="mt-3 divide-y divide-dc-border border-y border-dc-border">
-                        <label v-for="supporter in supporters.data.value.supporters" :key="supporter.order_id" class="flex min-h-11 items-start gap-3 py-3">
-                          <input type="checkbox" :checked="selectedSupporters.some(item => item.email === supporter.email)" @change="selectedSupporters = ($event.target as HTMLInputElement).checked ? [...selectedSupporters, supporter] : selectedSupporters.filter(item => item.email !== supporter.email)" :disabled="supporter.existing_admission && !selectedSupporters.some(item => item.email === supporter.email)" class="mt-1">
-                          <span class="min-w-0"><span class="block font-semibold">{{ supporter.name }}</span><span class="block text-sm text-dc-gray"><span class="break-all">{{ supporter.email }}</span> · {{ supporter.seats }} community seats · {{ supporter.issued_complimentary ? 'Complimentary ticket issued' : supporter.existing_admission ? 'Existing admission' : 'Eligible' }}</span></span>
+                        <label v-for="supporter in supporters.data.value.supporters" :key="supporter.order_id" class="flex min-h-11 cursor-pointer items-start gap-3 py-3">
+                          <input type="checkbox" :checked="selectedSupporters.some(item => item.email === supporter.email)" :disabled="supporter.existing_admission && !selectedSupporters.some(item => item.email === supporter.email)" class="mt-1 size-5 shrink-0 accent-dc-pink" @change="selectedSupporters = ($event.target as HTMLInputElement).checked ? [...selectedSupporters, supporter] : selectedSupporters.filter(item => item.email !== supporter.email)">
+                          <span class="min-w-0 text-sm"><span class="block font-semibold text-dc-ink">{{ supporter.name }}</span><span class="block text-dc-gray"><span class="break-all">{{ supporter.email }}</span> · {{ supporter.seats }} community seats · {{ supporter.issued_complimentary ? 'Complimentary ticket issued' : supporter.existing_admission ? 'Existing admission' : 'Eligible' }}</span></span>
                         </label>
                       </div>
                       <AppPagination v-if="(supporters.data.value?.supporters[0]?.total_count ?? 0) > 25" v-model:page="supporterCurrentPage" :page-count="Math.ceil((supporters.data.value?.supporters[0]?.total_count ?? 0) / 25)" :total="supporters.data.value?.supporters[0]?.total_count ?? 0" :range-start="supporterPage * 25 + 1" :range-end="Math.min((supporterPage + 1) * 25, supporters.data.value?.supporters[0]?.total_count ?? 0)" item-label="supporters" />
                     </section>
-                    <div v-if="selectedSupporters.length" class="space-y-2 text-sm">
+                    <div v-if="selectedSupporters.length" class="space-y-2 rounded-lg border border-dc-border bg-dc-paper-warm p-4 text-sm">
                       <p class="font-semibold">Selected supporters ({{ selectedSupporters.length }})</p>
-                      <p v-for="supporter in selectedSupporters" :key="supporter.order_id">{{ supporter.name }} · <span class="break-all">{{ supporter.email }}</span> <button type="button" class="min-h-11 underline" @click="selectedSupporters = selectedSupporters.filter(item => item.email !== supporter.email)">Remove</button></p>
+                      <div v-for="supporter in selectedSupporters" :key="supporter.order_id" class="flex items-center justify-between gap-3">
+                        <span class="min-w-0 truncate">{{ supporter.name }} · <span class="text-dc-gray">{{ supporter.email }}</span></span>
+                        <button type="button" class="min-h-11 shrink-0 font-semibold text-dc-pink underline" @click="selectedSupporters = selectedSupporters.filter(item => item.email !== supporter.email)">Remove</button>
+                      </div>
                     </div>
-                    <div v-for="(guest, index) in guests" :key="index" class="grid gap-3 border-b border-dc-border pb-4 md:grid-cols-[1fr_1fr_auto]">
-                      <label>Name <input v-model.trim="guest.name" maxlength="120" class="editorial-input mt-1" autocomplete="name"></label>
-                      <label>Email <input v-model.trim="guest.email" maxlength="254" type="email" class="editorial-input mt-1" autocomplete="email"></label>
-                      <button v-if="guests.length > 1" type="button" class="min-h-11 self-end text-sm underline" :aria-label="`Remove guest ${index + 1}`" @click="guests.splice(index, 1)">Remove</button>
+                    <div class="space-y-3">
+                      <div v-for="(guest, index) in guests" :key="index" class="space-y-3 rounded-lg border border-dc-border bg-dc-cream/35 p-4">
+                        <div class="flex items-center justify-between gap-2">
+                          <p class="text-xs font-semibold uppercase tracking-wide text-dc-gray">Guest {{ index + 1 }}</p>
+                          <button v-if="guests.length > 1" type="button" class="min-h-9 rounded-md px-2 text-xs font-semibold text-red-700 underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dc-pink" :aria-label="`Remove guest ${index + 1}`" @click="guests.splice(index, 1)">Remove</button>
+                        </div>
+                        <div class="grid gap-3 sm:grid-cols-2">
+                          <label class="block text-sm font-semibold">Name
+                            <input v-model.trim="guest.name" maxlength="120" class="editorial-input mt-1 w-full text-base" placeholder="Full name" autocomplete="name">
+                          </label>
+                          <label class="block text-sm font-semibold">Email
+                            <input v-model.trim="guest.email" maxlength="254" type="email" class="editorial-input mt-1 w-full text-base" placeholder="name@example.com" autocomplete="email">
+                          </label>
+                        </div>
+                      </div>
+                      <button v-if="recipients.length < 100" type="button" class="editorial-action editorial-action--neutral min-h-11 w-full sm:w-auto" @click="guests.push({ name: '', email: '' })">+ Add another guest</button>
                     </div>
-                    <button v-if="recipients.length < 100" type="button" class="min-h-11 text-sm font-semibold underline" @click="guests.push({ name: '', email: '' })">Add another guest</button>
-                    <label class="block">Internal reason <textarea v-model.trim="reason" required maxlength="1000" rows="2" class="editorial-input mt-1 w-full" /><span class="mt-1 block text-sm text-dc-gray">Only organizers can see this; it is not included in the email.</span></label>
+                    <label class="block text-sm font-semibold">Internal reason
+                      <textarea v-model.trim="reason" required maxlength="1000" rows="2" class="editorial-input mt-1 w-full text-base" placeholder="e.g. Community contributor, volunteer, guest" />
+                      <span class="mt-1 block font-normal text-dc-gray">Only organizers can see this; it is not included in the email.</span>
+                    </label>
                     <template v-if="options.length > 1">
                       <AppDropdown v-model="allocation" label="Seat source" :options="options" teleport />
                       <p class="text-sm text-dc-gray">Existing sponsor seats are already reserved. New seats count against conference capacity.</p>
                     </template>
                     <p v-else class="text-sm text-dc-gray">These tickets count toward conference capacity.</p>
-                    <button type="submit" class="motion-press min-h-11 rounded-md bg-dc-pink px-4 font-semibold text-white" :disabled="pending">Preview email</button>
                   </fieldset>
-                  <p v-if="message" class="text-sm font-medium" role="status">{{ message }}</p>
+                  <p v-if="message" class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-800" role="status">{{ message }}</p>
                 </form>
               </template>
               <template v-else-if="drawerMode === 'test'">
                 <p class="text-sm text-dc-gray">Send a sample complimentary ticket email personalized for DevCon Guest. The test PDF and badge link cannot be used for admission or badge access. No ticket is issued or seat reserved.</p>
-                <form class="mt-4 space-y-4" @submit.prevent="sendTest">
-                  <label class="block">Test email address<input v-model.trim="testRecipient" :disabled="testing || pending" type="email" required maxlength="254" class="editorial-input mt-1 w-full"></label>
-                  <button type="submit" :disabled="testing || pending" class="motion-press min-h-11 rounded-md bg-dc-pink px-4 font-semibold text-white disabled:opacity-50">{{ testing ? 'Sending test…' : 'Send test email' }}</button>
+                <form id="complimentary-test-form" class="mt-4 space-y-4" @submit.prevent="sendTest">
+                  <label class="block text-sm font-semibold">Test email address
+                    <input v-model.trim="testRecipient" :disabled="testing || pending" type="email" required maxlength="254" class="editorial-input mt-1 w-full text-base" placeholder="you@example.com">
+                  </label>
                 </form>
-                <p v-if="testMessage" class="mt-2 text-sm" role="status">{{ testMessage }}</p>
+                <p v-if="testMessage" class="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" role="status">{{ testMessage }}</p>
               </template>
               <template v-else-if="drawerMode === 'review' && preview">
-                <p class="mt-2 text-sm font-semibold">{{ allocation === 'new' ? `Will reserve ${recipients.length} new ${recipients.length === 1 ? 'seat' : 'seats'}` : 'Will use already reserved sponsor seats; no additional seats reserved' }}</p>
-                <p class="mt-2 text-sm text-dc-gray">{{ preview.subject }} · Preview for {{ recipients[0].name }}. Each guest receives their own ticket PDF and badge link.</p>
-                <iframe :srcdoc="preview.html" sandbox="" title="Complimentary ticket email preview" class="mt-4 h-96 w-full border border-dc-border bg-white" />
-                <form class="mt-4 flex flex-wrap items-end gap-3" @submit.prevent="sendTest">
-                  <label class="min-w-0 flex-1">Test email address<input v-model.trim="testRecipient" :disabled="testing || pending" type="email" required maxlength="254" class="editorial-input mt-1 w-full"></label>
-                  <button type="submit" :disabled="testing || pending" class="min-h-11 rounded-md border border-dc-border px-4 font-semibold disabled:opacity-50">{{ testing ? 'Sending test…' : 'Send test email' }}</button>
+                <p class="text-sm font-semibold">{{ allocation === 'new' ? `Will reserve ${recipients.length} new ${recipients.length === 1 ? 'seat' : 'seats'}` : 'Will use already reserved sponsor seats; no additional seats reserved' }}</p>
+                <p class="mt-1 text-sm text-dc-gray">{{ preview.subject }} · Preview for {{ recipients[0].name }}. Each guest receives their own ticket PDF and badge link.</p>
+                <iframe :srcdoc="preview.html" sandbox="" title="Complimentary ticket email preview" class="mt-4 h-80 w-full rounded-md border border-dc-border bg-white sm:h-96" />
+                <form class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end" @submit.prevent="sendTest">
+                  <label class="min-w-0 flex-1 text-sm font-semibold">Test email address
+                    <input v-model.trim="testRecipient" :disabled="testing || pending" type="email" required maxlength="254" class="editorial-input mt-1 w-full text-base" placeholder="you@example.com">
+                  </label>
+                  <button type="submit" :disabled="testing || pending" class="editorial-action editorial-action--neutral min-h-11 w-full shrink-0 sm:w-auto">{{ testing ? 'Sending test…' : 'Send test email' }}</button>
                 </form>
-                <p class="mt-2 text-sm text-dc-gray">The test PDF and badge link cannot be used for admission or badge access. No seat is reserved.</p>
-                <p v-if="testMessage" class="mt-2 text-sm" role="status">{{ testMessage }}</p>
-                <p v-if="message" class="mt-4 text-sm font-medium" role="status">{{ message }}</p>
-                <div class="mt-4 flex flex-wrap gap-3">
-                  <button type="button" :disabled="pending || testing" class="motion-press min-h-11 rounded-md bg-dc-pink px-4 font-semibold text-white disabled:opacity-50" @click="issue">{{ pending ? 'Issuing…' : attempted ? 'Retry issue and send' : `Issue and send ${recipients.length} ${recipients.length === 1 ? 'ticket' : 'tickets'}` }}</button>
-                  <button v-if="!attempted" type="button" :disabled="pending || testing" class="min-h-11 px-3 underline disabled:opacity-50" @click="editGuests">Edit guests</button>
-                </div>
+                <p class="mt-2 text-xs text-dc-gray">The test PDF and badge link cannot be used for admission or badge access. No seat is reserved.</p>
+                <p v-if="testMessage" class="mt-2 text-sm font-medium text-red-800" role="status">{{ testMessage }}</p>
+                <p v-if="message" class="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-800" role="status">{{ message }}</p>
               </template>
               <div v-else-if="drawerMode === 'detail' && selectedTicket" class="space-y-4">
-                <div><p class="text-sm text-dc-gray">Guest</p><p class="font-semibold">{{ selectedTicket.name }}</p><p class="break-all">{{ selectedTicket.email }}</p></div>
-                <div><p class="text-sm text-dc-gray">Ticket status</p><p>{{ selectedTicket.status.replace('_', ' ') }}</p></div>
-                <div><p class="text-sm text-dc-gray">Email status</p><p>{{ selectedTicket.delivery_status ?? 'Unavailable' }}</p></div>
-                <div><p class="text-sm text-dc-gray">Seat source</p><p>{{ selectedTicket.allocation_name }}</p></div>
-                <div v-if="selectedTicket.supporter_order_id"><p class="text-sm text-dc-gray">Recipient</p><p>Community supporter</p></div>
-                <div><p class="text-sm text-dc-gray">Internal reason</p><p class="whitespace-pre-wrap break-words">{{ selectedTicket.reason }}</p></div>
-                <RouterLink v-if="selectedTicket.delivery_status === 'failed' && selectedTicket.status === 'issued'" :to="{ query: { section: 'delivery' } }" class="inline-block min-h-11 underline" @click="drawerOpen = false">Review failed delivery</RouterLink>
-                <div v-if="canManage && selectedTicket.status === 'issued'"><button type="button" :disabled="pending" class="min-h-11 underline" @click="cancellationError = ''; pendingCancellation = selectedTicket; drawerOpen = false">Cancel ticket</button></div>
+                <div><p class="text-xs font-semibold uppercase tracking-wide text-dc-gray">Guest</p><p class="mt-0.5 font-semibold">{{ selectedTicket.name }}</p><p class="break-all text-sm text-dc-gray">{{ selectedTicket.email }}</p></div>
+                <div class="grid grid-cols-2 gap-4 rounded-lg border border-dc-border bg-dc-cream/40 p-4">
+                  <div><p class="text-xs font-semibold uppercase tracking-wide text-dc-gray">Ticket status</p><p class="mt-0.5 font-semibold capitalize">{{ selectedTicket.status.replace('_', ' ') }}</p></div>
+                  <div><p class="text-xs font-semibold uppercase tracking-wide text-dc-gray">Email status</p><p class="mt-0.5 font-semibold capitalize">{{ selectedTicket.delivery_status ?? 'Unavailable' }}</p></div>
+                </div>
+                <div><p class="text-xs font-semibold uppercase tracking-wide text-dc-gray">Seat source</p><p class="mt-0.5">{{ selectedTicket.allocation_name }}</p></div>
+                <div v-if="selectedTicket.supporter_order_id"><p class="text-xs font-semibold uppercase tracking-wide text-dc-gray">Recipient</p><p class="mt-0.5">Community supporter</p></div>
+                <div><p class="text-xs font-semibold uppercase tracking-wide text-dc-gray">Internal reason</p><p class="mt-0.5 whitespace-pre-wrap break-words">{{ selectedTicket.reason }}</p></div>
+                <RouterLink v-if="selectedTicket.delivery_status === 'failed' && selectedTicket.status === 'issued'" :to="{ query: { section: 'delivery' } }" class="editorial-action editorial-action--neutral min-h-11 w-full sm:w-auto" @click="drawerOpen = false">Review failed delivery</RouterLink>
               </div>
             </div>
+            <footer v-if="drawerMode === 'compose' || drawerMode === 'test' || (drawerMode === 'review' && preview) || (drawerMode === 'detail' && selectedTicket && canManage && selectedTicket.status === 'issued')" class="shrink-0 border-t border-dc-border bg-dc-paper-warm px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
+              <div v-if="drawerMode === 'compose'" class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <button type="button" :disabled="pending || testing" class="editorial-action editorial-action--neutral min-h-11 w-full sm:w-auto" @click="closeDrawer">Cancel</button>
+                <button type="submit" form="complimentary-compose-form" class="editorial-action min-h-11 w-full sm:w-auto" :disabled="pending || testing || attempted">Preview email</button>
+              </div>
+              <div v-else-if="drawerMode === 'test'" class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <button type="button" :disabled="testing || pending" class="editorial-action editorial-action--neutral min-h-11 w-full sm:w-auto" @click="closeDrawer">Cancel</button>
+                <button type="submit" form="complimentary-test-form" :disabled="testing || pending" class="editorial-action min-h-11 w-full sm:w-auto">{{ testing ? 'Sending test…' : 'Send test email' }}</button>
+              </div>
+              <div v-else-if="drawerMode === 'review' && preview" class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <button v-if="!attempted" type="button" :disabled="pending || testing" class="editorial-action editorial-action--neutral min-h-11 w-full sm:w-auto" @click="editGuests">Edit guests</button>
+                <button type="button" :disabled="pending || testing" class="editorial-action min-h-11 w-full sm:w-auto" @click="issue">{{ pending ? 'Issuing…' : attempted ? 'Retry issue and send' : `Issue and send ${recipients.length} ${recipients.length === 1 ? 'ticket' : 'tickets'}` }}</button>
+              </div>
+              <div v-else-if="drawerMode === 'detail' && selectedTicket && canManage && selectedTicket.status === 'issued'" class="flex flex-col gap-2 sm:flex-row sm:justify-end">
+                <button type="button" :disabled="pending" class="editorial-action editorial-action--neutral min-h-11 w-full text-red-700 sm:w-auto" @click="cancellationError = ''; pendingCancellation = selectedTicket; drawerOpen = false">Cancel ticket</button>
+              </div>
+            </footer>
           </section>
         </div>
       </Transition>
@@ -408,6 +448,20 @@ async function cancel(ticket: Ticket) {
 </template>
 
 <style scoped>
+.editorial-action {
+  transition: transform 120ms cubic-bezier(0.4, 0, 0.2, 1), background-color 140ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.editorial-action:not(:disabled):active {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .complimentary-row:hover {
+    background-color: rgb(245 242 232 / 0.55);
+  }
+}
+
 .complimentary-drawer-enter-active,
 .complimentary-drawer-leave-active {
   transition: opacity 180ms cubic-bezier(0.4, 0, 0.2, 1);
@@ -429,11 +483,16 @@ async function cancel(ticket: Ticket) {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .editorial-action,
   .complimentary-drawer-enter-active,
   .complimentary-drawer-leave-active,
   .complimentary-drawer-enter-active .complimentary-drawer,
   .complimentary-drawer-leave-active .complimentary-drawer {
     transition: none;
+  }
+
+  .editorial-action:not(:disabled):active {
+    transform: none;
   }
 }
 </style>
