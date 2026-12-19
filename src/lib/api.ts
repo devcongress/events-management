@@ -1318,7 +1318,7 @@ export function revokeAdminShortLink(id: string) {
 
 export interface AnnualConferenceWebsiteSponsorItem {
   id: string;
-  category: 'sponsors' | 'media' | 'community';
+  category: 'sponsors' | 'media' | 'community' | 'showcase';
   name: string;
   url: string | null;
   backgroundColor: string | null;
@@ -1335,7 +1335,7 @@ export interface AnnualConferenceWebsiteSponsorsResponse {
   year: number;
   initialized: boolean;
   categories: Array<{
-    id: 'sponsors' | 'media' | 'community';
+    id: 'sponsors' | 'media' | 'community' | 'showcase';
     label: string;
     singularLabel: string;
     description: string;
@@ -1379,7 +1379,7 @@ export function updateAnnualConferenceWebsiteSponsor(
   sponsorId: string,
   input: {
     name?: string;
-    category?: 'sponsors' | 'media' | 'community';
+    category?: 'sponsors' | 'media' | 'community' | 'showcase';
     url?: string | null;
     backgroundColor?: string | null;
     logoUrl?: string | null;
@@ -1423,7 +1423,7 @@ export function clearAnnualConferenceWebsiteSponsorLogo(year: string, sponsorId:
 
 export function reorderAnnualConferenceWebsiteSponsors(
   year: string,
-  category: 'sponsors' | 'media' | 'community',
+  category: 'sponsors' | 'media' | 'community' | 'showcase',
   orderedIds: string[],
 ) {
   return fetchJson<{ sponsors: AnnualConferenceWebsiteSponsorItem[] }>(
