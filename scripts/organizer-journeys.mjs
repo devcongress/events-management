@@ -7292,7 +7292,7 @@ try {
     });
     await page.goto(`${origin}/organizer-console/annual-conference/2026/check-in`);
     await page.getByText("Adjoa Mensah", { exact: true }).waitFor();
-    await page.getByText("Check-in opens at midnight Accra time on 19 December 2026.", { exact: true }).waitFor();
+    await page.getByText("Check-in opens at 5:00 AM Accra time on 19 December 2026.", { exact: true }).waitFor();
     await page.getByRole("region", { name: "Conference attendee check-in" }).screenshot({ path: `${artifacts}/annual-guests-locked.png` });
     const activeGuestFilter = page.getByRole("button", { name: "All", exact: true });
 
@@ -7378,7 +7378,7 @@ try {
       await page.evaluate(() => sessionStorage.getItem("fixture-camera-requests")),
       "1",
     );
-  }, { role: "volunteer", date: "2026-12-18T23:59:45Z", useFakeClock: true });
+  }, { role: "volunteer", date: "2026-12-19T04:59:45Z", useFakeClock: true });
 
   for (const [name, date, allowed] of [
     ["check-in-before", "2026-09-25T12:00:00Z", false],
