@@ -2860,8 +2860,9 @@ try {
       await breadcrumbs.locator('[aria-current="page"]').waitFor();
       assert.equal(await breadcrumbs.locator('[aria-current="page"]').innerText(), scenario.assigned ? 'My tasks' : 'Work plan');
       assert.equal(await breadcrumbs.getByRole('link', { name: 'Overview' }).getAttribute('href'), '/organizer-console/mobile/annual-conference/2026?section=overview');
+      assert.equal(await nav.getByRole("button", { name: "My QR pass", exact: true }).count(), 1);
       assert.equal(await nav.getByRole("button", { name: "Volunteers", exact: true }).count(), scenario.capabilities.includes("volunteers.directory.view") ? 1 : 0);
-      assert.equal(await nav.getByRole("button", { name: "Speakers", exact: true }).count(), scenario.role === "owner" ? 1 : 0);
+      assert.equal(await nav.getByRole("button", { name: "Speakers", exact: true }).count(), 0);
       for (const width of [320, 390]) {
         await page.setViewportSize({ width, height: 844 });
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -2896,7 +2897,8 @@ try {
         assert.equal(await menu.getByRole("link", { name: "Ticketing", exact: true }).count(), scenario.role === "owner" ? 1 : 0);
         assert.equal(await dialog.getByRole("button", { name: "Sign out", exact: true }).count(), 1);
         if (scenario.role === "owner") {
-          assert.equal(await menu.getByRole("button", { name: "Speakers", exact: true }).count(), 0);
+          assert.equal(await menu.getByRole("button", { name: "Volunteers", exact: true }).count(), 0);
+          assert.equal(await menu.getByRole("button", { name: "Speakers", exact: true }).count(), 1);
           assert.equal(await menu.getByRole("link", { name: "Registration", exact: true }).getAttribute("href"), "/organizer-console/annual-conference/2026/registrations");
           assert.equal(await menu.getByText("Finance", { exact: false }).count(), 0);
           const editionPicker = page.getByRole("button", { name: /Edition.*December 2026/ });
