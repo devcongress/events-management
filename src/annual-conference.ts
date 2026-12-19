@@ -43,6 +43,10 @@ export function canManageWebsiteSponsors(year: string, role?: AdminRole): boolea
   return year === '2026' && role === 'owner';
 }
 
+export function canManageWebsiteResources(year: string, role?: AdminRole): boolean {
+  return year === '2026' && role === 'owner';
+}
+
 export function canManageWebsiteMerch(year: string, role?: AdminRole): boolean {
   return year === '2026' && role === 'owner';
 }

@@ -12,7 +12,7 @@ import AppDatePicker from '@/src/components/ui/AppDatePicker.vue';
 import { createAnnualConferenceEdition, fetchAdminOrganizers, fetchAdminSession, fetchAnnualConferenceEditions, fetchAnnualConferenceWorkPlan, queryKeys } from '@/src/lib/api';
 import { notify } from '@/src/lib/notify';
 import { adminPath } from '@/src/admin-routes';
-import { ACTIVE_ANNUAL_CONFERENCE_EDITION, annualConferencePath, annualConferenceRegistrationTarget, canCreateConferenceBadge, canManageWebsiteSponsors, canViewConferenceRegistrationPass, mobileAnnualConferencePath } from '@/src/annual-conference';
+import { ACTIVE_ANNUAL_CONFERENCE_EDITION, annualConferencePath, annualConferenceRegistrationTarget, canCreateConferenceBadge, canManageWebsiteResources, canManageWebsiteSponsors, canViewConferenceRegistrationPass, mobileAnnualConferencePath } from '@/src/annual-conference';
 import { organizerConferenceContextQuery, organizerMobileConferenceSection } from '@/src/organizer-viewport';
 import { hasAnyAnnualConferenceCapability, VOLUNTEER_SECTION_CAPABILITIES } from '@/lib/annual-conference-capabilities';
 import { TICKETING_VIEW_CAPABILITIES } from '@/src/ticketing-navigation';
@@ -29,6 +29,7 @@ const menuIcons: Record<string, string> = {
   add: 'M12 5v14M5 12h14',
   programme: 'M5 5h14v15H5zM8 3v4M16 3v4M8 10h2M13 10h3M8 14h2M13 14h3M8 18h2M13 18h3',
   sponsors: 'M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8-4.3-4.1 5.9-.9z',
+  resources: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71',
   finance: 'M3 6h18v12H3zM3 10h18M7 15h4',
   ticketing: 'M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4zM13 7v10',
   home: 'm3 11 9-7 9 7M5 10v10h14V10M9 20v-6h6v6',
@@ -118,6 +119,7 @@ const title = computed(() => {
   if (route.name === 'admin-annual-conference-programme') return 'Programme';
   if (route.name === 'admin-annual-conference-speakers') return 'Speakers';
   if (route.name === 'admin-annual-conference-sponsors') return 'Sponsors';
+  if (route.name === 'admin-annual-conference-resources') return 'Resources';
   if (route.name === 'admin-annual-conference-finance') return 'Finance';
   if (route.name === 'admin-annual-conference-ticketing') return 'Ticketing';
   if (route.name === 'admin-annual-conference-check-in') return 'Check-in';
@@ -356,6 +358,7 @@ function createEdition() {
               <button v-for="item in overflowItems" :key="item.key" type="button" @click="select(item.key)"><svg class="conference-phone-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="menuIcons[item.icon]" /></svg><span>{{ item.label }}</span></button>
               <RouterLink v-if="hasAnyAnnualConferenceCapability(capabilities, ['programme.view'])" :to="annualConferencePath('programme', year)" @click="closeMenu()"><svg class="conference-phone-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="menuIcons['programme']" /></svg><span>Programme</span></RouterLink>
               <RouterLink v-if="canManageWebsiteSponsors(year, role ?? undefined)" :to="annualConferencePath('sponsors', year)" @click="closeMenu()"><svg class="conference-phone-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="menuIcons['sponsors']" /></svg><span>Sponsors</span></RouterLink>
+              <RouterLink v-if="canManageWebsiteResources(year, role ?? undefined)" :to="annualConferencePath('resources', year)" @click="closeMenu()"><svg class="conference-phone-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="menuIcons['resources']" /></svg><span>Resources</span></RouterLink>
               <RouterLink v-if="canFinance" :to="annualConferencePath('finance', year)" @click="closeMenu()"><svg class="conference-phone-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="menuIcons['finance']" /></svg><span>Finance</span></RouterLink>
               <RouterLink v-if="registration && !items.some(item => item.key === 'registration')" :to="registration" @click="closeMenu()"><svg class="conference-phone-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="menuIcons['registration']" /></svg><span>{{ registration.endsWith('/check-in') ? 'Check-in' : 'Registration' }}</span></RouterLink>
               <RouterLink v-if="canTicketing" :to="annualConferencePath('ticketing', year)" @click="closeMenu()"><svg class="conference-phone-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="menuIcons['ticketing']" /></svg><span>Ticketing</span></RouterLink>

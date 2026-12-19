@@ -9096,6 +9096,148 @@
           "defaultExpression": null
         }
       ]
+    },
+    {
+      "file": "20261219121500_annual_conference_website_resources.sql",
+      "sha256": "167505364e4371abdac7e3a9d9ec4d6b57fce6293b2d609d68d7113134f66cee",
+      "checks": [
+        {
+          "kind": "table",
+          "schema": "public",
+          "name": "annual_conference_website_resources",
+          "rls": true,
+          "private": true
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_resources",
+          "name": "id",
+          "type": "uuid",
+          "notNull": true,
+          "defaultExpression": "gen_random_uuid()"
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_resources",
+          "name": "edition_id",
+          "type": "uuid",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_resources",
+          "name": "title",
+          "type": "text",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_resources",
+          "name": "description",
+          "type": "text",
+          "notNull": false,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_resources",
+          "name": "url",
+          "type": "text",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_resources",
+          "name": "kind",
+          "type": "text",
+          "notNull": true,
+          "defaultExpression": "'link'::text"
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_resources",
+          "name": "category",
+          "type": "text",
+          "notNull": false,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_resources",
+          "name": "featured",
+          "type": "boolean",
+          "notNull": true,
+          "defaultExpression": "false"
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_resources",
+          "name": "published",
+          "type": "boolean",
+          "notNull": true,
+          "defaultExpression": "true"
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_resources",
+          "name": "sort_order",
+          "type": "integer",
+          "notNull": true,
+          "defaultExpression": "0"
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_resources",
+          "name": "created_by",
+          "type": "text",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_resources",
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "defaultExpression": "now()"
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_resources",
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "defaultExpression": "now()"
+        },
+        {
+          "kind": "index",
+          "schema": "public",
+          "table": "annual_conference_website_resources",
+          "name": "annual_conference_website_resources_order_idx",
+          "contains": [
+            "edition_id",
+            "featured",
+            "sort_order",
+            "id"
+          ]
+        }
+      ]
     }
   ]
 }

@@ -13,6 +13,7 @@ import {
   restrictedConferencePlaces,
   canCreateConferenceBadge,
   canViewConferenceRegistrationPass,
+  canManageWebsiteResources,
   canManageWebsiteSponsors,
 } from '@/src/annual-conference';
 import {
@@ -30,7 +31,7 @@ import {
   VOLUNTEER_SECTION_CAPABILITIES,
 } from '@/lib/annual-conference-capabilities';
 
-type AnnualConferenceNavIcon = 'overview' | 'work-plan' | 'volunteers' | 'speakers' | 'finance' | 'tickets';
+type AnnualConferenceNavIcon = 'overview' | 'work-plan' | 'volunteers' | 'speakers' | 'resources' | 'finance' | 'tickets';
 
 type AnnualConferenceNavLink = {
   href: string;
@@ -134,6 +135,9 @@ const links = computed<AnnualConferenceNavLink[]>(() => isRestricted.value ? [
   ...(canViewSpeakers.value ? [{ href: annualConferencePath('speakers', year.value), label: 'Speakers', icon: 'speakers' as const }] : []),
   ...(sessionQuery.data.value?.authenticated && canManageWebsiteSponsors(year.value, sessionQuery.data.value.user?.role)
     ? [{ href: annualConferencePath('sponsors', year.value), label: 'Sponsors', icon: 'finance' as const }]
+    : []),
+  ...(sessionQuery.data.value?.authenticated && canManageWebsiteResources(year.value, sessionQuery.data.value.user?.role)
+    ? [{ href: annualConferencePath('resources', year.value), label: 'Resources', icon: 'resources' as const }]
     : []),
   ...(hasAnyAnnualConferenceCapability(capabilities.value, ['finance.view'])
     ? [{ href: annualConferencePath('finance', year.value), label: 'Finance', icon: 'finance' as const }]
@@ -367,6 +371,9 @@ watch([links, () => route.fullPath], revealActiveNavLink, { flush: 'post', immed
                 <template v-else-if="link.icon === 'finance'">
                   <path d="M3.5 6.25h13v8.5h-13z" />
                   <path d="M3.5 8.25h13M6.5 12.5h3.25" />
+                </template>
+                <template v-else-if="link.icon === 'resources'">
+                  <path d="M8.5 11.5 11.5 8.5M9.5 6.25l1.25-1.25a3 3 0 0 1 4.25 4.25L13.75 10.5M10.5 13.75 9.25 15a3 3 0 0 1-4.25-4.25L6.25 9.5" />
                 </template>
                 <template v-else>
                   <path d="M4 5.25h12v9.5H4z" />

@@ -259,6 +259,7 @@ import { registerAnnualConferenceWebsiteSpeakerRoutes } from '@/server/routes/an
 import { registerAnnualConferenceWebsiteMerchRoutes } from '@/server/routes/annual-conference-website-merch';
 import { isMerchCheckoutRequest } from '@/lib/annual-conference-website-merch';
 import { registerAnnualConferenceWebsiteSponsorRoutes } from '@/server/routes/annual-conference-website-sponsors';
+import { registerAnnualConferenceWebsiteResourceRoutes } from '@/server/routes/annual-conference-website-resources';
 import { registerProjectNightManagementRoutes } from '@/server/routes/project-night-management';
 import { registerPublicMeetupMediaRoutes } from '@/server/routes/public-meetup-media';
 import { registerAnnualConferenceSpeakerMaterialRoutes } from '@/server/routes/annual-conference-speaker-materials';
@@ -1144,6 +1145,7 @@ function registrationCorsOrigin(origin: string | undefined, c: Context): string 
 const websiteSpeakerPhotoPath = /^\/api\/public\/annual-conference\/2026\/speakers\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/photo$/i;
 const websiteSponsorLogoPath = /^\/api\/public\/annual-conference\/2026\/sponsors\/[a-z0-9][a-z0-9_-]{0,63}\/logo$/;
 const websiteMerchImagePath = /^\/api\/public\/annual-conference\/2026\/merch\/[a-z0-9][a-z0-9_-]{0,63}\/image$/;
+const websiteResourcePublicPath = /^\/api\/public\/annual-conference\/\d{4}\/resources$/;
 const programmeSpeakerPhotoPath = /^\/api\/public\/annual-conference\/2026\/programme\/speakers\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/photo$/i;
 const publicMeetupMediaPath = /^\/api\/public\/media\/meetup-media\/.+$/;
 
@@ -1159,10 +1161,15 @@ function isWebsiteMerchReadPath(path: string): boolean {
   return path === '/api/public/annual-conference/2026/merch' || websiteMerchImagePath.test(path);
 }
 
+function isWebsiteResourceReadPath(path: string): boolean {
+  return websiteResourcePublicPath.test(path);
+}
+
 function isPublicReadApiPath(path: string): boolean {
   return isWebsiteSpeakerReadPath(path)
     || isWebsiteSponsorReadPath(path)
     || isWebsiteMerchReadPath(path)
+    || isWebsiteResourceReadPath(path)
     || publicMeetupMediaPath.test(path)
     || path === '/api/public/annual-conference/2026/attendance-counter'
     || path === '/api/public/annual-conference/2026/programme'
@@ -1287,6 +1294,7 @@ export function isUnauthenticatedApiRequest(path: string, method: string): boole
     isWebsiteSpeakerReadPath(path)
     || isWebsiteSponsorReadPath(path)
     || isWebsiteMerchReadPath(path)
+    || isWebsiteResourceReadPath(path)
     || publicMeetupMediaPath.test(path)
     || path === '/api/public/annual-conference/2026/attendance-counter'
     || path === '/api/public/annual-conference/2026/programme'
@@ -5531,6 +5539,7 @@ registerAnnualConferenceSpeakerRoutes(app);
 registerAnnualConferenceWebsiteSpeakerRoutes(app);
 registerAnnualConferenceWebsiteMerchRoutes(app);
 registerAnnualConferenceWebsiteSponsorRoutes(app);
+registerAnnualConferenceWebsiteResourceRoutes(app);
 registerPublicMeetupMediaRoutes(app);
 registerProjectNightManagementRoutes(app, { getEvent: getEventById });
 registerAnnualConferenceSpeakerMaterialRoutes(app);

@@ -7,7 +7,7 @@ import {
   type AnnualConferenceCapability,
 } from '@/lib/annual-conference-capabilities';
 import { adminPath } from './admin-routes';
-import { annualConferencePath, canCreateConferenceBadge, canManageWebsiteSponsors, mobileAnnualConferencePath, RESTRICTED_CONFERENCE_HOME, volunteerCanAccessOrganizerPath } from './annual-conference';
+import { annualConferencePath, canCreateConferenceBadge, canManageWebsiteResources, canManageWebsiteSponsors, mobileAnnualConferencePath, RESTRICTED_CONFERENCE_HOME, volunteerCanAccessOrganizerPath } from './annual-conference';
 import { queryKeys } from './lib/api';
 import { resolveTicketingSection, ticketingSectionLabel } from './ticketing-navigation';
 import { resolveAuditLogSection } from './lib/organizer-workspace-sections';
@@ -58,6 +58,7 @@ const breadcrumbRoutes = new Set([
   'admin-annual-conference-work-plan',
   'admin-annual-conference-speakers',
   'admin-annual-conference-sponsors',
+  'admin-annual-conference-resources',
   'admin-annual-conference-programme',
   'admin-annual-conference-finance',
   'admin-annual-conference-ticketing',
@@ -323,6 +324,10 @@ function conferenceBreadcrumbs(
       return canManageWebsiteSponsors(year, role) ? [overviewCrumb, { label: 'Sponsors' }] : [];
     }
 
+    if (name === 'admin-annual-conference-resources') {
+      return canManageWebsiteResources(year, role) ? [overviewCrumb, { label: 'Resources' }] : [];
+    }
+
     const phoneSections: Record<string, { path: string; label: string }> = {
       'admin-annual-conference-pass': { path: 'pass', label: 'My QR pass' },
       'admin-annual-conference-work-plan': { path: 'work-plan', label: 'Work plan' },
@@ -407,6 +412,10 @@ function conferenceBreadcrumbs(
 
   if (name === 'admin-annual-conference-sponsors') {
     return canManageWebsiteSponsors(year, role) ? [...base, { label: 'Sponsors' }] : [];
+  }
+
+  if (name === 'admin-annual-conference-resources') {
+    return canManageWebsiteResources(year, role) ? [...base, { label: 'Resources' }] : [];
   }
 
   const sections: Record<string, { path: string; label: string }> = {

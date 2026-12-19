@@ -1,6 +1,7 @@
 import { protectedFetch } from './admin-session-signal';
 import { uploadMultipart } from './upload-multipart';
 import type { AnnualConferenceFinanceReceipt } from '@/lib/annual-conference-finance-receipts';
+import type { OrganizerWebsiteResource, WebsiteResourceKind } from '@/lib/annual-conference-website-resources';
 import type {
   Event,
   EventSubmission,
@@ -556,6 +557,7 @@ export const queryKeys = {
   annualConferenceWebsiteMerch: (year: string) => ['annual-conference-website-merch', year] as const,
   annualConferenceWebsiteMerchOrders: (year: string) => ['annual-conference-website-merch-orders', year] as const,
   annualConferenceWebsiteSponsors: (year: string) => ['annual-conference-website-sponsors', year] as const,
+  annualConferenceWebsiteResources: (year: string) => ['annual-conference-website-resources', year] as const,
   annualConferenceRegistrationPass: (year: string) => ['annual-conference-registration-pass', year] as const,
   annualConferenceEditions: ['annual-conference-editions'] as const,
   adminSession: ['admin-session'] as const,
@@ -1664,6 +1666,91 @@ export async function deleteAnnualConferenceWebsiteSponsor(
   }
 
   return { deleted: true, id: payload?.id ?? sponsorId };
+}
+
+export interface AnnualConferenceWebsiteResourcesResponse {
+  year: number;
+  resources: OrganizerWebsiteResource[];
+}
+
+export interface AnnualConferenceWebsiteResourceCreateInput {
+  title: string;
+  description?: string | null;
+  url: string;
+  kind?: WebsiteResourceKind;
+  category?: string | null;
+  featured?: boolean;
+  published?: boolean;
+}
+
+export interface AnnualConferenceWebsiteResourceUpdateInput {
+  title?: string;
+  description?: string | null;
+  url?: string;
+  kind?: WebsiteResourceKind;
+  category?: string | null;
+  featured?: boolean;
+  published?: boolean;
+}
+
+export function fetchAnnualConferenceWebsiteResources(year: string) {
+  return fetchJson<AnnualConferenceWebsiteResourcesResponse>(
+    `/api/admin/annual-conference/${encodeURIComponent(year)}/website-resources`,
+    { credentials: 'include' },
+  );
+}
+
+export function createAnnualConferenceWebsiteResource(
+  year: string,
+  input: AnnualConferenceWebsiteResourceCreateInput,
+) {
+  return fetchJson<{ resource: OrganizerWebsiteResource }>(
+    `/api/admin/annual-conference/${encodeURIComponent(year)}/website-resources`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function updateAnnualConferenceWebsiteResource(
+  year: string,
+  resourceId: string,
+  input: AnnualConferenceWebsiteResourceUpdateInput,
+) {
+  return fetchJson<{ resource: OrganizerWebsiteResource }>(
+    `/api/admin/annual-conference/${encodeURIComponent(year)}/website-resources/${encodeURIComponent(resourceId)}`,
+    {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function deleteAnnualConferenceWebsiteResource(year: string, resourceId: string) {
+  return fetchJson<{ deleted: true; id: string }>(
+    `/api/admin/annual-conference/${encodeURIComponent(year)}/website-resources/${encodeURIComponent(resourceId)}`,
+    {
+      method: 'DELETE',
+      credentials: 'include',
+    },
+  );
+}
+
+export function reorderAnnualConferenceWebsiteResources(year: string, orderedIds: string[]) {
+  return fetchJson<{ resources: OrganizerWebsiteResource[] }>(
+    `/api/admin/annual-conference/${encodeURIComponent(year)}/website-resources/reorder`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ordered_ids: orderedIds }),
+    },
+  );
 }
 
 export interface AnnualConferenceFinanceResponse {

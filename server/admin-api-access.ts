@@ -22,6 +22,8 @@ const WEBSITE_MERCH_OWNER_PATH =
   /^\/api\/annual-conference\/\d{4}\/website-merch(?:\/.*)?$/;
 const WEBSITE_SPONSORS_OWNER_PATH =
   /^\/api\/annual-conference\/\d{4}\/website-sponsors(?:\/.*)?$/;
+const WEBSITE_RESOURCES_OWNER_PATH =
+  /^\/api\/admin\/annual-conference\/\d{4}\/website-resources(?:\/.*)?$/;
 const MEMBERSHIP_ROLE_PATH = /^\/api\/admin\/organizers\/[^/]+\/role$/;
 const MEMBERSHIP_ENABLE_PATH = /^\/api\/admin\/organizers\/[^/]+\/enable$/;
 const MEMBERSHIP_PERMANENT_REMOVE_PATH =
@@ -153,7 +155,8 @@ function adminRolesForLegacyApiRequest(path: string, method: string): AdminRole[
 
   if (
     (WEBSITE_SPONSORS_OWNER_PATH.test(path) ||
-      WEBSITE_MERCH_OWNER_PATH.test(path)) &&
+      WEBSITE_MERCH_OWNER_PATH.test(path) ||
+      WEBSITE_RESOURCES_OWNER_PATH.test(path)) &&
     ["GET", "POST", "PUT", "PATCH", "DELETE"].includes(method)
   ) {
     return OWNER_ROLES;

@@ -11,6 +11,7 @@ import {
   restrictedConferencePlaces,
   annualConferenceRegistrationTarget,
   annualConferencePath,
+  canManageWebsiteResources,
   canManageWebsiteSponsors,
   mobileAnnualConferencePath,
   volunteerCanAccessOrganizerPath,
@@ -464,6 +465,11 @@ export const router = createRouter({
       component: () => import("./views/admin/AdminAnnualConferenceSponsorsView.vue"),
     },
     {
+      path: adminPath("annual-conference/:year(\\d{4})/resources"),
+      name: "admin-annual-conference-resources",
+      component: () => import("./views/admin/AdminAnnualConferenceResourcesView.vue"),
+    },
+    {
       path: adminPath("annual-conference/:year(\\d{4})/finance"),
       name: "admin-annual-conference-finance",
       component: () => import("./views/admin/AdminAnnualConferenceFinanceView.vue"),
@@ -823,6 +829,23 @@ router.beforeEach(async (to, from) => {
       }
     }
 
+    if (to.name === "admin-annual-conference-resources") {
+      const year =
+        typeof to.params.year === "string"
+          ? to.params.year
+          : ACTIVE_ANNUAL_CONFERENCE_EDITION.year;
+
+      if (!canManageWebsiteResources(year, cachedSession.user?.role)) {
+        return isPhone
+          ? {
+              path: mobileAnnualConferencePath(year),
+              query: { section: "overview" },
+              replace: true,
+            }
+          : annualConferencePath("", year);
+      }
+    }
+
     return true;
   }
 
@@ -903,6 +926,23 @@ router.beforeEach(async (to, from) => {
         }
       }
 
+      if (to.name === "admin-annual-conference-resources") {
+        const year =
+          typeof to.params.year === "string"
+            ? to.params.year
+            : ACTIVE_ANNUAL_CONFERENCE_EDITION.year;
+
+        if (!canManageWebsiteResources(year, session.user?.role)) {
+          return isPhone
+            ? {
+                path: mobileAnnualConferencePath(year),
+                query: { section: "overview" },
+                replace: true,
+              }
+            : annualConferencePath("", year);
+        }
+      }
+
       return true;
     }
   } catch {
@@ -952,6 +992,7 @@ router.afterEach((to) => {
     to.name === "admin-annual-conference-work-plan" ||
     to.name === "admin-annual-conference-programme" ||
     to.name === "admin-annual-conference-sponsors" ||
+    to.name === "admin-annual-conference-resources" ||
     to.name === "admin-annual-conference-volunteers" ||
     to.name === ORGANIZER_PHONE_ANNUAL_CONFERENCE_ROUTE_NAME
   ) {
