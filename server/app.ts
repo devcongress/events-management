@@ -257,6 +257,7 @@ import {
 import { registerAnnualConferenceSpeakerRoutes } from '@/server/routes/annual-conference-speakers';
 import { registerAnnualConferenceWebsiteSpeakerRoutes } from '@/server/routes/annual-conference-website-speakers';
 import { registerAnnualConferenceWebsiteMerchRoutes } from '@/server/routes/annual-conference-website-merch';
+import { isMerchCheckoutRequest } from '@/lib/annual-conference-website-merch';
 import { registerAnnualConferenceWebsiteSponsorRoutes } from '@/server/routes/annual-conference-website-sponsors';
 import { registerProjectNightManagementRoutes } from '@/server/routes/project-night-management';
 import { registerPublicMeetupMediaRoutes } from '@/server/routes/public-meetup-media';
@@ -1279,6 +1280,7 @@ export function isUnauthenticatedApiRequest(path: string, method: string): boole
     || (method === 'POST' && [COMPLETE_TEST_CHECKOUT_PATH + '/initialize', COMPLETE_TEST_CHECKOUT_PATH + '/verify'].includes(path))
     || isDevcon26PublicCheckoutRequest(path, method)
     || isManagedCheckoutRequest(path, method)
+    || isMerchCheckoutRequest(path, method)
     || isDevcon26FlexibleTicketAccessRequest(path, method)
     || isBuyerSocialCardRequest(path, method)
     || ((method === 'GET' || method === 'HEAD') && (
@@ -1645,7 +1647,17 @@ const socialCardWebsiteCors = cors({
 
 app.use('/api/public/annual-conference/2026/social-cards/*', socialCardWebsiteCors);
 
+const publicMerchCheckoutCors = cors({
+  origin: (origin, c) => managedCheckoutOrigin(managedPaymentEnvironment(c), origin) ?? publicApiCorsOrigin(origin, c),
+  allowMethods: ['POST', 'OPTIONS'],
+  allowHeaders: ['Content-Type'],
+  maxAge: 600,
+});
+
 app.use('/api/public/*', async (c, next) => {
+  if (isMerchCheckoutRequest(c.req.path, 'POST')) {
+    return publicMerchCheckoutCors(c, next);
+  }
   if (c.req.path === DEVCON26_TEST_CHECKOUT_PATH || isDevcon26TestCheckoutRequest(c.req.path, 'POST')) {
     return publicTestCheckoutCors(c, next);
   }

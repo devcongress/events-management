@@ -4,7 +4,10 @@ import { DEVCON26_SOCIAL_CARD_BUCKET } from '@/lib/annual-conference-social-card
 import {
   DEVCON26_DEFAULT_WEBSITE_MERCH_ITEMS,
   PUBLIC_WEBSITE_MERCH_PATH,
+  WEBSITE_MERCH_SHIRT_SIZES,
   type PublicWebsiteMerchItem,
+  type StoredMerchOrder,
+  type StoredMerchOrderItem,
   type StoredWebsiteMerchItem,
   type WebsiteMerchVisibilityState,
 } from '@/lib/annual-conference-website-merch';
@@ -16,6 +19,8 @@ import { downloadCachedStorageObject, evictCachedStorageObject } from '@/server/
 const MOCK_MERCH_SETTINGS_FILE = 'annual-conference-website-merch.json';
 const MOCK_MERCH_ITEMS_FILE = 'annual-conference-website-merch-items.json';
 const MOCK_MERCH_BLOBS_FILE = 'annual-conference-website-merch-blobs.json';
+const MOCK_MERCH_ORDERS_FILE = 'annual-conference-merch-orders.json';
+const MOCK_MERCH_ORDER_ITEMS_FILE = 'annual-conference-merch-order-items.json';
 
 export const MAX_WEBSITE_MERCH_IMAGE_BYTES = 5 * 1024 * 1024;
 
@@ -97,6 +102,9 @@ export function projectPublicWebsiteMerchItem(
     detail: row.detail,
     imageUrl,
     imageVersion: version,
+    priceMinor: typeof row.price_minor === 'number' ? row.price_minor : null,
+    availableForSale: row.available_for_sale === true,
+    availableSizes: row.kind === 'shirt' ? [...WEBSITE_MERCH_SHIRT_SIZES] : [],
   };
 }
 
@@ -114,6 +122,8 @@ function buildDefaultRows(editionId: string): StoredWebsiteMerchItem[] {
     image_storage_path: null,
     image_revision: 0,
     sort_order: seed.sortOrder,
+    price_minor: null,
+    available_for_sale: false,
     created_at: now,
     updated_at: now,
     updated_by: 'system-seed',
@@ -492,6 +502,512 @@ export function createAnnualConferenceWebsiteMerchRepository(c?: Context<AppBind
       if (!result) return null;
 
       return { bytes: result.bytes, contentType: result.contentType };
+    },
+
+    async updateItemPricing(
+      editionId: string,
+      itemId: string,
+      input: { priceMinor: number | null; availableForSale: boolean },
+      actorEmail: string,
+    ): Promise<StoredWebsiteMerchItem> {
+      const existing = await this.getItemById(editionId, itemId);
+
+      if (!existing) {
+        throw new WebsiteMerchError(404, 'Merch item not found.');
+      }
+
+      const updatedAt = new Date().toISOString();
+
+      if (!useSupabase) {
+        const updated: StoredWebsiteMerchItem = {
+          ...existing,
+          price_minor: input.priceMinor,
+          available_for_sale: input.availableForSale,
+          updated_at: updatedAt,
+          updated_by: actorEmail,
+        };
+
+        await updateData<StoredWebsiteMerchItem, void>(MOCK_MERCH_ITEMS_FILE, (all) => ({
+          data: all.map((row) => (row.edition_id === editionId && row.id === itemId ? updated : row)),
+          result: undefined,
+        }));
+
+        return updated;
+      }
+
+      const supabase = getSupabaseAdminClient(c);
+      const { data, error } = await supabase
+        .from('annual_conference_website_merch_items')
+        .update({
+          price_minor: input.priceMinor,
+          available_for_sale: input.availableForSale,
+          updated_at: updatedAt,
+          updated_by: actorEmail,
+        })
+        .eq('edition_id', editionId)
+        .eq('id', itemId)
+        .select('*')
+        .single();
+
+      if (error) {
+        throw new Error(`Unable to update merch item pricing: ${error.message}`);
+      }
+
+      return data as StoredWebsiteMerchItem;
+    },
+
+    async getOrderByCheckoutRequestKey(
+      editionId: string,
+      checkoutRequestKey: string,
+    ): Promise<{ order: StoredMerchOrder; items: StoredMerchOrderItem[] } | null> {
+      if (!useSupabase) {
+        const orders = await readData<StoredMerchOrder>(MOCK_MERCH_ORDERS_FILE);
+        const order = orders.find((row) => row.edition_id === editionId && row.checkout_request_key === checkoutRequestKey);
+
+        if (!order) return null;
+        const items = (await readData<StoredMerchOrderItem>(MOCK_MERCH_ORDER_ITEMS_FILE))
+          .filter((item) => item.order_id === order.id);
+
+        return { order, items };
+      }
+
+      const supabase = getSupabaseAdminClient(c);
+      const { data, error } = await supabase
+        .from('annual_conference_merch_orders')
+        .select('*')
+        .eq('edition_id', editionId)
+        .eq('checkout_request_key', checkoutRequestKey)
+        .maybeSingle();
+
+      if (error) {
+        throw new Error(`Unable to load merch order: ${error.message}`);
+      }
+      if (!data) return null;
+
+      const order = data as StoredMerchOrder;
+      const { data: itemRows, error: itemsError } = await supabase
+        .from('annual_conference_merch_order_items')
+        .select('*')
+        .eq('order_id', order.id)
+        .order('created_at', { ascending: true });
+
+      if (itemsError) {
+        throw new Error(`Unable to load merch order items: ${itemsError.message}`);
+      }
+
+      return { order, items: (itemRows ?? []) as StoredMerchOrderItem[] };
+    },
+
+    async getOrderByReference(
+      reference: string,
+    ): Promise<{ order: StoredMerchOrder; items: StoredMerchOrderItem[] } | null> {
+      if (!useSupabase) {
+        const orders = await readData<StoredMerchOrder>(MOCK_MERCH_ORDERS_FILE);
+        const order = orders.find((row) => row.reference === reference);
+
+        if (!order) return null;
+        const items = (await readData<StoredMerchOrderItem>(MOCK_MERCH_ORDER_ITEMS_FILE))
+          .filter((item) => item.order_id === order.id);
+
+        return { order, items };
+      }
+
+      const supabase = getSupabaseAdminClient(c);
+      const { data, error } = await supabase
+        .from('annual_conference_merch_orders')
+        .select('*')
+        .eq('reference', reference)
+        .maybeSingle();
+
+      if (error) {
+        throw new Error(`Unable to load merch order by reference: ${error.message}`);
+      }
+      if (!data) return null;
+
+      const order = data as StoredMerchOrder;
+      const { data: itemRows, error: itemsError } = await supabase
+        .from('annual_conference_merch_order_items')
+        .select('*')
+        .eq('order_id', order.id)
+        .order('created_at', { ascending: true });
+
+      if (itemsError) {
+        throw new Error(`Unable to load merch order items: ${itemsError.message}`);
+      }
+
+      return { order, items: (itemRows ?? []) as StoredMerchOrderItem[] };
+    },
+
+    async createOrder(
+      order: StoredMerchOrder,
+      items: StoredMerchOrderItem[],
+    ): Promise<{ order: StoredMerchOrder; items: StoredMerchOrderItem[] }> {
+      if (!useSupabase) {
+        await updateData<StoredMerchOrder, void>(MOCK_MERCH_ORDERS_FILE, (all) => ({
+          data: [...all, order],
+          result: undefined,
+        }));
+        await updateData<StoredMerchOrderItem, void>(MOCK_MERCH_ORDER_ITEMS_FILE, (all) => ({
+          data: [...all, ...items],
+          result: undefined,
+        }));
+
+        return { order, items };
+      }
+
+      const supabase = getSupabaseAdminClient(c);
+      const { data: insertedOrder, error: orderError } = await supabase
+        .from('annual_conference_merch_orders')
+        .insert(order)
+        .select('*')
+        .single();
+
+      if (orderError) {
+        throw new Error(`Unable to create merch order: ${orderError.message}`);
+      }
+
+      const { data: insertedItems, error: itemsError } = await supabase
+        .from('annual_conference_merch_order_items')
+        .insert(items)
+        .select('*');
+
+      if (itemsError) {
+        await supabase.from('annual_conference_merch_orders').delete().eq('id', order.id);
+
+        throw new Error(`Unable to create merch order items: ${itemsError.message}`);
+      }
+
+      return {
+        order: insertedOrder as StoredMerchOrder,
+        items: (insertedItems ?? []) as StoredMerchOrderItem[],
+      };
+    },
+
+    async setOrderAuthorizationUrl(orderId: string, authorizationUrl: string): Promise<StoredMerchOrder> {
+      const updatedAt = new Date().toISOString();
+
+      if (!useSupabase) {
+        return updateData<StoredMerchOrder, StoredMerchOrder>(MOCK_MERCH_ORDERS_FILE, (all) => {
+          let updated: StoredMerchOrder | null = null;
+          const data = all.map((row) => {
+            if (row.id !== orderId) return row;
+            updated = {
+              ...row,
+              paystack_authorization_url: authorizationUrl,
+              updated_at: updatedAt,
+            };
+
+            return updated;
+          });
+
+          if (!updated) throw new Error('Merch order not found.');
+
+          return { data, result: updated };
+        });
+      }
+
+      const supabase = getSupabaseAdminClient(c);
+      const { data, error } = await supabase
+        .from('annual_conference_merch_orders')
+        .update({
+          paystack_authorization_url: authorizationUrl,
+          updated_at: updatedAt,
+        })
+        .eq('id', orderId)
+        .select('*')
+        .single();
+
+      if (error) {
+        throw new Error(`Unable to save merch authorization URL: ${error.message}`);
+      }
+
+      return data as StoredMerchOrder;
+    },
+
+    async markOrderPaid(
+      orderId: string,
+      paystackTransactionId: string,
+      paidAt: string,
+    ): Promise<{ order: StoredMerchOrder; newlyPaid: boolean }> {
+      const updatedAt = new Date().toISOString();
+
+      if (!useSupabase) {
+        return updateData<StoredMerchOrder, { order: StoredMerchOrder; newlyPaid: boolean }>(
+          MOCK_MERCH_ORDERS_FILE,
+          (all) => {
+            let resultOrder: StoredMerchOrder | null = null;
+            let newlyPaid = false;
+            const data = all.map((row) => {
+              if (row.id !== orderId) return row;
+              if (row.status === 'paid') {
+                resultOrder = row;
+
+                return row;
+              }
+              newlyPaid = true;
+              resultOrder = {
+                ...row,
+                status: 'paid',
+                paystack_transaction_id: paystackTransactionId,
+                paid_at: paidAt,
+                updated_at: updatedAt,
+              };
+
+              return resultOrder;
+            });
+
+            if (!resultOrder) throw new Error('Merch order not found.');
+
+            return { data, result: { order: resultOrder, newlyPaid } };
+          },
+        );
+      }
+
+      const supabase = getSupabaseAdminClient(c);
+      const { data: updated, error } = await supabase
+        .from('annual_conference_merch_orders')
+        .update({
+          status: 'paid',
+          paystack_transaction_id: paystackTransactionId,
+          paid_at: paidAt,
+          updated_at: updatedAt,
+        })
+        .eq('id', orderId)
+        .neq('status', 'paid')
+        .select('*')
+        .maybeSingle();
+
+      if (error) {
+        throw new Error(`Unable to mark merch order paid: ${error.message}`);
+      }
+      if (updated) {
+        return { order: updated as StoredMerchOrder, newlyPaid: true };
+      }
+
+      const { data: existing, error: fetchError } = await supabase
+        .from('annual_conference_merch_orders')
+        .select('*')
+        .eq('id', orderId)
+        .single();
+
+      if (fetchError || !existing) {
+        throw new Error(`Unable to reload paid merch order: ${fetchError?.message ?? 'not found'}`);
+      }
+
+      return { order: existing as StoredMerchOrder, newlyPaid: false };
+    },
+
+    async markOrderFailed(orderId: string): Promise<StoredMerchOrder> {
+      const updatedAt = new Date().toISOString();
+
+      if (!useSupabase) {
+        return updateData<StoredMerchOrder, StoredMerchOrder>(MOCK_MERCH_ORDERS_FILE, (all) => {
+          let resultOrder: StoredMerchOrder | null = null;
+          const data = all.map((row) => {
+            if (row.id !== orderId) return row;
+            if (row.status === 'paid') {
+              resultOrder = row;
+
+              return row;
+            }
+            resultOrder = { ...row, status: 'failed', updated_at: updatedAt };
+
+            return resultOrder;
+          });
+
+          if (!resultOrder) throw new Error('Merch order not found.');
+
+          return { data, result: resultOrder };
+        });
+      }
+
+      const supabase = getSupabaseAdminClient(c);
+      const { data, error } = await supabase
+        .from('annual_conference_merch_orders')
+        .update({ status: 'failed', updated_at: updatedAt })
+        .eq('id', orderId)
+        .eq('status', 'pending')
+        .select('*')
+        .maybeSingle();
+
+      if (error) {
+        throw new Error(`Unable to mark merch order failed: ${error.message}`);
+      }
+      if (data) return data as StoredMerchOrder;
+
+      const { data: existing, error: fetchError } = await supabase
+        .from('annual_conference_merch_orders')
+        .select('*')
+        .eq('id', orderId)
+        .single();
+
+      if (fetchError || !existing) {
+        throw new Error(`Unable to reload merch order: ${fetchError?.message ?? 'not found'}`);
+      }
+
+      return existing as StoredMerchOrder;
+    },
+
+    async markConfirmationEmailSent(orderId: string, sentAt: string): Promise<void> {
+      const updatedAt = new Date().toISOString();
+
+      if (!useSupabase) {
+        await updateData<StoredMerchOrder, void>(MOCK_MERCH_ORDERS_FILE, (all) => ({
+          data: all.map((row) => (
+            row.id === orderId
+              ? { ...row, confirmation_email_sent_at: sentAt, updated_at: updatedAt }
+              : row
+          )),
+          result: undefined,
+        }));
+
+        return;
+      }
+
+      const supabase = getSupabaseAdminClient(c);
+      const { error } = await supabase
+        .from('annual_conference_merch_orders')
+        .update({
+          confirmation_email_sent_at: sentAt,
+          updated_at: updatedAt,
+        })
+        .eq('id', orderId);
+
+      if (error) {
+        throw new Error(`Unable to record merch confirmation email timestamp: ${error.message}`);
+      }
+    },
+
+    async listOrders(
+      editionId: string,
+    ): Promise<Array<{ order: StoredMerchOrder; items: StoredMerchOrderItem[] }>> {
+      if (!useSupabase) {
+        const orders = (await readData<StoredMerchOrder>(MOCK_MERCH_ORDERS_FILE))
+          .filter((row) => row.edition_id === editionId)
+          .sort((a, b) => b.created_at.localeCompare(a.created_at));
+        const allItems = await readData<StoredMerchOrderItem>(MOCK_MERCH_ORDER_ITEMS_FILE);
+
+        return orders.map((order) => ({
+          order,
+          items: allItems.filter((item) => item.order_id === order.id),
+        }));
+      }
+
+      const supabase = getSupabaseAdminClient(c);
+      const { data: orderRows, error: ordersError } = await supabase
+        .from('annual_conference_merch_orders')
+        .select('*')
+        .eq('edition_id', editionId)
+        .order('created_at', { ascending: false });
+
+      if (ordersError) {
+        throw new Error(`Unable to list merch orders: ${ordersError.message}`);
+      }
+
+      const orders = (orderRows ?? []) as StoredMerchOrder[];
+
+      if (orders.length === 0) return [];
+
+      const { data: itemRows, error: itemsError } = await supabase
+        .from('annual_conference_merch_order_items')
+        .select('*')
+        .in('order_id', orders.map((order) => order.id))
+        .order('created_at', { ascending: true });
+
+      if (itemsError) {
+        throw new Error(`Unable to list merch order items: ${itemsError.message}`);
+      }
+
+      const itemsByOrderId = new Map<string, StoredMerchOrderItem[]>();
+
+      for (const item of (itemRows ?? []) as StoredMerchOrderItem[]) {
+        const list = itemsByOrderId.get(item.order_id) ?? [];
+
+        list.push(item);
+        itemsByOrderId.set(item.order_id, list);
+      }
+
+      return orders.map((order) => ({
+        order,
+        items: itemsByOrderId.get(order.id) ?? [],
+      }));
+    },
+
+    async setOrderFulfilled(
+      editionId: string,
+      orderId: string,
+      fulfilled: boolean,
+      actorEmail: string,
+    ): Promise<{ order: StoredMerchOrder; items: StoredMerchOrderItem[] }> {
+      const now = new Date().toISOString();
+      const fulfilledAt = fulfilled ? now : null;
+      const fulfilledBy = fulfilled ? actorEmail : null;
+
+      if (!useSupabase) {
+        const updatedOrder = await updateData<StoredMerchOrder, StoredMerchOrder | null>(
+          MOCK_MERCH_ORDERS_FILE,
+          (all) => {
+            let matched: StoredMerchOrder | null = null;
+            const data = all.map((row) => {
+              if (row.edition_id !== editionId || row.id !== orderId) return row;
+              matched = {
+                ...row,
+                fulfilled_at: fulfilledAt,
+                fulfilled_by: fulfilledBy,
+                updated_at: now,
+              };
+
+              return matched;
+            });
+
+            return { data, result: matched };
+          },
+        );
+
+        if (!updatedOrder) {
+          throw new WebsiteMerchError(404, 'Merch order not found.');
+        }
+
+        const items = (await readData<StoredMerchOrderItem>(MOCK_MERCH_ORDER_ITEMS_FILE))
+          .filter((item) => item.order_id === updatedOrder.id);
+
+        return { order: updatedOrder, items };
+      }
+
+      const supabase = getSupabaseAdminClient(c);
+      const { data: updated, error } = await supabase
+        .from('annual_conference_merch_orders')
+        .update({
+          fulfilled_at: fulfilledAt,
+          fulfilled_by: fulfilledBy,
+          updated_at: now,
+        })
+        .eq('edition_id', editionId)
+        .eq('id', orderId)
+        .select('*')
+        .maybeSingle();
+
+      if (error) {
+        throw new Error(`Unable to update merch order fulfillment: ${error.message}`);
+      }
+      if (!updated) {
+        throw new WebsiteMerchError(404, 'Merch order not found.');
+      }
+
+      const { data: itemRows, error: itemsError } = await supabase
+        .from('annual_conference_merch_order_items')
+        .select('*')
+        .eq('order_id', orderId)
+        .order('created_at', { ascending: true });
+
+      if (itemsError) {
+        throw new Error(`Unable to load merch order items: ${itemsError.message}`);
+      }
+
+      return {
+        order: updated as StoredMerchOrder,
+        items: (itemRows ?? []) as StoredMerchOrderItem[],
+      };
     },
   };
 }

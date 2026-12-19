@@ -13,6 +13,8 @@ import { getSupabaseAnnualConferencePaidOrderSummary } from '@/lib/supabase/annu
 import { getSupabaseAnnualConferenceSocialCardByOrderSeat } from '@/lib/supabase/annual-conference-social-cards';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { managedCheckoutOrder, managedCheckoutReadiness, managedCheckoutRpc, managedCheckoutSettings, managedPaymentEnvironment, confirmManagedCheckout } from '@/server/managed-conference-checkout';
+import { confirmMerchOrderPayment } from '@/server/annual-conference-merch-checkout';
+import { MERCH_PAYMENT_REFERENCE_PATTERN } from '@/lib/annual-conference-website-merch';
 import { registrationTesting } from '@/server/annual-conference-registration-testing';
 import { dispatchManagedConferenceEmails } from '@/server/complete-test-immediate-emails';
 import { dispatchTelegramPurchasesInBackground } from '@/server/telegram-purchase-notifications';
@@ -24,9 +26,24 @@ const managedWebhookEnvelope = z.object({
   data: z.object({ reference: z.string().regex(/^devcon26-managed-(test|live)-[a-f0-9]{32}$/) }),
 });
 
+const merchWebhookEnvelope = z.object({
+  event: z.literal('charge.success'),
+  data: z.object({ reference: z.string().regex(MERCH_PAYMENT_REFERENCE_PATTERN) }),
+});
+
 function managedWebhookReference(body: string): string | null {
   try {
     const event = managedWebhookEnvelope.safeParse(JSON.parse(body));
+
+    return event.success ? event.data.data.reference : null;
+  } catch {
+    return null;
+  }
+}
+
+function merchWebhookReference(body: string): string | null {
+  try {
+    const event = merchWebhookEnvelope.safeParse(JSON.parse(body));
 
     return event.success ? event.data.data.reference : null;
   } catch {
@@ -371,6 +388,23 @@ export function registerManagedConferenceCheckout(app: Hono<AppBindings>): void 
     });
 
     if (!signedModes.length) return c.json({ error: 'Invalid signature.' }, 401);
+
+    const merchReference = merchWebhookReference(body);
+
+    if (merchReference) {
+      const expectedMode = merchReference.startsWith('devcon26-merch-test-') ? 'test' : 'live';
+
+      if (!signedModes.includes(expectedMode)) return c.json({ error: 'Invalid payment domain.' }, 401);
+
+      try {
+        await confirmMerchOrderPayment(c, merchReference);
+
+        return c.json({ received: true }, 200);
+      } catch {
+        return c.json({ error: 'Payment confirmation is temporarily unavailable.' }, 503);
+      }
+    }
+
     const reference = managedWebhookReference(body);
 
     if (!reference) return c.body(null, 200);
@@ -399,7 +433,8 @@ export function registerManagedConferenceCheckout(app: Hono<AppBindings>): void 
   // Existing Paystack dashboards can keep their webhook URL during rollout.
   for (const historicalPath of ['/api/webhooks/paystack', '/api/webhooks/paystack/devcon26-complete-test', '/api/webhooks/paystack/devcon26-test']) {
     app.post(historicalPath, async (c, next) => {
-      const reference = managedWebhookReference(await c.req.text());
+      const bodyText = await c.req.text();
+      const reference = managedWebhookReference(bodyText) ?? merchWebhookReference(bodyText);
 
       if (reference) return processWebhook(c);
 

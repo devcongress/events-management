@@ -2,6 +2,7 @@ import type { Context, Hono } from 'hono';
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { admissionEmailReadiness } from '@/server/annual-conference-admission-email-delivery';
+import { confirmMerchOrderPayment } from '@/server/annual-conference-merch-checkout';
 import {
   checkInSupabaseAnnualConferenceBearerTicket,
   confirmSupabaseAnnualConferenceTicketPayment,
@@ -554,6 +555,16 @@ export function registerAnnualConferenceTicketingRoutes(app: Hono<AppBindings>):
     const webhook = parseVerifiedPaystackCharge(rawBody);
 
     if (!webhook) return c.body(null, 204);
+
+    if (webhook.paymentReference.startsWith('devcon26-merch-')) {
+      try {
+        await confirmMerchOrderPayment(c, webhook.paymentReference);
+
+        return c.json({ received: true }, 200);
+      } catch {
+        return c.json({ error: 'Unable to process payment confirmation.' }, 500);
+      }
+    }
 
     try {
       const attempt = await getSupabaseAnnualConferenceTicketPaymentAttempt(webhook.paymentReference, c);

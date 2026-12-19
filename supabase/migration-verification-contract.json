@@ -9013,6 +9013,89 @@
           "defaultExpression": "0"
         }
       ]
+    },
+    {
+      "file": "20261219050000_annual_conference_merch_orders.sql",
+      "sha256": "32cc5d7bac405aca9f92dd32c79ae50fd30facb4df67a7393f6d2a69005b90ff",
+      "checks": [
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_merch_items",
+          "name": "price_minor",
+          "type": "integer",
+          "notNull": false,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_website_merch_items",
+          "name": "available_for_sale",
+          "type": "boolean",
+          "notNull": true,
+          "defaultExpression": "false"
+        },
+        {
+          "kind": "table",
+          "schema": "public",
+          "name": "annual_conference_merch_orders",
+          "rls": true,
+          "private": true
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_merch_orders",
+          "name": "reference",
+          "type": "text",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_merch_orders",
+          "name": "pickup_code",
+          "type": "text",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_merch_orders",
+          "name": "status",
+          "type": "text",
+          "notNull": true,
+          "defaultExpression": "'pending'::text"
+        },
+        {
+          "kind": "table",
+          "schema": "public",
+          "name": "annual_conference_merch_order_items",
+          "rls": true,
+          "private": true
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_merch_order_items",
+          "name": "order_id",
+          "type": "uuid",
+          "notNull": true,
+          "defaultExpression": null
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_merch_order_items",
+          "name": "quantity",
+          "type": "integer",
+          "notNull": true,
+          "defaultExpression": null
+        }
+      ]
     }
   ]
 }

@@ -252,6 +252,7 @@ export async function createPaystackHostedCheckout(input: {
   amountMinor: number;
   callbackUrl: string;
   paymentReference?: string;
+  metadata?: Record<string, unknown>;
   fetcher?: typeof fetch;
 }): Promise<{ authorizationUrl: string; paymentReference: string }> {
   const reference = input.paymentReference ?? paystackReferenceForTicketOrder(input.orderId);
@@ -267,7 +268,7 @@ export async function createPaystackHostedCheckout(input: {
       currency: 'GHS',
       reference,
       callback_url: input.callbackUrl,
-      metadata: { order_id: input.orderId },
+      metadata: input.metadata ?? { order_id: input.orderId },
     }),
     signal: AbortSignal.timeout(15_000),
   }).catch(() => null);

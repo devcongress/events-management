@@ -554,6 +554,7 @@ export const queryKeys = {
   annualConferenceTicketing: (year: string) => ['annual-conference-ticketing', year] as const,
   annualConferenceTicketOrders: (year: string, page: number, view: AnnualConferenceTicketOrderView = 'all') => ['annual-conference-ticket-orders', year, page, view] as const,
   annualConferenceWebsiteMerch: (year: string) => ['annual-conference-website-merch', year] as const,
+  annualConferenceWebsiteMerchOrders: (year: string) => ['annual-conference-website-merch-orders', year] as const,
   annualConferenceWebsiteSponsors: (year: string) => ['annual-conference-website-sponsors', year] as const,
   annualConferenceRegistrationPass: (year: string) => ['annual-conference-registration-pass', year] as const,
   annualConferenceEditions: ['annual-conference-editions'] as const,
@@ -1384,6 +1385,9 @@ export interface AnnualConferenceWebsiteMerchItem {
   detail: string;
   imageUrl: string | null;
   imageVersion: string | null;
+  priceMinor: number | null;
+  availableForSale: boolean;
+  availableSizes: string[];
 }
 
 export interface AnnualConferenceWebsiteMerchResponse {
@@ -1392,6 +1396,42 @@ export interface AnnualConferenceWebsiteMerchResponse {
   updatedAt: string | null;
   updatedBy: string | null;
   items: AnnualConferenceWebsiteMerchItem[];
+}
+
+export interface AnnualConferenceMerchOrderItem {
+  item_id: string;
+  item_name: string;
+  kind: 'shirt' | 'tote';
+  size: string | null;
+  quantity: number;
+  unit_price_minor: number;
+  line_total_minor: number;
+}
+
+export interface AnnualConferenceMerchOrder {
+  id: string;
+  reference: string;
+  pickupCode: string;
+  paymentMode: 'live' | 'test';
+  status: 'pending' | 'paid' | 'failed';
+  buyerName: string;
+  buyerEmail: string;
+  buyerPhone: string;
+  subtotalMinor: number;
+  processingFeeMinor: number;
+  totalMinor: number;
+  currency: 'GHS';
+  paidAt: string | null;
+  confirmationEmailSentAt: string | null;
+  fulfilledAt: string | null;
+  fulfilledBy: string | null;
+  createdAt: string;
+  items: AnnualConferenceMerchOrderItem[];
+}
+
+export interface AnnualConferenceMerchOrdersResponse {
+  year: number;
+  orders: AnnualConferenceMerchOrder[];
 }
 
 export function fetchAnnualConferenceWebsiteMerch(year: string) {
@@ -1434,6 +1474,45 @@ export function clearAnnualConferenceWebsiteMerchImage(year: string, itemId: str
     {
       method: 'DELETE',
       credentials: 'include',
+    },
+  );
+}
+
+export function updateAnnualConferenceWebsiteMerchItem(
+  year: string,
+  itemId: string,
+  payload: { priceMinor: number | null; availableForSale: boolean },
+) {
+  return fetchJson<{ item: AnnualConferenceWebsiteMerchItem }>(
+    `/api/annual-conference/${encodeURIComponent(year)}/website-merch/items/${encodeURIComponent(itemId)}`,
+    {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function fetchAnnualConferenceWebsiteMerchOrders(year: string) {
+  return fetchJson<AnnualConferenceMerchOrdersResponse>(
+    `/api/annual-conference/${encodeURIComponent(year)}/website-merch/orders`,
+    { credentials: 'include' },
+  );
+}
+
+export function fulfillAnnualConferenceWebsiteMerchOrder(
+  year: string,
+  orderId: string,
+  fulfilled: boolean,
+) {
+  return fetchJson<{ order: AnnualConferenceMerchOrder }>(
+    `/api/annual-conference/${encodeURIComponent(year)}/website-merch/orders/${encodeURIComponent(orderId)}/fulfill`,
+    {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fulfilled }),
     },
   );
 }

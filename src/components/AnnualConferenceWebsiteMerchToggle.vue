@@ -1,12 +1,17 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import {
   clearAnnualConferenceWebsiteMerchImage,
   fetchAnnualConferenceWebsiteMerch,
+  fetchAnnualConferenceWebsiteMerchOrders,
+  fulfillAnnualConferenceWebsiteMerchOrder,
   queryKeys,
   updateAnnualConferenceWebsiteMerch,
+  updateAnnualConferenceWebsiteMerchItem,
   uploadAnnualConferenceWebsiteMerchImage,
+  type AnnualConferenceMerchOrder,
+  type AnnualConferenceMerchOrdersResponse,
   type AnnualConferenceWebsiteMerchItem,
   type AnnualConferenceWebsiteMerchResponse,
 } from '@/src/lib/api';
@@ -18,10 +23,19 @@ const props = defineProps<{
 
 const queryClient = useQueryClient();
 const busyItemId = ref<string | null>(null);
+const savingPricingItemId = ref<string | null>(null);
+const fulfillingOrderId = ref<string | null>(null);
+
+const itemDrafts = reactive<Record<string, { priceText: string; availableForSale: boolean }>>({});
 
 const merchQuery = useQuery({
   queryKey: computed(() => queryKeys.annualConferenceWebsiteMerch(props.year)),
   queryFn: () => fetchAnnualConferenceWebsiteMerch(props.year),
+});
+
+const ordersQuery = useQuery({
+  queryKey: computed(() => queryKeys.annualConferenceWebsiteMerchOrders(props.year)),
+  queryFn: () => fetchAnnualConferenceWebsiteMerchOrders(props.year),
 });
 
 const toggleMutation = useMutation({
@@ -44,6 +58,32 @@ const toggleMutation = useMutation({
 const isVisible = computed(() => merchQuery.data.value?.visible === true);
 const isBusy = computed(() => merchQuery.isLoading.value || toggleMutation.isPending.value);
 const items = computed<AnnualConferenceWebsiteMerchItem[]>(() => merchQuery.data.value?.items ?? []);
+const paidOrders = computed<AnnualConferenceMerchOrder[]>(() => (
+  (ordersQuery.data.value?.orders ?? []).filter((order) => order.status === 'paid')
+));
+
+function formatPriceInput(priceMinor: number | null): string {
+  if (priceMinor === null || !Number.isFinite(priceMinor)) return '';
+
+  return (priceMinor / 100).toFixed(2);
+}
+
+function formatGhs(minor: number): string {
+  return `GHS ${(minor / 100).toFixed(2)}`;
+}
+
+watch(
+  items,
+  (nextItems) => {
+    for (const item of nextItems) {
+      itemDrafts[item.id] = {
+        priceText: formatPriceInput(item.priceMinor),
+        availableForSale: item.availableForSale,
+      };
+    }
+  },
+  { immediate: true },
+);
 
 const statusSummary = computed(() => {
   if (merchQuery.isLoading.value) return 'Checking current website setting…';
@@ -70,6 +110,26 @@ function patchCachedItem(updated: AnnualConferenceWebsiteMerchItem) {
     {
       ...current,
       items: current.items.map((item) => (item.id === updated.id ? updated : item)),
+    },
+  );
+}
+
+function patchCachedOrder(updated: AnnualConferenceMerchOrder) {
+  const current = queryClient.getQueryData<AnnualConferenceMerchOrdersResponse>(
+    queryKeys.annualConferenceWebsiteMerchOrders(props.year),
+  );
+
+  if (!current) {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.annualConferenceWebsiteMerchOrders(props.year) });
+
+    return;
+  }
+
+  queryClient.setQueryData<AnnualConferenceMerchOrdersResponse>(
+    queryKeys.annualConferenceWebsiteMerchOrders(props.year),
+    {
+      ...current,
+      orders: current.orders.map((order) => (order.id === updated.id ? updated : order)),
     },
   );
 }
@@ -118,6 +178,79 @@ async function onClearImage(item: AnnualConferenceWebsiteMerchItem) {
     busyItemId.value = null;
   }
 }
+
+function parsePriceMinor(raw: string): number | null | 'invalid' {
+  const trimmed = raw.trim();
+
+  if (!trimmed) return null;
+  if (!/^\d+(?:\.\d{1,2})?$/.test(trimmed)) return 'invalid';
+
+  const minor = Math.round(Number(trimmed) * 100);
+
+  if (!Number.isSafeInteger(minor) || minor < 0 || minor > 100_000_000) return 'invalid';
+
+  return minor;
+}
+
+async function onSaveItemPricing(item: AnnualConferenceWebsiteMerchItem) {
+  if (savingPricingItemId.value) return;
+  const draft = itemDrafts[item.id];
+
+  if (!draft) return;
+
+  const parsedPrice = parsePriceMinor(draft.priceText);
+
+  if (parsedPrice === 'invalid') {
+    notify.error('Enter a valid GHS price such as 150.00.');
+
+    return;
+  }
+
+  savingPricingItemId.value = item.id;
+  try {
+    const response = await updateAnnualConferenceWebsiteMerchItem(props.year, item.id, {
+      priceMinor: parsedPrice,
+      availableForSale: draft.availableForSale,
+    });
+
+    patchCachedItem(response.item);
+    itemDrafts[item.id] = {
+      priceText: formatPriceInput(response.item.priceMinor),
+      availableForSale: response.item.availableForSale,
+    };
+    notify.success(`Saved pricing for ${item.name}.`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unable to save merch pricing.';
+
+    notify.error(message);
+  } finally {
+    savingPricingItemId.value = null;
+  }
+}
+
+async function onToggleFulfilled(order: AnnualConferenceMerchOrder) {
+  if (fulfillingOrderId.value) return;
+
+  const nextFulfilled = !order.fulfilledAt;
+
+  fulfillingOrderId.value = order.id;
+  try {
+    const response = await fulfillAnnualConferenceWebsiteMerchOrder(props.year, order.id, nextFulfilled);
+
+    patchCachedOrder(response.order);
+    notify.success(
+      nextFulfilled
+        ? `Marked ${order.pickupCode} as picked up.`
+        : `Cleared pickup status for ${order.pickupCode}.`,
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unable to update pickup status.';
+
+    notify.error(message);
+  } finally {
+    fulfillingOrderId.value = null;
+  }
+}
 </script>
 
 <template>
@@ -151,7 +284,7 @@ async function onClearImage(item: AnnualConferenceWebsiteMerchItem) {
       </div>
     </div>
 
-    <div v-if="items.length" class="website-merch-grid" aria-label="Website merch item photos">
+    <div v-if="items.length" class="website-merch-grid" aria-label="Website merch items">
       <article v-for="(item, index) in items" :key="item.id" class="website-merch-slot">
         <div class="website-merch-slot__preview">
           <span class="website-merch-slot__order">0{{ index + 1 }}</span>
@@ -193,8 +326,105 @@ async function onClearImage(item: AnnualConferenceWebsiteMerchItem) {
               Remove
             </button>
           </div>
+
+          <form
+            v-if="itemDrafts[item.id]"
+            class="website-merch-pricing"
+            @submit.prevent="onSaveItemPricing(item)"
+          >
+            <label class="website-merch-pricing__field">
+              <span class="website-merch-pricing__label">Price (GHS)</span>
+              <input
+                v-model="itemDrafts[item.id].priceText"
+                type="text"
+                inputmode="decimal"
+                placeholder="150.00"
+                class="app-form-control website-merch-pricing__input"
+                :disabled="savingPricingItemId !== null"
+              />
+            </label>
+
+            <label class="website-merch-pricing__check">
+              <input
+                v-model="itemDrafts[item.id].availableForSale"
+                type="checkbox"
+                :disabled="savingPricingItemId !== null"
+              />
+              <span>Available to buy</span>
+            </label>
+
+            <button
+              type="submit"
+              class="website-merch-pricing__save motion-press"
+              :disabled="savingPricingItemId !== null"
+            >
+              {{ savingPricingItemId === item.id ? 'Saving…' : 'Save' }}
+            </button>
+          </form>
         </div>
       </article>
+    </div>
+
+    <div class="website-merch-orders" aria-labelledby="website-merch-orders-title">
+      <div class="website-merch-orders__header">
+        <div>
+          <p class="website-merch-card__eyebrow">Orders & pickup</p>
+          <h4 id="website-merch-orders-title">Merch orders</h4>
+        </div>
+        <span class="website-merch-orders__count">
+          {{ paidOrders.length }} paid
+        </span>
+      </div>
+
+      <p v-if="ordersQuery.isLoading.value" class="website-merch-orders__empty">
+        Loading merch orders…
+      </p>
+      <p v-else-if="ordersQuery.isError.value" class="website-merch-orders__empty">
+        Could not load merch orders.
+      </p>
+      <p v-else-if="paidOrders.length === 0" class="website-merch-orders__empty">
+        No paid merch orders yet.
+      </p>
+
+      <ul v-else class="website-merch-orders__list">
+        <li v-for="order in paidOrders" :key="order.id" class="website-merch-order">
+          <div class="website-merch-order__main">
+            <div class="website-merch-order__top">
+              <code class="website-merch-order__code">{{ order.pickupCode }}</code>
+              <span v-if="order.paymentMode === 'test'" class="website-merch-order__test-pill">Test</span>
+              <span class="website-merch-order__total">{{ formatGhs(order.totalMinor) }}</span>
+            </div>
+            <p class="website-merch-order__buyer">
+              <strong>{{ order.buyerName }}</strong>
+              · {{ order.buyerEmail }}
+              · {{ order.buyerPhone }}
+            </p>
+            <p class="website-merch-order__items">
+              <span v-for="(line, idx) in order.items" :key="`${order.id}-${idx}`">
+                {{ line.quantity }}× {{ line.item_name }}<template v-if="line.size"> ({{ line.size }})</template><template v-if="idx < order.items.length - 1">, </template>
+              </span>
+            </p>
+          </div>
+
+          <div class="website-merch-order__actions">
+            <button
+              type="button"
+              class="website-merch-order__fulfill motion-press"
+              :class="{ 'website-merch-order__fulfill--done': Boolean(order.fulfilledAt) }"
+              :disabled="fulfillingOrderId !== null"
+              @click="onToggleFulfilled(order)"
+            >
+              {{
+                fulfillingOrderId === order.id
+                  ? 'Updating…'
+                  : order.fulfilledAt
+                    ? 'Picked up'
+                    : 'Mark picked up'
+              }}
+            </button>
+          </div>
+        </li>
+      </ul>
     </div>
   </section>
 </template>
@@ -378,8 +608,8 @@ async function onClearImage(item: AnnualConferenceWebsiteMerchItem) {
 .website-merch-slot__body {
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
-  padding: 0.75rem;
+  gap: 0.7rem;
+  padding: 0.8rem;
 }
 
 .website-merch-slot__body h4 {
@@ -398,17 +628,19 @@ async function onClearImage(item: AnnualConferenceWebsiteMerchItem) {
 }
 
 .website-merch-slot__upload,
-.website-merch-slot__remove {
+.website-merch-slot__remove,
+.website-merch-pricing__save,
+.website-merch-order__fulfill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 32px;
-  padding: 0.25rem 0.65rem;
+  min-height: 34px;
+  padding: 0.25rem 0.7rem;
   border-radius: 6px;
   font-size: 0.78rem;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 160ms cubic-bezier(0.16, 1, 0.3, 1), transform 120ms cubic-bezier(0.4, 0, 0.2, 1);
+  transition: background-color 160ms cubic-bezier(0.16, 1, 0.3, 1), border-color 160ms cubic-bezier(0.16, 1, 0.3, 1), transform 120ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .website-merch-slot__upload {
@@ -428,9 +660,185 @@ async function onClearImage(item: AnnualConferenceWebsiteMerchItem) {
   color: #53626c;
 }
 
-.website-merch-slot__remove:disabled {
+.website-merch-slot__remove:disabled,
+.website-merch-pricing__save:disabled,
+.website-merch-order__fulfill:disabled {
   cursor: not-allowed;
   opacity: 0.6;
+}
+
+.website-merch-pricing {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.website-merch-pricing__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.website-merch-pricing__label {
+  color: #53626c;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.website-merch-pricing__input {
+  width: 100%;
+  min-height: 36px;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: #ffffff;
+  color: #1f2428;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.website-merch-pricing__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: #1f2428;
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.website-merch-pricing__save {
+  align-self: flex-start;
+  border: 1px solid var(--border-subtle);
+  background: #f5f3ee;
+  color: #1f2428;
+}
+
+.website-merch-orders {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.website-merch-orders__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.website-merch-orders__header h4 {
+  margin: 0;
+  color: #1f2428;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.website-merch-orders__count {
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: #e5e8eb;
+  color: #46525b;
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.website-merch-orders__empty {
+  margin: 0;
+  color: #53626c;
+  font-size: 0.875rem;
+}
+
+.website-merch-orders__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.website-merch-order {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  padding: 0.8rem 0.95rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.website-merch-order__main {
+  min-width: 0;
+  flex: 1 1 18rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.website-merch-order__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.website-merch-order__code {
+  padding: 0.1rem 0.45rem;
+  border-radius: 4px;
+  background: #f5f3ee;
+  color: #1f2428;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.website-merch-order__test-pill {
+  padding: 0.1rem 0.4rem;
+  border-radius: 4px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.website-merch-order__total {
+  color: #1f2428;
+  font-size: 0.85rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.website-merch-order__buyer,
+.website-merch-order__items {
+  margin: 0;
+  color: #53626c;
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.website-merch-order__items {
+  color: #1f2428;
+}
+
+.website-merch-order__fulfill {
+  border: 1px solid #1f2428;
+  background: #1f2428;
+  color: #ffffff;
+}
+
+.website-merch-order__fulfill--done {
+  border-color: #187a42;
+  background: #d8f3e3;
+  color: #145a32;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -442,12 +850,14 @@ async function onClearImage(item: AnnualConferenceWebsiteMerchItem) {
     border-color: #125c32;
   }
 
-  .website-merch-slot__upload:hover:not(.website-merch-slot__upload--disabled) {
+  .website-merch-slot__upload:hover:not(.website-merch-slot__upload--disabled),
+  .website-merch-order__fulfill:hover:not(:disabled):not(.website-merch-order__fulfill--done) {
     background: #353d44;
   }
 
-  .website-merch-slot__remove:hover:not(:disabled) {
-    background: #f2f4f6;
+  .website-merch-slot__remove:hover:not(:disabled),
+  .website-merch-pricing__save:hover:not(:disabled) {
+    background: #ece8df;
   }
 }
 
@@ -462,7 +872,9 @@ async function onClearImage(item: AnnualConferenceWebsiteMerchItem) {
   .website-merch-switch,
   .website-merch-switch__thumb,
   .website-merch-slot__upload,
-  .website-merch-slot__remove {
+  .website-merch-slot__remove,
+  .website-merch-pricing__save,
+  .website-merch-order__fulfill {
     transition: none;
   }
 }

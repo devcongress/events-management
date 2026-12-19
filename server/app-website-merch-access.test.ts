@@ -19,6 +19,8 @@ const itemRows = [
     image_storage_path: null,
     image_revision: 0,
     sort_order: 0,
+    price_minor: 15000,
+    available_for_sale: true,
     created_at: '2026-12-19T00:40:00.000Z',
     updated_at: '2026-12-19T00:40:00.000Z',
     updated_by: 'system-seed',
@@ -34,6 +36,8 @@ const itemRows = [
     image_storage_path: 'website-merch/2026/tote-bag/image-1',
     image_revision: 1,
     sort_order: 1,
+    price_minor: 8000,
+    available_for_sale: true,
     created_at: '2026-12-19T00:40:00.000Z',
     updated_at: '2026-12-19T00:40:00.000Z',
     updated_by: 'owner@devcongress.org',
@@ -49,6 +53,8 @@ const itemRows = [
     image_storage_path: null,
     image_revision: 0,
     sort_order: 2,
+    price_minor: null,
+    available_for_sale: false,
     created_at: '2026-12-19T00:40:00.000Z',
     updated_at: '2026-12-19T00:40:00.000Z',
     updated_by: 'system-seed',
@@ -76,6 +82,22 @@ function setup(visible = false) {
                   },
                   error: null,
                 }),
+              }),
+            }),
+          }),
+        };
+      }
+
+      if (table === 'annual_conference_ticketing_settings') {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: {
+                  payment_mode: 'test',
+                  processing_fee_rate_basis_points: 195,
+                },
+                error: null,
               }),
             }),
           }),
