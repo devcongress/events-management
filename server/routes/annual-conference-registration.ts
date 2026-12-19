@@ -126,7 +126,9 @@ export function registerAnnualConferenceRegistrationRoutes(app: Hono<AppBindings
 
     if (!expected || !received || Buffer.byteLength(expected) !== Buffer.byteLength(received)
       || !crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(received))) return c.json({ error: 'Not found.' }, 404);
-    if (completeTestDispatchOrigin(c)) return c.json({ configured: false });
+    const canonicalOwner = envValue('MANAGED_PAYMENT_RECOVERY_OWNER_ENABLED', c) === 'true';
+
+    if (!canonicalOwner && completeTestDispatchOrigin(c)) return c.json({ configured: false });
 
     return c.json(await retryAnnualConferenceAttendeeUpdates(c));
   });

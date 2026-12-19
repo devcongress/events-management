@@ -3,7 +3,7 @@ import type { Context } from 'hono';
 import { z } from 'zod';
 import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { readResendEmailQuota, sendResendEmailBatch } from '@/lib/email/resend';
-import { getEmailOutboxSummary } from '@/lib/email/delivery-health';
+import { getEmailDeliveryHealth, getEmailOutboxSummary, recordResendEmailHealth } from '@/lib/email/delivery-health';
 import { blastTransactionalReserve } from '@/lib/email/blast-capacity';
 import { envValue } from '@/server/env';
 
@@ -25,22 +25,53 @@ export async function retryAnnualConferenceAttendeeUpdates(c: Context) {
   const quotaKey = envValue('RESEND_BROADCASTS_API_KEY', c)?.trim() || apiKey;
   const from = envValue('DEVCON26_ADMISSION_EMAIL_FROM', c)?.trim();
   const replyTo = envValue('DEVCON26_ADMISSION_EMAIL_REPLY_TO', c)?.trim();
+  const enabled = envValue('DEVCON26_ADMISSION_EMAILS_ENABLED', c)?.trim() === 'true';
 
-  if (envValue('DEVCON26_ATTENDEE_UPDATES_ENABLED', c) !== 'true' || !apiKey || !quotaKey || !from || !replyTo) return { configured: false, accepted: 0 };
-  const usage = await readResendEmailQuota({ apiKey: quotaKey });
+  if (!enabled || !apiKey || !quotaKey || !from || !replyTo) {
+    console.warn(JSON.stringify({
+      event: 'conference_attendee_updates_unconfigured',
+      enabled,
+      has_api_key: Boolean(apiKey),
+      has_from: Boolean(from),
+      has_reply_to: Boolean(replyTo),
+    }));
 
-  if (usage?.dailyUsed === null || usage?.dailyUsed === undefined || usage.monthlyUsed === null) return { configured: true, accepted: 0, blocked: 'capacity_unknown' };
-  const outbox = await getEmailOutboxSummary(c);
+    return { configured: false, accepted: 0 };
+  }
+
+  const [usage, health, outbox] = await Promise.all([
+    readResendEmailQuota({ apiKey: quotaKey }),
+    getEmailDeliveryHealth(c).catch(() => null),
+    getEmailOutboxSummary(c),
+  ]);
   const client = getSupabaseAdminClient(c);
   const admission = await client.from('annual_conference_ticket_email_outbox').select('id', { count: 'exact', head: true }).in('status', ['queued', 'sending', 'failed']).neq('next_attempt_at', 'infinity');
 
-  if (!outbox || admission.error || admission.count === null) return { configured: true, accepted: 0, blocked: 'capacity_unknown' };
+  if (!outbox || admission.error || admission.count === null) {
+    console.warn(JSON.stringify({ event: 'conference_attendee_updates_blocked', reason: 'capacity_unknown' }));
+
+    return { configured: true, accepted: 0, blocked: 'capacity_unknown' };
+  }
+
+  const dailyUsed = usage?.dailyUsed ?? health?.daily_quota_used ?? 0;
+  const monthlyUsed = usage?.monthlyUsed ?? health?.monthly_quota_used ?? 0;
   const dailyLimit = Number(envValue('RESEND_DAILY_EMAIL_QUOTA', c) || 100);
   const monthlyLimit = Number(envValue('RESEND_MONTHLY_EMAIL_QUOTA', c) || 3000);
   const reserve = blastTransactionalReserve(envValue('RESEND_BLAST_TRANSACTIONAL_RESERVE', c));
-  let remainingCapacity = Math.min(dailyLimit - usage.dailyUsed - reserve - outbox.pending - admission.count, monthlyLimit - usage.monthlyUsed - reserve);
+  let remainingCapacity = Math.min(dailyLimit - dailyUsed - reserve - outbox.pending - admission.count, monthlyLimit - monthlyUsed - reserve);
 
-  if (!Number.isSafeInteger(remainingCapacity) || remainingCapacity < 1) return { configured: true, accepted: 0, blocked: 'protect_transactional_email' };
+  if (!Number.isSafeInteger(remainingCapacity) || remainingCapacity < 1) {
+    console.warn(JSON.stringify({
+      event: 'conference_attendee_updates_blocked',
+      reason: 'protect_transactional_email',
+      daily_used: dailyUsed,
+      monthly_used: monthlyUsed,
+      outbox_pending: outbox.pending,
+      admission_pending: admission.count,
+    }));
+
+    return { configured: true, accepted: 0, blocked: 'protect_transactional_email' };
+  }
   let accepted = 0;
 
   for (let round = 0; round < MAX_BATCHES_PER_RUN && remainingCapacity > 0; round += 1) {
@@ -72,6 +103,8 @@ export async function retryAnnualConferenceAttendeeUpdates(c: Context) {
 
     try {
       const sent = await sendResendEmailBatch({ apiKey, idempotencyKey: `conference-update-batch:${claim}`, emails });
+
+      await recordResendEmailHealth(c, sent.quota);
       const results = deliveries.map((delivery, index) => ({
         id: delivery.id,
         provider_email_id: sent.ids[index] ?? null,
@@ -83,7 +116,12 @@ export async function retryAnnualConferenceAttendeeUpdates(c: Context) {
 
       accepted += sentCount;
       remainingCapacity -= sentCount;
-    } catch {
+    } catch (error) {
+      console.error(JSON.stringify({
+        event: 'conference_attendee_updates_batch_failed',
+        batch_size: deliveries.length,
+        error_name: error instanceof Error ? error.name : 'UnknownError',
+      }));
       const failed = await client.rpc('finish_annual_conference_attendee_updates_batch' as never, {
         p_claim: claim,
         p_results: deliveries.map((delivery) => ({ id: delivery.id, provider_email_id: null })),
