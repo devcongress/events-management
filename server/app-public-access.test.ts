@@ -90,6 +90,14 @@ describe('public API access policy', () => {
     }
   });
 
+  it('opens public annual conference feedback GET and submission POST without opening organizer campaign routes', () => {
+    expect(isUnauthenticatedApiRequest('/api/feedback/conferences/2026', 'GET')).toBe(true);
+    expect(isUnauthenticatedApiRequest('/api/feedback/conferences/2026/submissions', 'POST')).toBe(true);
+    expect(isUnauthenticatedApiRequest('/api/feedback/conferences/2026', 'POST')).toBe(false);
+    expect(isUnauthenticatedApiRequest('/api/feedback/conferences/2026/submissions', 'GET')).toBe(false);
+    expect(isUnauthenticatedApiRequest('/api/annual-conference/2026/feedback-campaign', 'GET')).toBe(false);
+  });
+
   it('allows only the signed provider webhook POST without opening organizer ticketing', () => {
     expect(isUnauthenticatedApiRequest('/api/webhooks/paystack', 'POST')).toBe(true);
     expect(isUnauthenticatedApiRequest('/api/webhooks/paystack', 'GET')).toBe(false);
