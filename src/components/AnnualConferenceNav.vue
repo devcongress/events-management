@@ -12,6 +12,7 @@ import {
   RESTRICTED_CONFERENCE_HOME,
   restrictedConferencePlaces,
   canCreateConferenceBadge,
+  canManageConferenceFeedback,
   canViewConferenceRegistrationPass,
   canManageWebsiteResources,
   canManageWebsiteSponsors,
@@ -145,6 +146,9 @@ const links = computed<AnnualConferenceNavLink[]>(() => isRestricted.value ? [
   ...(registrationTarget.value ? [{ href: registrationTarget.value, label: 'Registration', icon: 'tickets' as const }] : []),
   ...(hasAnyAnnualConferenceCapability(capabilities.value, TICKETING_VIEW_CAPABILITIES)
     ? [{ href: annualConferencePath('ticketing', year.value), label: 'Ticketing', icon: 'tickets' as const }]
+    : []),
+  ...(sessionQuery.data.value?.authenticated && canManageConferenceFeedback(sessionQuery.data.value.user?.role)
+    ? [{ href: annualConferencePath('feedback', year.value), label: 'Feedback', icon: 'resources' as const }]
     : []),
 ]);
 const navViewport = ref<HTMLElement | null>(null);

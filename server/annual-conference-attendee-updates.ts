@@ -5,6 +5,7 @@ import { getSupabaseAdminClient } from '@/lib/supabase/server';
 import { readResendEmailQuota, sendResendEmailBatch } from '@/lib/email/resend';
 import { getEmailDeliveryHealth, getEmailOutboxSummary, recordResendEmailHealth } from '@/lib/email/delivery-health';
 import { blastTransactionalReserve } from '@/lib/email/blast-capacity';
+import { conferenceUpdateEmail } from '@/lib/email/templates/conference-update';
 import { envValue } from '@/server/env';
 
 const deliverySchema = z.object({
@@ -15,10 +16,6 @@ const deliverySchema = z.object({
 
 const BATCH_SIZE = 50;
 const MAX_BATCHES_PER_RUN = 4;
-
-function escapeHtml(value: string) {
-  return value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!);
-}
 
 export async function retryAnnualConferenceAttendeeUpdates(c: Context) {
   const apiKey = envValue('RESEND_API_KEY', c)?.trim();
@@ -87,17 +84,20 @@ export async function retryAnnualConferenceAttendeeUpdates(c: Context) {
 
     if (!deliveries.length) break;
     const emails = deliveries.map((delivery) => {
-      const footer = delivery.audience_scope === 'all_community'
-        ? 'An update from DevCongress for DevCon26.'
-        : 'An update about your DevCon26 registration.';
+      const rendered = conferenceUpdateEmail({
+        recipientName: delivery.recipient_name,
+        subject: delivery.subject,
+        body: delivery.body,
+        audienceScope: delivery.audience_scope,
+      });
 
       return {
         from,
         reply_to: replyTo,
         to: [delivery.recipient_email],
         subject: delivery.subject,
-        text: `Hi ${delivery.recipient_name},\n\n${delivery.body}\n\n${footer}`,
-        html: `<p>Hi ${escapeHtml(delivery.recipient_name)},</p><p>${escapeHtml(delivery.body).replaceAll('\n', '<br />')}</p><p>${footer}</p>`,
+        text: rendered.text,
+        html: rendered.html,
       };
     });
 

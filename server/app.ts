@@ -1,6 +1,7 @@
 import { confirmSlackReviewerLink, slackReviewerAllowMe } from '@/server/event-submissions/slack-account-link';
 import { postSubmissionCard, rejectionView, retrySubmissionCards, slackModerationConfig, slackModerator, syncSubmissionCard, verifySlackSignature } from '@/server/event-submissions/slack-moderation';
 import { callSlackWebApi } from '@/lib/email/slack';
+import { registerAnnualConferenceFeedbackRoutes } from '@/server/routes/annual-conference-feedback';
 import { registerAnnualConferenceProgrammeRoutes } from '@/server/routes/annual-conference-programme';
 import { TICKET_PURCHASE_PATH } from '@/short-links/ticket-purchase';
 import { eventBlastOutline, eventBlastOutlineSchema } from '@/lib/event-blast-outline';
@@ -431,6 +432,7 @@ for (const publicWritePath of [
   DEVCON26_TEST_WEBHOOK_PATH,
   '/api/feedback',
   '/api/feedback/events/*',
+  '/api/feedback/conferences/*',
   '/api/volunteer-applications',
   '/api/cfp',
   '/api/cfp/conferences/*',
@@ -5535,6 +5537,7 @@ app.get('/api/annual-conference/:year/work-plan', async (c) => {
 });
 
 registerAnnualConferenceProgrammeRoutes(app);
+registerAnnualConferenceFeedbackRoutes(app);
 registerAnnualConferenceSpeakerRoutes(app);
 registerAnnualConferenceWebsiteSpeakerRoutes(app);
 registerAnnualConferenceWebsiteMerchRoutes(app);

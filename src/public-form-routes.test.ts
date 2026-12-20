@@ -16,6 +16,7 @@ describe('public form route frame', () => {
   it('includes every active public form route and excludes non-form routes', () => {
     expect(PUBLIC_FORM_ROUTE_NAMES).toEqual([
       'event-feedback',
+      'conference-feedback',
       'event-cfp',
       'monthly-cfp',
       'conference-cfp',

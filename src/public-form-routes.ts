@@ -2,6 +2,7 @@ import type { RouteRecordName } from 'vue-router';
 
 export const PUBLIC_FORM_ROUTE_NAMES = [
   'event-feedback',
+  'conference-feedback',
   'event-cfp',
   'monthly-cfp',
   'conference-cfp',

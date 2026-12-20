@@ -90,7 +90,7 @@ const rosterLoading = ref(false);
 const emailLookupLoading = ref(false);
 const busy = ref(false);
 const statusBusy = ref(false);
-const exporting = ref(false);
+const exportingScope = ref<'all' | 'non_ticketed' | null>(null);
 const pastedCode = ref('');
 const outcome = ref<ScanOutcome | null>(null);
 const error = ref('');
@@ -159,6 +159,7 @@ function attendeeRecord(attendee: AttendeeResponse): AttendeeRecord {
     attendee_name: attendeeName,
     name: attendeeName ?? 'Unnamed ticket',
     order_seat_number: attendee.order_seat_number ?? null,
+    roles: Array.isArray(attendee.roles) ? attendee.roles : [],
   };
 }
 
@@ -396,13 +397,14 @@ function closeScanner() {
   stopCamera();
 }
 
-async function exportAttendeesExcel() {
-  if (exporting.value) return;
-  exporting.value = true;
+async function exportAttendeesExcel(scope: 'all' | 'non_ticketed' = 'all') {
+  if (exportingScope.value) return;
+  exportingScope.value = scope;
   error.value = '';
 
   try {
-    const response = await fetch(`/api/annual-conference/${year.value}/check-in/export.xlsx`, {
+    const query = scope === 'non_ticketed' ? '?scope=non_ticketed' : '';
+    const response = await fetch(`/api/annual-conference/${year.value}/check-in/export.xlsx${query}`, {
       credentials: 'include',
     });
 
@@ -417,7 +419,9 @@ async function exportAttendeesExcel() {
     const link = document.createElement('a');
 
     link.href = url;
-    link.download = `devcon-${year.value}-attendees.xlsx`;
+    link.download = scope === 'non_ticketed'
+      ? `devcon-${year.value}-speakers-team-only.xlsx`
+      : `devcon-${year.value}-attendees.xlsx`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -425,7 +429,7 @@ async function exportAttendeesExcel() {
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : 'Unable to export attendees right now.';
   } finally {
-    exporting.value = false;
+    exportingScope.value = null;
   }
 }
 
@@ -579,11 +583,17 @@ onBeforeUnmount(() => {
             </svg>
             <span>{{ statusBusy ? 'Updating…' : 'Return to 5:00 AM schedule' }}</span>
           </button>
-          <button v-if="canExportAttendees" type="button" class="check-in-text-button" :disabled="exporting || rosterLoading" @click="exportAttendeesExcel">
+          <button v-if="canExportAttendees" type="button" class="check-in-text-button" :disabled="Boolean(exportingScope) || rosterLoading" @click="exportAttendeesExcel('all')">
             <svg class="check-in-btn-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
               <path d="M10 3.5v8.5m0 0-3-3m3 3 3-3M4 14.5v1a1.5 1.5 0 0 0 1.5 1.5h9a1.5 1.5 0 0 0 1.5-1.5v-1" />
             </svg>
-            <span>{{ exporting ? 'Exporting…' : 'Export Excel' }}</span>
+            <span>{{ exportingScope === 'all' ? 'Exporting…' : 'Export Excel' }}</span>
+          </button>
+          <button v-if="canExportAttendees" type="button" class="check-in-text-button" :disabled="Boolean(exportingScope) || rosterLoading" @click="exportAttendeesExcel('non_ticketed')">
+            <svg class="check-in-btn-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path d="M10 3.5v8.5m0 0-3-3m3 3 3-3M4 14.5v1a1.5 1.5 0 0 0 1.5 1.5h9a1.5 1.5 0 0 0 1.5-1.5v-1" />
+            </svg>
+            <span>{{ exportingScope === 'non_ticketed' ? 'Exporting…' : 'Export Team & Speakers' }}</span>
           </button>
           <button type="button" class="check-in-text-button" :disabled="rosterLoading" @click="refreshAfterAdmission">
             <svg :class="['check-in-btn-icon', { 'check-in-btn-icon--spin': rosterLoading }]" viewBox="0 0 20 20" fill="none" aria-hidden="true">
@@ -683,6 +693,12 @@ onBeforeUnmount(() => {
             <div class="check-in-attendee-copy">
               <div class="check-in-attendee-name-row">
                 <p class="check-in-attendee-name">{{ guest.name }}</p>
+                <span
+                  v-for="role in guest.roles"
+                  :key="role"
+                  class="check-in-role-tag"
+                  :class="`check-in-role-tag--${role.toLowerCase()}`"
+                >{{ role }}</span>
                 <span v-if="guest.registration" class="check-in-status">{{ guest.registration.status }}</span>
                 <span v-if="guest.registration?.is_test" class="check-in-status">Testing</span>
                 <span v-if="guest.admission?.status === 'checked_in'" class="check-in-status check-in-status--done">Checked in</span>
@@ -844,6 +860,46 @@ onBeforeUnmount(() => {
 .check-in-status--done, .check-in-checked-label {
   color: #047857;
   background: #ecfdf5;
+}
+
+.check-in-role-tag {
+  border: 1px solid #d6d2c8;
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.check-in-role-tag--organizer {
+  color: #1e3a8a;
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+
+.check-in-role-tag--speaker {
+  color: #6d28d9;
+  background: #f5f3ff;
+  border-color: #c4b5fd;
+}
+
+.check-in-role-tag--mc {
+  color: #9a3412;
+  background: #fff7ed;
+  border-color: #fdba74;
+}
+
+.check-in-role-tag--panelist {
+  color: #0f766e;
+  background: #f0fdfa;
+  border-color: #99f6e4;
+}
+
+.check-in-role-tag--volunteer {
+  color: #a16207;
+  background: #fefce8;
+  border-color: #fde047;
 }
 
 .check-in-empty, .check-in-error-state {

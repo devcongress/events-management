@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-20
+
+- Added multi-year Annual Conference feedback (`/feedback/c/:year`, `/organizer-console/annual-conference/:year/feedback`, and `/organizer-console/annual-conference/:year/feedback/display`) across `lib/annual-conference-feedback.ts`, `lib/feedback-campaign-store.ts`, `server/routes/annual-conference-feedback.ts`, `FeedbackView.vue`, `AdminFeedbackView.vue`, `AdminFeedbackDisplayView.vue`, `AnnualConferenceNav.vue`, `OrganizerPhoneShell.vue`, and `App.vue`, isolating campaigns and responses per edition (`annual-conference:<edition-id>`), mapping each edition's programme sessions into `talk_select` and activity drafts, hydrating annual conference default questions, and preserving Turnstile, rate-limit, duplicate-token, and question-snapshot protections without requiring a schema migration.
+- Added a branded DevCongress HTML email template for Annual Conference attendee and `all_community` blasts (`lib/email/templates/conference-update.ts`, `server/annual-conference-attendee-updates.ts`) with safe URL auto-linking, standalone `[Label](https://...)` pink CTA buttons, dark-mode styling, and plain-text fallbacks.
+- Added role badges (`Organizer`, `Volunteer`, `Speaker`, `Panelist`, `Moderator`) to Annual Conference check-in guest rows and added a `scope=non_ticketed` Excel export option (`server/routes/annual-conference-check-in.ts`, `src/lib/conference-guests.ts`, `AnnualConferenceGuests.vue`) plus phone routing support for `admin-annual-conference-resources` (`App.vue`, `organizer-viewport.ts`).
+
 ## 2026-12-19
 
 - Added Phase 1 payment receipt uploads to Annual Conference **Finance** (`20261219040000_annual_conference_finance_receipts.sql`, `lib/annual-conference-finance-receipts.ts`, `src/lib/finance-receipt-image-compress.ts`, `server/routes/annual-conference-finance-receipts.ts`, `FinanceReceiptUploader.vue`, `FinanceEntryDrawer.vue`, and `AdminAnnualConferenceFinanceView.vue`), supporting up to 7 JPG, PNG, WebP, or PDF files per upload batch (8 MiB max each) with automatic browser image compression, live per-file and overall upload progress bars, private Supabase Storage, magic-byte validation, optional linking to finance entries, on-demand lightbox preview with zero eager egress, download, and confirmed deletion.
