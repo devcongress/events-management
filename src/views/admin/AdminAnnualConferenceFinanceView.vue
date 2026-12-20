@@ -1283,13 +1283,24 @@ function confirmDeleteReceipt() {
                       </span>
                     </td>
                     <td v-if="canManage" class="text-right">
-                      <button
-                        type="button"
-                        class="finance-row-btn"
-                        @click="openEditDrawer(row.entry)"
-                      >
-                        Adjust
-                      </button>
+                      <div class="finance-row-actions">
+                        <button
+                          type="button"
+                          class="finance-row-btn"
+                          @click="openEditDrawer(row.entry)"
+                        >
+                          Adjust
+                        </button>
+                        <button
+                          v-if="row.entry.source_type === 'manual' && row.entry.status !== 'cancelled'"
+                          type="button"
+                          class="finance-row-btn finance-row-btn--danger"
+                          :aria-label="`Delete ${row.entry.description}`"
+                          @click="requestRemoveIncome(row.entry)"
+                        >
+                          Delete
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 </tbody>
@@ -1338,6 +1349,15 @@ function confirmDeleteReceipt() {
                     @click="openEditDrawer(row.entry)"
                   >
                     Adjust entry
+                  </button>
+                  <button
+                    v-if="row.entry.source_type === 'manual' && row.entry.status !== 'cancelled'"
+                    type="button"
+                    class="finance-row-btn finance-row-btn--mobile finance-row-btn--danger"
+                    :aria-label="`Delete ${row.entry.description}`"
+                    @click="requestRemoveIncome(row.entry)"
+                  >
+                    Delete
                   </button>
                 </div>
               </li>
@@ -1879,6 +1899,12 @@ function confirmDeleteReceipt() {
     border-color: #e8117f;
     background: #fdf2f8;
     color: #111111;
+  }
+
+  .finance-row-btn--danger:hover:not(:disabled) {
+    border-color: #b42318;
+    background: #fef2f2;
+    color: #912018;
   }
 
   .finance-filter-pill:not(.is-active):hover {
@@ -2883,6 +2909,13 @@ function confirmDeleteReceipt() {
   color: #555555;
 }
 
+.finance-row-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .finance-row-btn {
   min-height: 36px;
   border: 1px solid #d8d4c8;
@@ -2893,7 +2926,13 @@ function confirmDeleteReceipt() {
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
-  transition: background-color 140ms cubic-bezier(0.16, 1, 0.3, 1), transform 120ms cubic-bezier(0.4, 0, 0.2, 1);
+  white-space: nowrap;
+  transition: background-color 140ms cubic-bezier(0.16, 1, 0.3, 1), border-color 140ms cubic-bezier(0.16, 1, 0.3, 1), transform 120ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.finance-row-btn--danger {
+  border-color: #f0c7c7;
+  color: #b42318;
 }
 
 .finance-row-btn:active {
@@ -3256,12 +3295,13 @@ function confirmDeleteReceipt() {
 
   .finance-mobile-card__actions {
     display: flex;
-    justify-content: flex-end;
+    align-items: stretch;
+    gap: 8px;
   }
 
   .finance-row-btn--mobile {
     min-height: 44px;
-    width: 100%;
+    flex: 1 1 0;
   }
 
   .finance-filter-inputs,
