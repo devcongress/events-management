@@ -1636,7 +1636,7 @@ onUnmounted(() => {
             <PublicFormRouteFrame
               v-if="isPublicFormRouteName(route.name)"
               :key="routeViewKey(route)"
-              :full-width="route.name === 'conference-speaker-intake'"
+              :full-width="route.name === 'conference-speaker-intake' || route.name === 'event-feedback' || route.name === 'conference-feedback'"
               :center-content="route.name === 'event-registration' || route.name === 'event-registration-short'"
             >
               <component :is="Component" class="page-view" />

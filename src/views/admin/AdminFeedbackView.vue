@@ -676,7 +676,7 @@ onBeforeUnmount(() => {
       <BoneyardPageSkeleton v-if="loading && !event" :name="responsesMode ? 'admin-feedback-responses' : 'admin-feedback'" label="feedback campaign" layout="workspace" />
 
       <template v-else>
-        <header class="feedback-topbar">
+        <header class="feedback-topbar" :class="{ 'feedback-topbar--tabbed': !responsesMode }">
           <div class="feedback-topbar__lead">
             <p class="editorial-eyebrow">{{ isConferenceFeedback ? 'conference feedback' : 'event feedback' }}</p>
             <div class="feedback-topbar__title-row">
@@ -1197,8 +1197,14 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 1rem 1.5rem;
   padding-bottom: 0.9rem;
-  margin-bottom: 0.25rem;
+  margin-bottom: 1.125rem;
   border-bottom: 1px solid var(--dc-border, #d6d2c8);
+}
+
+.feedback-topbar--tabbed {
+  padding-bottom: 0.15rem;
+  margin-bottom: 0;
+  border-bottom: 0;
 }
 
 .feedback-topbar__lead {
