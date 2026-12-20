@@ -40,6 +40,7 @@ const emit = defineEmits<{
   'receipt-uploaded': [receipt: AnnualConferenceFinanceReceipt];
   'preview-receipt': [receipt: AnnualConferenceFinanceReceipt];
   'delete-receipt': [receipt: AnnualConferenceFinanceReceipt];
+  'delete-entry': [entry: AnnualConferenceFinanceEntry];
 }>();
 
 const titleInput = ref<HTMLInputElement | null>(null);
@@ -504,6 +505,18 @@ function handleSubmit() {
 
             <footer class="finance-drawer-footer">
               <button
+                v-if="mode === 'edit' && entry && entry.source_type === 'manual' && entry.kind === 'income' && entry.status !== 'cancelled'"
+                type="button"
+                class="finance-btn finance-btn--danger"
+                :disabled="saving"
+                @click="emit('delete-entry', entry)"
+              >
+                <svg class="finance-btn-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <path d="M4.5 6h11M8 6V4.5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1V6m-6 0 .75 9.5a1.25 1.25 0 0 0 1.25 1.15h4a1.25 1.25 0 0 0 1.25-1.15L14 6" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>Remove income</span>
+              </button>
+              <button
                 type="button"
                 class="finance-btn finance-btn--secondary"
                 :disabled="saving"
@@ -872,6 +885,25 @@ function handleSubmit() {
   .finance-drawer-footer {
     display: grid;
     grid-template-columns: 1fr 1fr;
+  }
+
+  .finance-btn--danger {
+    grid-column: 1 / -1;
+    margin-right: 0;
+  }
+}
+
+.finance-btn--danger {
+  margin-right: auto;
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #b42318;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .finance-btn--danger:not(:disabled):hover {
+    border-color: #f87171;
+    background: #fee2e2;
   }
 }
 

@@ -298,6 +298,43 @@ function handleCategoryDrilldown(category: AnnualConferenceFinanceCategory) {
   void router.push({ path: annualConferencePath('finance', year.value), query: { section: 'expenses' } });
 }
 
+const removingIncomeTarget = ref<AnnualConferenceFinanceEntry | null>(null);
+
+const removeIncomeMutation = useMutation({
+  mutationFn: async (entry: AnnualConferenceFinanceEntry) => updateAnnualConferenceFinanceEntry(
+    year.value,
+    entry.id,
+    {
+      kind: 'income',
+      category: entry.category,
+      description: entry.description,
+      amount_minor: entry.amount_minor,
+      status: 'cancelled',
+      vendor: entry.vendor ?? null,
+      entry_date: entry.entry_date ?? null,
+      notes: entry.notes ?? null,
+    },
+  ),
+  onSuccess: async () => {
+    removingIncomeTarget.value = null;
+    drawerOpen.value = false;
+    await queryClient.invalidateQueries({ queryKey: queryKeys.annualConferenceFinance(year.value) });
+    notify.success('Income record removed from totals.');
+  },
+  onError: (error) => {
+    notify.error(error instanceof Error ? error.message : 'Unable to remove income record.');
+  },
+});
+
+function requestRemoveIncome(entry: AnnualConferenceFinanceEntry) {
+  removingIncomeTarget.value = entry;
+}
+
+function confirmRemoveIncome() {
+  if (!removingIncomeTarget.value || removeIncomeMutation.isPending.value) return;
+  removeIncomeMutation.mutate(removingIncomeTarget.value);
+}
+
 const saveEntryMutation = useMutation({
   mutationFn: async (payload: { entryId?: string; input: AnnualConferenceFinanceEntryInput }) => {
     if (payload.entryId) {
@@ -1602,6 +1639,7 @@ function confirmDeleteReceipt() {
       @receipt-uploaded="handleReceiptUploaded"
       @preview-receipt="openReceiptPreview"
       @delete-receipt="requestDeleteReceipt"
+      @delete-entry="requestRemoveIncome"
     />
 
     <Teleport to="body">
@@ -1679,6 +1717,20 @@ function confirmDeleteReceipt() {
       above-drawer
       @cancel="deletingReceiptTarget = null"
       @confirm="confirmDeleteReceipt"
+    />
+
+    <ConfirmDialog
+      :open="removingIncomeTarget !== null"
+      title="Remove income record"
+      :message="removingIncomeTarget ? `Remove ${removingIncomeTarget.description} (${formatFinanceMoney(removingIncomeTarget.amount_minor)}) from income totals? It will be marked cancelled and kept only in audit history.` : ''"
+      confirm-label="Remove income"
+      busy-label="Removing…"
+      :busy="removeIncomeMutation.isPending.value"
+      danger
+      mobile-sheet
+      above-drawer
+      @cancel="removingIncomeTarget = null"
+      @confirm="confirmRemoveIncome"
     />
       </div>
     </div>
