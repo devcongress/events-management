@@ -430,6 +430,7 @@ watch(() => [route.params.eventId, route.params.year], () => {
                 <div v-else class="feedback-field-body">
                   <textarea
                     v-model="answers[question.id] as string"
+                    rows="8"
                     class="editorial-input feedback-textarea"
                     :maxlength="question.type === 'text' ? EVENT_FEEDBACK_COMMENT_MAX_CHARS : undefined"
                     placeholder="Write a few honest lines..."
@@ -480,13 +481,12 @@ watch(() => [route.params.eventId, route.params.year], () => {
 <style scoped>
 .feedback-public-page {
   min-height: 100vh;
-  padding: clamp(1.5rem, 4vw, 3rem) 1rem 3.5rem;
-  background: var(--dc-canvas, #f5f2e8);
+  padding: clamp(1.5rem, 4vw, 3rem) clamp(1rem, 3vw, 2rem) 3.5rem;
 }
 
 .feedback-public-shell {
   width: 100%;
-  max-width: 39rem;
+  max-width: 48rem;
   margin: 0 auto;
 }
 
@@ -523,8 +523,7 @@ watch(() => [route.params.eventId, route.params.year], () => {
 }
 
 .feedback-public-header {
-  padding: 1.75rem 1.75rem 1.4rem;
-  border-bottom: 1px solid rgb(17 17 17 / 8%);
+  padding: 1.75rem 1.75rem 0.75rem;
 }
 
 .feedback-public-header__meta {
@@ -606,9 +605,12 @@ watch(() => [route.params.eventId, route.params.year], () => {
 .feedback-public-item {
   position: relative;
   margin: 0;
-  padding: 1.5rem 1.75rem;
+  padding: 1.25rem 1.75rem;
   border: 0;
-  border-bottom: 1px solid rgb(17 17 17 / 8%);
+}
+
+.feedback-public-item:first-child {
+  padding-top: 1rem;
 }
 
 .feedback-public-item__label {
@@ -793,7 +795,8 @@ watch(() => [route.params.eventId, route.params.year], () => {
 .feedback-textarea {
   display: block;
   width: 100%;
-  min-height: 7rem;
+  height: auto;
+  min-height: 15rem;
   margin-top: 0;
   padding: 0.75rem 0.9rem;
   border: 1px solid var(--dc-border, #e0ddd4);

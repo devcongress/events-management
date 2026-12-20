@@ -717,6 +717,15 @@ export function updateAnnualConferenceTicketingCapacity(year: string, publicCapa
   });
 }
 
+export function updateAnnualConferenceTicketingSalesStatus(year: string, salesStatus: 'open' | 'closed') {
+  return fetchJson<{ settings: AnnualConferenceTicketingSettings }>(`/api/annual-conference/${year}/ticketing/sales-status`, {
+    method: 'PATCH',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sales_status: salesStatus }),
+  });
+}
+
 export function updateAnnualConferenceTicketPrices(year: string, prices: { regular: string; team_3: string; team_5: string }) {
   return fetchJson<{ settings: AnnualConferenceTicketingSettings }>(`/api/annual-conference/${year}/ticketing/prices`, {
     method: 'PATCH',

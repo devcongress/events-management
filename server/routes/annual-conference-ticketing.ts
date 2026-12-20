@@ -781,6 +781,62 @@ export function registerAnnualConferenceTicketingRoutes(app: Hono<AppBindings>):
     }
   });
 
+  app.patch('/api/annual-conference/:year/ticketing/sales-status', async (c) => {
+    const year = yearSchema.safeParse(c.req.param('year'));
+    const body = z.object({ sales_status: z.enum(['open', 'closed']) }).strict().safeParse(await c.req.json().catch(() => null));
+
+    if (!year.success) return c.json({ error: year.error.issues[0]?.message }, 400);
+    if (!body.success) return c.json({ error: 'Choose whether ticket sales are open or closed.' }, 400);
+    const accessError = await requireTicketingAccess(c, Number(year.data), 'ticketing.overview.manage');
+
+    if (accessError) return accessError;
+
+    try {
+      const ticketing = await getSupabaseAnnualConferenceTicketing(Number(year.data), c);
+
+      if (ticketing === null) return ticketingUnavailable(c);
+      if (!ticketing) return c.json({ error: `Annual conference ${year.data} was not found.` }, 404);
+      const session = c.get('adminSession') ?? await getAdminSession(c);
+
+      if (!session.authenticated || !session.email) return c.json({ error: 'Conference ticketing access required.' }, 403);
+      const result = await getSupabaseAdminClient(c).rpc('configure_annual_conference_registration' as never, {
+        p_edition_id: ticketing.settings.edition_id,
+        p_mode: ticketing.settings.public_mode,
+        p_status: body.data.sales_status,
+        p_actor_email: session.email,
+      } as never);
+
+      if (result.error) {
+        const message = result.error.message ?? '';
+
+        if (message.includes('conference_wait_for_active_checkout_holds')) {
+          return c.json({ error: 'Wait for active checkout holds to expire before changing ticket sales status.' }, 409);
+        }
+
+        return c.json({ error: 'Unable to update ticket sales status.' }, 409);
+      }
+      await recordProtectedMutationAudit(c, {
+        action: 'annual_conference.ticketing.sales_status_update',
+        targetType: 'annual_conference_ticketing_settings',
+        targetId: ticketing.settings.edition_id,
+        metadata: {
+          edition_year: Number(year.data),
+          previous_sales_status: ticketing.settings.ticket_sales_status,
+          next_sales_status: body.data.sales_status,
+        },
+      });
+
+      return c.json({
+        settings: {
+          ...ticketing.settings,
+          ticket_sales_status: body.data.sales_status,
+        },
+      });
+    } catch {
+      return c.json({ error: 'Unable to update ticket sales status.' }, 500);
+    }
+  });
+
   app.patch('/api/annual-conference/:year/ticketing/prices', async (c) => {
     const year = yearSchema.safeParse(c.req.param('year'));
     const body = ticketPricesSchema.safeParse(await c.req.json().catch(() => null));

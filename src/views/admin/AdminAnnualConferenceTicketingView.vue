@@ -27,6 +27,7 @@ import {
   type AnnualConferenceTicketOrderOverview,
   type AnnualConferenceTicketOrderView,
   updateAnnualConferenceTicketingCapacity,
+  updateAnnualConferenceTicketingSalesStatus,
   updateAnnualConferenceTicketPrices,
   type AnnualConferenceSponsorAllocation,
 } from '@/src/lib/api';
@@ -256,6 +257,34 @@ async function refreshEmailDeliveriesAfterRetry() {
   emailDeliveryPage.value = finalPage;
   await nextTick();
   await emailDeliveryQuery.refetch();
+}
+
+const salesStatusError = ref('');
+const salesStatusMutation = useMutation({
+  mutationFn: (nextStatus: 'open' | 'closed') => updateAnnualConferenceTicketingSalesStatus(year.value, nextStatus),
+  onSuccess: async (_data, nextStatus) => {
+    salesStatusError.value = '';
+    await queryClient.invalidateQueries({ queryKey: queryKeys.annualConferenceTicketing(year.value) });
+    notify.success(nextStatus === 'closed' ? 'Ticketing closed. Public checkout is now disabled.' : 'Ticketing reopened.');
+  },
+  onError: (error) => {
+    salesStatusError.value = error instanceof Error ? error.message : 'Unable to update ticket sales status.';
+  },
+});
+
+function toggleSalesStatus() {
+  if (!ticketing.value || salesStatusMutation.isPending.value) return;
+  const isOpen = ticketing.value.settings.ticket_sales_status === 'open';
+  const nextStatus: 'open' | 'closed' = isOpen ? 'closed' : 'open';
+  const confirmed = window.confirm(
+    isOpen
+      ? `Close ticketing for Annual Conference ${year.value}? Public checkout and buy-ticket actions will be disabled immediately.`
+      : `Reopen ticketing for Annual Conference ${year.value}?`,
+  );
+
+  if (!confirmed) return;
+  salesStatusError.value = '';
+  salesStatusMutation.mutate(nextStatus);
 }
 
 const capacityMutation = useMutation({
@@ -755,13 +784,32 @@ onUnmounted(() => {
 
           <aside class="rounded-lg border-2 border-dc-ink bg-dc-paper p-5" aria-labelledby="activation-title">
             <p class="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-dc-pink">Activation status</p>
-            <h2 id="activation-title" class="mt-2 text-xl font-semibold text-dc-ink">Checkout disabled</h2>
+            <h2 id="activation-title" class="mt-2 text-xl font-semibold text-dc-ink">
+              {{ ticketing.settings.ticket_sales_status === 'open' ? 'Ticketing open' : ticketing.settings.ticket_sales_status === 'closed' ? 'Ticketing closed' : 'Draft' }}
+            </h2>
             <dl class="mt-4 space-y-3 text-sm">
-              <div class="flex items-center justify-between gap-3 border-b border-dc-border pb-3"><dt class="text-dc-gray">Ticketing data</dt><dd class="font-semibold text-dc-ink">Ready</dd></div>
-              <div class="flex items-center justify-between gap-3 border-b border-dc-border pb-3"><dt class="text-dc-gray">Checkout</dt><dd class="font-semibold text-dc-pink">Disabled</dd></div>
-              <div class="flex items-center justify-between gap-3"><dt class="text-dc-gray">Merchant setup</dt><dd class="font-semibold text-dc-ink">Next step</dd></div>
+              <div class="flex items-center justify-between gap-3 border-b border-dc-border pb-3"><dt class="text-dc-gray">Sales status</dt><dd class="font-semibold capitalize text-dc-ink">{{ ticketing.settings.ticket_sales_status }}</dd></div>
+              <div class="flex items-center justify-between gap-3 border-b border-dc-border pb-3"><dt class="text-dc-gray">Checkout</dt><dd class="font-semibold" :class="ticketing.settings.ticket_sales_status === 'open' ? 'text-emerald-700' : 'text-dc-pink'">{{ ticketing.settings.ticket_sales_status === 'open' ? 'Enabled' : 'Disabled' }}</dd></div>
+              <div class="flex items-center justify-between gap-3"><dt class="text-dc-gray">Public mode</dt><dd class="font-semibold capitalize text-dc-ink">{{ ticketing.settings.public_mode }}</dd></div>
             </dl>
-            <p class="mt-4 text-sm leading-6 text-dc-gray">Next: confirm the merchant account and payment-provider configuration. No attendee can be charged from this workspace.</p>
+            <p class="mt-4 text-sm leading-6 text-dc-gray">
+              {{ ticketing.settings.ticket_sales_status === 'open'
+                ? 'Closing ticketing immediately disables public checkout and buy-ticket actions on the website.'
+                : 'Public checkout and buy-ticket actions are disabled while ticketing is closed.' }}
+            </p>
+            <button
+              v-if="canManageOverview"
+              type="button"
+              class="motion-press mt-4 min-h-11 w-full rounded-md border-2 border-dc-ink px-4 font-mono text-xs font-semibold uppercase disabled:cursor-not-allowed disabled:opacity-50"
+              :class="ticketing.settings.ticket_sales_status === 'open' ? 'bg-red-600 text-white border-red-700' : 'bg-dc-yellow text-dc-ink'"
+              :disabled="salesStatusMutation.isPending.value"
+              @click="toggleSalesStatus"
+            >
+              {{ salesStatusMutation.isPending.value
+                ? 'Saving…'
+                : (ticketing.settings.ticket_sales_status === 'open' ? 'Close ticketing' : 'Reopen ticketing') }}
+            </button>
+            <p v-if="salesStatusError" class="mt-2 text-sm font-medium text-dc-pink" role="alert">{{ salesStatusError }}</p>
           </aside>
           <TicketPurchaseLinkPanel v-if="!restricted && year === '2026'" />
         </div>

@@ -1194,8 +1194,14 @@ function isPublicEventSubmissionIntakePath(path: string): boolean {
 }
 
 function isPublicFeedbackEventRequest(path: string, method: string): boolean {
-  return (method === 'GET' && /^\/api\/feedback\/events\/[^/]+$/.test(path))
-    || (method === 'POST' && /^\/api\/feedback\/events\/[^/]+\/submissions$/.test(path));
+  return (method === 'GET' && (
+    /^\/api\/feedback\/events\/[^/]+$/.test(path)
+    || /^\/api\/feedback\/conferences\/\d{4}$/.test(path)
+  ))
+    || (method === 'POST' && (
+      /^\/api\/feedback\/events\/[^/]+\/submissions$/.test(path)
+      || /^\/api\/feedback\/conferences\/\d{4}\/submissions$/.test(path)
+    ));
 }
 
 function isPublicCfpEventRequest(path: string, method: string): boolean {
