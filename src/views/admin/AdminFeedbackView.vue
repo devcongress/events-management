@@ -1,17 +1,20 @@
 <script setup lang="ts">
 import { protectedFetch } from '@/src/lib/admin-session-signal';
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import AnnualConferenceNav from '@/src/components/AnnualConferenceNav.vue';
 import AppDropdown from '@/src/components/AppDropdown.vue';
 import AppCopyButton from '@/src/components/ui/AppCopyButton.vue';
 import BoneyardPageSkeleton from '@/src/components/ui/BoneyardPageSkeleton.vue';
 import { adminPath } from '@/src/admin-routes';
+import { annualConferencePath } from '@/src/annual-conference';
 import { buildEventFeedbackCsv } from '@/lib/event-feedback-export';
 import { copyTextToClipboard } from '@/src/lib/clipboard';
 import { buildEventFeedbackReport } from '@/lib/event-feedback-report';
 import { MONTHLY_FEEDBACK_WINDOW_MS } from '@/lib/event-feedback-window';
 import { resolveEventSeriesType } from '@/lib/event-series';
 import { notify } from '@/src/lib/notify';
+import '@/src/styles/underline-section-nav.css';
 import type { Event as CommunityEvent, EventFeedbackSubmission, FeedbackCampaign, FeedbackQuestion, FeedbackQuestionType, PublicMeetupScheduleItem, Talk } from '@/types';
 
 interface FeedbackCampaignResponse {
@@ -56,6 +59,8 @@ const FEEDBACK_WINDOW_FORMATTER = new Intl.DateTimeFormat('en', {
 
 const route = useRoute();
 const router = useRouter();
+const isConferenceFeedback = computed(() => Boolean(route.params.year));
+const conferenceYear = computed(() => String(route.params.year ?? ''));
 const loading = ref(true);
 const saving = ref(false);
 const removing = ref(false);
@@ -150,7 +155,16 @@ const windowCopy = computed(() => {
   return isOpen.value ? 'Open until manually closed' : 'Not open yet';
 });
 const publishedCampaign = computed(() => form.status === 'active' || form.status === 'closed');
-const responsesMode = computed(() => publishedCampaign.value || route.query.view === 'responses');
+const responsesMode = computed(() => (publishedCampaign.value && route.query.view !== 'form') || route.query.view === 'responses');
+
+type BuilderTab = 'questions' | 'settings' | 'activities';
+const activeBuilderTab = ref<BuilderTab>('questions');
+const statusToneClass = computed(() => {
+  if (isOpen.value) return 'feedback-status-pill--open';
+  if (form.status === 'closed') return 'feedback-status-pill--closed';
+
+  return 'feedback-status-pill--draft';
+});
 const attendeeAccessTitle = computed(() => (
   isOpen.value
     ? 'Share the live form'
@@ -171,6 +185,10 @@ const attendeeAccessCopy = computed(() => {
     return 'Monthly feedback closes 24 hours after the meetup. Reopen it for one more day when an attendee needs a little extra time.';
   }
 
+  if (isConferenceFeedback.value) {
+    return 'Reopen the form whenever conference attendees need more time to respond.';
+  }
+
   return 'Reopen the form for 24 hours when attendees need another chance to respond.';
 });
 const defaultAccessCopy = computed(() => (
@@ -186,7 +204,7 @@ const ratingDistributionMaxCount = computed(() => Math.max(
 ));
 
 function hydrateCampaign(data: FeedbackCampaignResponse) {
-  const shouldGenerateFromActivities = isDefaultCampaignDraft(data.campaign);
+  const shouldGenerateFromActivities = !isConferenceFeedback.value && isDefaultCampaignDraft(data.campaign);
 
   event.value = data.event;
   talks.value = data.talks;
@@ -202,14 +220,22 @@ function hydrateCampaign(data: FeedbackCampaignResponse) {
   feedbackWindow.value = data.feedback_window;
   isOpen.value = data.is_open;
 
-  if (!activitiesHydrated.value) {
+  if (!isConferenceFeedback.value && !activitiesHydrated.value) {
     activities.value = buildActivityDrafts(data.event, data.talks);
     activitiesHydrated.value = true;
   }
 
   if (shouldGenerateFromActivities && selectedActivityCount.value > 0) {
     generateQuestionsFromActivities();
+  } else {
+    lastGeneratedActivitySignature.value = currentActivitySignature.value;
   }
+}
+
+function campaignApiPath(): string {
+  return isConferenceFeedback.value
+    ? `/api/annual-conference/${encodeURIComponent(conferenceYear.value)}/feedback-campaign`
+    : `/api/events/${encodeURIComponent(String(route.params.eventId ?? ''))}/feedback-campaign`;
 }
 
 async function fetchCampaign() {
@@ -217,7 +243,7 @@ async function fetchCampaign() {
   error.value = '';
 
   try {
-    const response = await protectedFetch(`/api/events/${route.params.eventId}/feedback-campaign`);
+    const response = await protectedFetch(campaignApiPath());
 
     if (response.ok) {
       hydrateCampaign(await response.json());
@@ -240,7 +266,7 @@ async function saveCampaign(options: SaveCampaignOptions = {}) {
   const action = options.overrideStatus === 'closed' ? 'close feedback' : 'save the feedback form';
 
   try {
-    const response = await protectedFetch(`/api/events/${route.params.eventId}/feedback-campaign`, {
+    const response = await protectedFetch(campaignApiPath(), {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -409,7 +435,7 @@ function generateQuestionsFromActivities() {
 }
 
 function syncQuestionsToLatestSelection() {
-  if (canGenerateQuestions.value) {
+  if (!isConferenceFeedback.value && canGenerateQuestions.value) {
     generateQuestionsFromActivities();
   }
 }
@@ -476,7 +502,9 @@ function downloadResponsesCsv() {
 }
 
 function previewDraftStorageKey() {
-  return `devcon:event-feedback-preview:${String(route.params.eventId ?? '')}`;
+  return isConferenceFeedback.value
+    ? `devcon:event-feedback-preview:conference:${conferenceYear.value}`
+    : `devcon:event-feedback-preview:${String(route.params.eventId ?? '')}`;
 }
 
 function openPreviewPublicForm() {
@@ -497,7 +525,11 @@ function openPreviewPublicForm() {
     // The saved campaign remains available as the fallback preview.
   }
 
-  window.open(`/feedback/${route.params.eventId}?preview=1`, '_blank', 'noopener,noreferrer');
+  const previewPath = isConferenceFeedback.value
+    ? `/feedback/c/${encodeURIComponent(conferenceYear.value)}?preview=1`
+    : `/feedback/${encodeURIComponent(String(route.params.eventId ?? ''))}?preview=1`;
+
+  window.open(previewPath, '_blank', 'noopener,noreferrer');
 }
 
 async function copyPublicUrl() {
@@ -522,7 +554,11 @@ async function copyPublicUrl() {
 
 function openFeedbackDisplay() {
   if (!isOpen.value) return;
-  window.open(adminPath(`feedback-display/${route.params.eventId}`), '_blank', 'noopener,noreferrer');
+  const displayPath = isConferenceFeedback.value
+    ? annualConferencePath('feedback/display', conferenceYear.value)
+    : adminPath(`feedback-display/${encodeURIComponent(String(route.params.eventId ?? ''))}`);
+
+  window.open(displayPath, '_blank', 'noopener,noreferrer');
 }
 
 async function publishCampaign() {
@@ -534,6 +570,17 @@ async function publishCampaign() {
 }
 
 async function reopenCampaignForOneDay() {
+  if (isConferenceFeedback.value) {
+    await saveCampaign({
+      overrideStatus: 'active',
+      overrideOpensAt: new Date().toISOString(),
+      overrideClosesAt: null,
+      successMessage: 'Feedback form reopened.',
+    });
+
+    return;
+  }
+
   const opensAt = new Date();
   const closesAt = new Date(opensAt.getTime() + MONTHLY_FEEDBACK_WINDOW_MS);
 
@@ -564,7 +611,7 @@ async function removeFeedbackForm() {
   error.value = '';
 
   try {
-    const response = await protectedFetch(`/api/events/${route.params.eventId}/feedback-campaign`, {
+    const response = await protectedFetch(campaignApiPath(), {
       method: 'DELETE',
       credentials: 'include',
     });
@@ -580,6 +627,13 @@ async function removeFeedbackForm() {
     notify.success('Feedback form removed.', {
       description: 'Existing responses were kept for reporting.',
     });
+    if (isConferenceFeedback.value) {
+      activitiesHydrated.value = false;
+      event.value = null;
+      await fetchCampaign();
+
+      return;
+    }
     await router.push({ path: adminPath('reports'), query: { section: 'feedback', ...(typeof route.query.month === 'string' ? { month: route.query.month } : {}) } });
   } catch {
     error.value = 'Unable to remove feedback form';
@@ -588,7 +642,26 @@ async function removeFeedbackForm() {
   }
 }
 
+function toggleWorkspaceMode() {
+  const nextQuery = { ...route.query };
+
+  if (responsesMode.value) {
+    nextQuery.view = 'form';
+  } else {
+    delete nextQuery.view;
+  }
+  void router.replace({ query: nextQuery });
+}
+
 onMounted(fetchCampaign);
+watch(() => [route.params.eventId, route.params.year], () => {
+  if (isConferenceFeedback.value && activeBuilderTab.value === 'activities') {
+    activeBuilderTab.value = 'questions';
+  }
+  activitiesHydrated.value = false;
+  event.value = null;
+  void fetchCampaign();
+});
 
 onBeforeUnmount(() => {
   if (copyResetTimer) clearTimeout(copyResetTimer);
@@ -599,61 +672,173 @@ onBeforeUnmount(() => {
 <template>
   <div class="editorial-page">
     <div class="editorial-wrap">
+      <AnnualConferenceNav v-if="isConferenceFeedback" :show-page-heading="false" />
       <BoneyardPageSkeleton v-if="loading && !event" :name="responsesMode ? 'admin-feedback-responses' : 'admin-feedback'" label="feedback campaign" layout="workspace" />
 
       <template v-else>
-        <header class="editorial-header flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
-          <div class="min-w-0">
-            <p class="editorial-eyebrow">event feedback</p>
-            <h1 class="editorial-title">{{ responsesMode ? 'Responses' : 'Feedback form' }}</h1>
-            <p class="editorial-subtitle">{{ responsesMode ? 'See the patterns across every response. Download the full response file when individual answers are needed.' : 'Shape the form people see, then either publish it manually or leave it open by default.' }}</p>
+        <header class="feedback-topbar">
+          <div class="feedback-topbar__lead">
+            <p class="editorial-eyebrow">{{ isConferenceFeedback ? 'conference feedback' : 'event feedback' }}</p>
+            <div class="feedback-topbar__title-row">
+              <h1 class="feedback-topbar__title">{{ responsesMode ? 'Responses' : 'Feedback form' }}</h1>
+              <span class="feedback-status-pill" :class="statusToneClass">
+                <span class="feedback-status-pill__dot" aria-hidden="true" />
+                {{ statusLabel }}
+              </span>
+            </div>
+            <p class="feedback-topbar__meta">
+              <span class="feedback-topbar__metric">{{ completionRateCopy }}</span>
+              <span aria-hidden="true">·</span>
+              <span>{{ windowCopy }}</span>
+              <template v-if="!responsesMode">
+                <span aria-hidden="true">·</span>
+                <span>{{ form.questions.length }} question{{ form.questions.length === 1 ? '' : 's' }}</span>
+              </template>
+            </p>
           </div>
-          <div class="flex shrink-0 flex-col gap-3 sm:flex-row sm:items-end">
+
+          <div class="feedback-topbar__actions">
+            <button
+              v-if="publishedCampaign"
+              type="button"
+              class="feedback-toolbar-btn motion-press"
+              @click="toggleWorkspaceMode"
+            >
+              <svg v-if="responsesMode" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M13.5 3.5a2.12 2.12 0 0 1 3 3L7 16l-4 1 1-4 9.5-9.5Z" />
+              </svg>
+              <svg v-else viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M4 15.5V9.5M10 15.5V4.5M16 15.5v-4" />
+              </svg>
+              <span>{{ responsesMode ? 'Edit form' : 'View responses' }}</span>
+            </button>
+            <button
+              type="button"
+              class="feedback-toolbar-btn motion-press"
+              :disabled="saving"
+              @click="openPreviewPublicForm"
+            >
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M2.5 10s2.75-5 7.5-5 7.5 5 7.5 5-2.75 5-7.5 5-7.5-5-7.5-5Z" />
+                <circle cx="10" cy="10" r="2.25" />
+              </svg>
+              <span>Preview</span>
+            </button>
             <button
               v-if="responsesMode && submissions.length > 0"
               type="button"
-              class="feedback-export-button motion-press"
+              class="feedback-toolbar-btn motion-press"
               @click="downloadResponsesCsv"
             >
-              Download responses
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M10 3.5v9m0 0-3.25-3.25M10 12.5l3.25-3.25M4 15.5h12" />
+              </svg>
+              <span>Download CSV</span>
             </button>
-            <div class="editorial-panel p-4">
-              <p class="font-mono text-[11px] font-semibold uppercase tracking-wide text-dc-gray">Status</p>
-              <p class="mt-1 text-2xl font-bold tracking-tight text-dc-ink">{{ statusLabel }}</p>
-              <p class="mt-2 font-mono text-xs uppercase tracking-wide text-dc-pink">{{ completionRateCopy }}</p>
-              <p class="mt-2 font-mono text-[11px] font-semibold uppercase tracking-wide text-dc-gray">{{ windowCopy }}</p>
-            </div>
+            <button
+              v-if="!responsesMode"
+              type="button"
+              class="feedback-toolbar-btn feedback-toolbar-btn--primary motion-press"
+              :disabled="saving"
+              @click="publishCampaign()"
+            >
+              <svg v-if="publishedCampaign" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="m4.5 10.5 3.5 3.5 7.5-8" />
+              </svg>
+              <svg v-else viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M17 3 9.5 10.5M17 3l-4.75 14-2.75-6.5L3 7.75 17 3Z" />
+              </svg>
+              <span>{{ saving ? 'Publishing...' : (publishedCampaign ? 'Save changes' : 'Publish') }}</span>
+            </button>
           </div>
         </header>
 
-        <div v-if="error" role="alert" class="mb-6 rounded-md border-2 border-red-700 bg-red-50 p-4 text-sm font-semibold text-red-800">{{ error }}</div>
+        <div v-if="error" role="alert" class="mb-5 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800">{{ error }}</div>
+
         <template v-if="responsesMode">
-          <section class="space-y-6">
-            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-              <section class="editorial-panel bg-dc-paper p-5">
-                <p class="editorial-eyebrow">responses</p>
-                <p class="mt-2 text-4xl font-extrabold tracking-tight text-dc-ink">{{ submissions.length }}</p>
-              </section>
-              <section class="editorial-panel bg-dc-paper-warm p-5">
-                <p class="editorial-eyebrow">avg rating</p>
-                <p class="mt-2 text-4xl font-extrabold tracking-tight text-dc-ink">{{ feedbackReport.averageRating ?? '-' }}</p>
-              </section>
-              <section class="editorial-panel p-5">
-                <p class="editorial-eyebrow">attend again</p>
-                <p class="mt-2 text-4xl font-extrabold tracking-tight text-dc-ink">{{ primaryBinaryInsight?.yesPercent === null || primaryBinaryInsight?.yesPercent === undefined ? '-' : `${primaryBinaryInsight.yesPercent}%` }}</p>
-              </section>
-              <section class="editorial-panel p-5">
-                <p class="editorial-eyebrow">comments</p>
-                <p class="mt-2 text-4xl font-extrabold tracking-tight text-dc-ink">{{ feedbackReport.comments }}</p>
-              </section>
-              <section class="editorial-panel border-dc-yellow bg-dc-yellow/20 p-5">
-                <p class="editorial-eyebrow">sessions missed</p>
-                <p class="mt-2 text-4xl font-extrabold tracking-tight text-dc-ink">{{ feedbackReport.notAttended }}</p>
-              </section>
+          <section class="space-y-5">
+            <div class="feedback-kpi-strip">
+              <div class="feedback-kpi-cell">
+                <span class="feedback-kpi-label">Responses</span>
+                <strong class="feedback-kpi-value">{{ submissions.length }}</strong>
+              </div>
+              <div class="feedback-kpi-cell">
+                <span class="feedback-kpi-label">Avg rating</span>
+                <strong class="feedback-kpi-value">{{ feedbackReport.averageRating ?? '—' }}</strong>
+              </div>
+              <div class="feedback-kpi-cell">
+                <span class="feedback-kpi-label">Attend again</span>
+                <strong class="feedback-kpi-value">{{ primaryBinaryInsight?.yesPercent === null || primaryBinaryInsight?.yesPercent === undefined ? '—' : `${primaryBinaryInsight.yesPercent}%` }}</strong>
+              </div>
+              <div class="feedback-kpi-cell">
+                <span class="feedback-kpi-label">Comments</span>
+                <strong class="feedback-kpi-value">{{ feedbackReport.comments }}</strong>
+              </div>
+              <div class="feedback-kpi-cell">
+                <span class="feedback-kpi-label">Sessions missed</span>
+                <strong class="feedback-kpi-value">{{ feedbackReport.notAttended }}</strong>
+              </div>
+            </div>
+
+            <div class="feedback-access-strip">
+              <div class="min-w-0">
+                <p class="feedback-access-strip__title">{{ attendeeAccessTitle }}</p>
+                <p class="feedback-access-strip__copy">{{ attendeeAccessCopy }}</p>
+              </div>
+              <div class="feedback-access-strip__actions">
+                <AppCopyButton
+                  v-if="isOpen"
+                  :state="copyState"
+                  label="Copy link"
+                  class="feedback-toolbar-btn motion-press"
+                  :disabled="saving || !isOpen"
+                  @click="copyPublicUrl"
+                />
+                <button
+                  v-if="isOpen"
+                  type="button"
+                  class="feedback-toolbar-btn motion-press"
+                  :disabled="saving || !isOpen"
+                  @click="openFeedbackDisplay"
+                >
+                  <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                    <rect x="3.5" y="3.5" width="5" height="5" rx="0.75" />
+                    <rect x="11.5" y="3.5" width="5" height="5" rx="0.75" />
+                    <rect x="3.5" y="11.5" width="5" height="5" rx="0.75" />
+                    <path d="M11.5 11.5h2v2h-2v-2Zm3.5 0h1.5v1.5M11.5 16.5h2m1.5-1.5h1.5v1.5" />
+                  </svg>
+                  <span>Show QR</span>
+                </button>
+                <button
+                  v-if="isOpen"
+                  type="button"
+                  class="feedback-toolbar-btn feedback-toolbar-btn--danger motion-press"
+                  :disabled="saving"
+                  @click="closeCampaignNow"
+                >
+                  <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                    <rect x="4.5" y="9" width="11" height="7.5" rx="1.5" />
+                    <path d="M7 9V6.75a3 3 0 0 1 6 0V9" />
+                  </svg>
+                  <span>{{ saving ? 'Closing...' : 'Close now' }}</span>
+                </button>
+                <button
+                  v-else
+                  type="button"
+                  class="feedback-toolbar-btn feedback-toolbar-btn--primary motion-press"
+                  :disabled="saving"
+                  @click="reopenCampaignForOneDay"
+                >
+                  <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                    <path d="M16 10a6 6 0 1 1-1.75-4.25M16 4v3.5h-3.5" />
+                  </svg>
+                  <span>{{ saving ? 'Reopening...' : (isConferenceFeedback ? 'Reopen form' : 'Reopen 24h') }}</span>
+                </button>
+              </div>
             </div>
 
             <section class="feedback-insights-grid" aria-labelledby="feedback-insights-title">
-                <div class="feedback-insight-card feedback-insight-card--ratings">
+              <div class="feedback-insight-card feedback-insight-card--ratings">
                 <div>
                   <p class="editorial-eyebrow">rating distribution</p>
                   <h2 id="feedback-insights-title" class="feedback-insight-title">How the room scored it</h2>
@@ -688,7 +873,7 @@ onBeforeUnmount(() => {
                 <p v-else class="feedback-insight-empty">Ratings will appear here as responses arrive.</p>
               </div>
 
-                <div class="feedback-insight-card feedback-insight-card--return">
+              <div class="feedback-insight-card feedback-insight-card--return">
                 <div>
                   <p class="editorial-eyebrow">return intent</p>
                   <h2 class="feedback-insight-title">Would they come back?</h2>
@@ -721,7 +906,7 @@ onBeforeUnmount(() => {
                 <p v-else class="feedback-insight-empty">Yes/no answers will appear here as responses arrive.</p>
               </div>
 
-                <div class="feedback-insight-card feedback-insight-card--sessions">
+              <div class="feedback-insight-card feedback-insight-card--sessions">
                 <div>
                   <p class="editorial-eyebrow">session signals</p>
                   <h2 class="feedback-insight-title">What landed—and what did not</h2>
@@ -751,224 +936,705 @@ onBeforeUnmount(() => {
                   </article>
                 </div>
                 <p v-else class="feedback-insight-empty">Session-level rating questions will appear here.</p>
-                </div>
-            </section>
-
-            <section class="editorial-panel p-5">
-              <p class="editorial-eyebrow">attendee access</p>
-              <h2 class="mt-2 text-2xl font-bold tracking-tight text-dc-ink">{{ attendeeAccessTitle }}</h2>
-              <p class="mt-2 max-w-2xl text-sm leading-6 text-dc-gray">{{ attendeeAccessCopy }}</p>
-              <div class="feedback-link-actions mt-5">
-                <span class="feedback-link-status" :class="isOpen ? 'border-dc-success bg-dc-success-soft text-dc-success' : 'border-dc-border bg-dc-paper-warm text-dc-gray'">
-                  {{ isOpen ? 'Open' : 'Closed' }}
-                </span>
-                <button
-                  type="button"
-                  class="feedback-link-button feedback-link-button--preview motion-press"
-                  :disabled="saving"
-                  @click="openPreviewPublicForm"
-                >
-                  Preview form
-                </button>
-                <AppCopyButton
-                  v-if="isOpen"
-                  :state="copyState"
-                  label="Copy attendee link"
-                  class="feedback-link-button feedback-link-button--copy motion-press"
-                  :disabled="saving || !isOpen"
-                  @click="copyPublicUrl"
-                />
-                <button
-                  v-if="isOpen"
-                  type="button"
-                  class="feedback-link-button feedback-link-button--qr motion-press"
-                  :disabled="saving || !isOpen"
-                  @click="openFeedbackDisplay"
-                >
-                  Show QR code
-                </button>
-                <button
-                  v-if="isOpen"
-                  type="button"
-                  class="feedback-link-button feedback-link-button--close motion-press"
-                  :disabled="saving"
-                  @click="closeCampaignNow"
-                >
-                  {{ saving ? 'Closing...' : 'Close now' }}
-                </button>
-                <button
-                  v-else
-                  type="button"
-                  class="feedback-link-button feedback-link-button--copy motion-press"
-                  :disabled="saving"
-                  @click="reopenCampaignForOneDay"
-                >
-                  {{ saving ? 'Reopening...' : 'Reopen for 24 hours' }}
-                </button>
               </div>
             </section>
-
           </section>
         </template>
 
-        <section v-else class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
-          <form class="space-y-6" @submit.prevent="publishCampaign()">
-            <div class="editorial-panel p-5">
-              <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <section v-else class="feedback-builder-stack">
+          <div class="underline-section-nav feedback-subnav" role="tablist" aria-label="Feedback form sections">
+            <button
+              type="button"
+              role="tab"
+              class="underline-section-tab"
+              :aria-selected="activeBuilderTab === 'questions'"
+              @click="activeBuilderTab = 'questions'"
+            >
+              <span class="underline-section-tab__content">
+                Questions
+                <span class="feedback-tab-count">{{ form.questions.length }}</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="underline-section-tab"
+              :aria-selected="activeBuilderTab === 'settings'"
+              @click="activeBuilderTab = 'settings'"
+            >
+              <span class="underline-section-tab__content">Form &amp; access</span>
+            </button>
+            <button
+              v-if="!isConferenceFeedback"
+              type="button"
+              role="tab"
+              class="underline-section-tab"
+              :aria-selected="activeBuilderTab === 'activities'"
+              @click="activeBuilderTab = 'activities'"
+            >
+              <span class="underline-section-tab__content">
+                Activities
+                <span class="feedback-tab-count">{{ selectedActivityCount }}</span>
+              </span>
+            </button>
+          </div>
+
+          <form class="mt-4" @submit.prevent="publishCampaign()">
+            <section v-if="activeBuilderTab === 'questions'" class="feedback-surface">
+              <div class="feedback-surface__head">
                 <div>
-                  <p class="editorial-eyebrow">final activity list</p>
-                  <h2 class="text-2xl font-bold tracking-tight text-dc-ink">What actually happened</h2>
+                  <h2 class="feedback-surface__title">Questions</h2>
+                  <p class="feedback-surface__copy">Edit prompts inline or add new questions.</p>
                 </div>
-                <button type="button" class="editorial-secondary-action" @click="addActivityDraft">Add Activity</button>
+                <button type="button" class="feedback-toolbar-btn motion-press" @click="addQuestion()">
+                  <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                    <path d="M10 4.5v11M4.5 10h11" />
+                  </svg>
+                  <span>Add question</span>
+                </button>
               </div>
 
-              <div class="mt-5 space-y-3">
+              <TransitionGroup name="feedback-question-list" tag="div" class="feedback-compact-list">
                 <div
-                  v-for="activity in activities"
-                  :key="activity.id"
-                  class="grid gap-3 rounded-md border-2 border-dc-border bg-dc-paper px-3 py-3 md:grid-cols-[2.5rem_minmax(0,1fr)_6.5rem] md:items-center"
+                  v-for="(question, index) in form.questions"
+                  :key="question.id"
+                  class="feedback-compact-row"
+                  :style="{ zIndex: form.questions.length - index }"
                 >
-                  <label class="flex items-center gap-3 md:justify-center">
-                    <input v-model="activity.enabled" type="checkbox" class="size-5 accent-dc-pink" />
-                    <span class="font-mono text-[11px] font-semibold uppercase tracking-wide text-dc-gray md:hidden">Use</span>
-                  </label>
-                  <input v-model="activity.label" class="editorial-input min-h-11" type="text" placeholder="Activity name" />
-                  <span class="rounded bg-dc-paper-warm px-2 py-2 text-center font-mono text-[10px] font-semibold uppercase tracking-wide text-dc-gray">{{ activity.source }}</span>
-                </div>
+                  <div class="feedback-compact-row__main">
+                    <span class="feedback-row-index">{{ index + 1 }}</span>
+                    <input
+                      v-model="question.label"
+                      required
+                      class="editorial-input feedback-compact-input"
+                      type="text"
+                      aria-label="Question prompt"
+                      placeholder="Enter question prompt"
+                    />
+                    <div class="feedback-compact-row__type">
+                      <AppDropdown
+                        :model-value="question.type"
+                        aria-label="Question type"
+                        density="compact"
+                        teleport
+                        :options="questionTypes"
+                        @update:model-value="setQuestionType(question, $event as FeedbackQuestionType)"
+                      />
+                    </div>
+                    <label class="feedback-inline-check motion-press">
+                      <input v-model="question.required" type="checkbox" class="size-4 accent-dc-pink" />
+                      <span>Req</span>
+                    </label>
+                    <button
+                      type="button"
+                      class="feedback-row-remove motion-press"
+                      aria-label="Remove question"
+                      @click="removeQuestion(question.id)"
+                    >
+                      <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                        <path d="m6 6 8 8M14 6l-8 8" />
+                      </svg>
+                    </button>
+                  </div>
 
-                <div v-if="activities.length === 0" class="rounded-md border-2 border-dashed border-dc-border p-5 text-sm leading-6 text-dc-gray">
-                  Add the final talks, sessions, demos, or discussions before generating questions.
+                  <div v-if="question.type === 'choice'" class="feedback-choice-options">
+                    <div v-for="(_, optionIndex) in question.options" :key="optionIndex" class="flex items-center gap-2">
+                      <input
+                        v-model="question.options[optionIndex]"
+                        class="editorial-input feedback-compact-input"
+                        type="text"
+                        :placeholder="`Option ${optionIndex + 1}`"
+                      />
+                      <button
+                        type="button"
+                        class="feedback-row-remove motion-press"
+                        aria-label="Remove option"
+                        @click="removeOption(question, optionIndex)"
+                      >
+                        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                          <path d="m6 6 8 8M14 6l-8 8" />
+                        </svg>
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      class="text-action font-mono text-[11px] font-semibold uppercase tracking-wide text-dc-pink"
+                      @click="addOption(question)"
+                    >
+                      + Add option
+                    </button>
+                  </div>
+                </div>
+              </TransitionGroup>
+
+              <div v-if="form.questions.length === 0" class="feedback-empty-state">
+                <p>{{ isConferenceFeedback ? 'No questions yet. Add one above.' : 'No questions yet. Add one above or generate them from the Activities tab.' }}</p>
+              </div>
+            </section>
+
+            <section v-else-if="activeBuilderTab === 'settings'" class="feedback-surface">
+              <div class="feedback-surface__head">
+                <div>
+                  <h2 class="feedback-surface__title">Form &amp; access</h2>
+                  <p class="feedback-surface__copy">Title, intro copy, publishing status, and automatic opening.</p>
                 </div>
               </div>
 
-              <div class="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <p class="font-mono text-[11px] font-semibold uppercase tracking-wide text-dc-gray">{{ selectedActivityCount }} selected</p>
-                <button type="button" class="editorial-action" :disabled="!canGenerateQuestions" @click="generateQuestionsFromActivities">Generate Questions</button>
-              </div>
-            </div>
-
-            <div class="editorial-panel p-5">
-              <div class="grid gap-4 md:grid-cols-2">
+              <div class="grid gap-4 p-5 md:grid-cols-2">
                 <label class="block md:col-span-2">
                   <span class="editorial-label">Form title</span>
                   <input v-model="form.title" required class="editorial-input" type="text" />
                 </label>
                 <label class="block md:col-span-2">
                   <span class="editorial-label">Intro</span>
-                  <textarea v-model="form.intro" class="editorial-input min-h-24 resize-none" />
+                  <textarea v-model="form.intro" class="editorial-input min-h-20 resize-none" />
                 </label>
-                <AppDropdown v-model="form.status" label="Status" :options="statusOptions" />
+                <AppDropdown v-model="form.status" label="Status" teleport :options="statusOptions" />
                 <div class="block">
                   <span class="editorial-label">Default access</span>
-                  <label class="mt-2 flex min-h-[50px] items-center gap-3 rounded-md border-2 border-dc-border bg-dc-paper-warm px-4 py-3">
-                    <input v-model="form.auto_open_on_event_completion" type="checkbox" class="size-5 shrink-0 accent-dc-pink" />
-                    <span class="min-w-0 text-sm font-bold leading-5 text-dc-ink">{{ defaultAccessCopy }}</span>
+                  <label class="mt-2 flex min-h-[46px] cursor-pointer items-center gap-3 rounded-lg border border-dc-border bg-dc-paper px-3.5 py-2.5">
+                    <input v-model="form.auto_open_on_event_completion" type="checkbox" class="size-4 shrink-0 accent-dc-pink" />
+                    <span class="min-w-0 text-sm font-medium leading-5 text-dc-ink">{{ defaultAccessCopy }}</span>
                   </label>
                 </div>
-              </div>
-            </div>
-
-            <div class="space-y-4">
-              <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-                <div>
-                  <p class="editorial-eyebrow">questions</p>
-                  <h2 class="text-2xl font-bold tracking-tight text-dc-ink">What attendees answer</h2>
-                </div>
-                <button type="button" class="editorial-secondary-action" @click="addQuestion()">Add Question</button>
-              </div>
-
-              <TransitionGroup name="feedback-question-list" tag="div" class="space-y-4">
-              <div
-                v-for="(question, index) in form.questions"
-                :key="question.id"
-                class="feedback-question-card editorial-panel p-5"
-                :style="{ zIndex: form.questions.length - index }"
-              >
-                <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <p class="font-mono text-xs font-semibold uppercase tracking-wide text-dc-pink">Question {{ index + 1 }}</p>
-                  <div class="flex w-full items-center justify-between gap-2 rounded-md border border-dc-border bg-dc-paper-warm p-1 sm:w-auto sm:justify-end">
-                    <label class="motion-press flex min-h-9 cursor-pointer items-center gap-2 rounded px-3 py-2">
-                      <input v-model="question.required" type="checkbox" class="size-4 accent-dc-pink" />
-                      <span class="font-mono text-[11px] font-semibold uppercase tracking-wide text-dc-ink">Required</span>
-                    </label>
-                    <span class="h-6 w-px bg-dc-border" aria-hidden="true" />
-                    <button type="button" class="feedback-remove-action text-action motion-press min-h-9 rounded px-3 py-2 font-mono text-[11px] font-semibold uppercase tracking-wide" @click="removeQuestion(question.id)">Remove</button>
-                  </div>
-                </div>
-                <div class="grid gap-4 md:grid-cols-[180px_minmax(0,1fr)]">
-                  <AppDropdown
-                    :model-value="question.type"
-                    label="Type"
-                    :options="questionTypes"
-                    @update:model-value="setQuestionType(question, $event as FeedbackQuestionType)"
-                  />
-                  <label class="block">
-                    <span class="editorial-label">Prompt</span>
-                    <input v-model="question.label" required class="editorial-input" type="text" />
-                  </label>
-                </div>
-
-                <div v-if="question.type === 'choice'" class="mt-4 space-y-3">
-                  <div v-for="(_, optionIndex) in question.options" :key="optionIndex" class="flex gap-3">
-                    <input v-model="question.options[optionIndex]" class="editorial-input" type="text" :placeholder="`Option ${optionIndex + 1}`" />
-                    <button type="button" class="editorial-secondary-action px-3" @click="removeOption(question, optionIndex)">x</button>
-                  </div>
-                  <button type="button" class="text-action font-mono text-xs font-semibold uppercase tracking-wide text-dc-pink" @click="addOption(question)">Add option</button>
-                </div>
-              </div>
-              </TransitionGroup>
-            </div>
-
-            <div class="flex flex-col gap-3 sm:flex-row">
-              <button type="submit" class="editorial-action" :disabled="saving">{{ saving ? 'Publishing...' : 'Publish' }}</button>
-            </div>
-          </form>
-
-          <aside class="space-y-6">
-            <section class="editorial-panel p-5">
-              <p class="editorial-eyebrow">organizer controls</p>
-              <p class="text-sm leading-6 text-dc-gray">Preview the attendee form, copy its live link, or put its QR code on a shared screen. These controls stay inside the organizer console.</p>
-              <div class="feedback-link-actions mt-4">
-                <span class="feedback-link-status" :class="isOpen ? 'border-dc-success bg-dc-success-soft text-dc-success' : 'border-dc-border bg-dc-paper-warm text-dc-gray'">
-                  {{ isOpen ? 'Open' : 'Not Open' }}
-                </span>
-                <button
-                  type="button"
-                  class="feedback-link-button feedback-link-button--preview motion-press"
-                  :disabled="saving"
-                  @click="openPreviewPublicForm"
-                >
-                  Preview form
-                </button>
-                <AppCopyButton
-                  :state="copyState"
-                  label="Copy attendee link"
-                  class="feedback-link-button feedback-link-button--copy motion-press"
-                  :disabled="saving || !isOpen"
-                  @click="copyPublicUrl"
-                />
-                <button
-                  type="button"
-                  class="feedback-link-button feedback-link-button--qr motion-press"
-                  :disabled="saving || !isOpen"
-                  @click="openFeedbackDisplay"
-                >
-                  Show QR code
-                </button>
-                <button
-                  type="button"
-                  class="feedback-remove-action feedback-link-button feedback-link-button--remove motion-press"
-                  :disabled="removing || saving"
-                  @click="removeFeedbackForm"
-                >
-                  {{ removing ? 'Removing...' : 'Remove form' }}
-                </button>
               </div>
             </section>
 
-          </aside>
+            <section v-else class="feedback-surface">
+              <div class="feedback-surface__head">
+                <div>
+                  <h2 class="feedback-surface__title">Session activities</h2>
+                  <p class="feedback-surface__copy">Pick which sessions happened, then generate rating questions.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <button type="button" class="feedback-toolbar-btn motion-press" @click="addActivityDraft">
+                    <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M10 4.5v11M4.5 10h11" />
+                    </svg>
+                    <span>Add activity</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="feedback-toolbar-btn feedback-toolbar-btn--primary motion-press"
+                    :disabled="!canGenerateQuestions"
+                    @click="generateQuestionsFromActivities(); activeBuilderTab = 'questions'"
+                  >
+                    <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M10 3.5v2.5M10 14v2.5M3.5 10H6m8 0h2.5M5.4 5.4l1.8 1.8m5.6 5.6 1.8 1.8m0-9.2-1.8 1.8M7.2 12.8l-1.8 1.8" />
+                    </svg>
+                    <span>Generate questions</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="feedback-compact-list">
+                <div
+                  v-for="activity in activities"
+                  :key="activity.id"
+                  class="feedback-activity-row"
+                >
+                  <input v-model="activity.enabled" type="checkbox" class="size-4 shrink-0 accent-dc-pink" aria-label="Include activity" />
+                  <input v-model="activity.label" class="editorial-input feedback-compact-input" type="text" placeholder="Activity name" />
+                  <span class="feedback-source-tag">{{ activity.source }}</span>
+                </div>
+
+                <div v-if="activities.length === 0" class="feedback-empty-state">
+                  <p>Add the talks, sessions, demos, or discussions before generating questions.</p>
+                </div>
+              </div>
+            </section>
+          </form>
+
+          <footer class="feedback-footer-bar">
+            <div class="feedback-footer-bar__group">
+              <AppCopyButton
+                :state="copyState"
+                label="Copy attendee link"
+                class="feedback-toolbar-btn motion-press"
+                :disabled="saving || !isOpen"
+                @click="copyPublicUrl"
+              />
+              <button
+                type="button"
+                class="feedback-toolbar-btn motion-press"
+                :disabled="saving || !isOpen"
+                @click="openFeedbackDisplay"
+              >
+                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <rect x="3.5" y="3.5" width="5" height="5" rx="0.75" />
+                  <rect x="11.5" y="3.5" width="5" height="5" rx="0.75" />
+                  <rect x="3.5" y="11.5" width="5" height="5" rx="0.75" />
+                  <path d="M11.5 11.5h2v2h-2v-2Zm3.5 0h1.5v1.5M11.5 16.5h2m1.5-1.5h1.5v1.5" />
+                </svg>
+                <span>Show QR code</span>
+              </button>
+              <span v-if="!isOpen" class="feedback-footer-bar__hint">Publish to share link and QR</span>
+            </div>
+
+            <button
+              type="button"
+              class="feedback-toolbar-btn feedback-toolbar-btn--danger motion-press"
+              :disabled="removing || saving"
+              @click="removeFeedbackForm"
+            >
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M4.5 6h11M8 6V4.5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1V6m-6 0 .75 9.5a1.25 1.25 0 0 0 1.25 1.15h4a1.25 1.25 0 0 0 1.25-1.15L14 6" />
+              </svg>
+              <span>{{ removing ? 'Removing...' : 'Remove form' }}</span>
+            </button>
+          </footer>
         </section>
       </template>
     </div>
   </div>
 </template>
+
+<style scoped>
+.feedback-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem 1.5rem;
+  padding-bottom: 0.9rem;
+  margin-bottom: 0.25rem;
+  border-bottom: 1px solid var(--dc-border, #d6d2c8);
+}
+
+.feedback-topbar__lead {
+  min-width: 0;
+}
+
+.feedback-topbar__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  margin-top: 0.25rem;
+}
+
+.feedback-topbar__title {
+  margin: 0;
+  color: var(--dc-ink, #111111);
+  font-size: clamp(1.5rem, 2.4vw, 1.95rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.feedback-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.feedback-status-pill__dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.feedback-status-pill--open {
+  background: #e6f6ec;
+  color: #166534;
+}
+
+.feedback-status-pill--closed {
+  background: #f3f1ec;
+  color: #52504a;
+}
+
+.feedback-status-pill--draft {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.feedback-topbar__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin-top: 0.4rem;
+  color: var(--dc-gray, #66635c);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+.feedback-topbar__metric {
+  color: var(--dc-pink, #e8117f);
+  font-weight: 600;
+}
+
+.feedback-topbar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+:deep(.feedback-toolbar-btn),
+.feedback-toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 2.4rem;
+  padding: 0.45rem 0.95rem;
+  border: 1px solid var(--dc-border, #d6d2c8);
+  border-radius: 0.5rem;
+  background: #ffffff;
+  color: var(--dc-ink, #111111);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  transition: transform 120ms cubic-bezier(0.4, 0, 0.2, 1), background-color 140ms ease, border-color 140ms ease;
+}
+
+.feedback-toolbar-btn svg {
+  width: 0.95rem;
+  height: 0.95rem;
+  flex: 0 0 auto;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+:deep(.feedback-toolbar-btn:disabled),
+.feedback-toolbar-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.feedback-toolbar-btn--primary {
+  border-color: var(--dc-pink, #e8117f);
+  background: var(--dc-pink, #e8117f);
+  color: #ffffff;
+}
+
+.feedback-toolbar-btn--danger {
+  color: #b91c1c;
+}
+
+.feedback-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border: 1px solid var(--dc-border, #d6d2c8);
+  border-radius: 0.75rem;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.feedback-kpi-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.9rem 1.1rem;
+  border-right: 1px solid rgb(17 17 17 / 8%);
+}
+
+.feedback-kpi-cell:last-child {
+  border-right: 0;
+}
+
+.feedback-kpi-label {
+  color: var(--dc-gray, #66635c);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.feedback-kpi-value {
+  color: var(--dc-ink, #111111);
+  font-size: 1.55rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.feedback-access-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+  padding: 0.85rem 1.1rem;
+  border: 1px solid var(--dc-border, #d6d2c8);
+  border-radius: 0.75rem;
+  background: #ffffff;
+}
+
+.feedback-access-strip__title {
+  color: var(--dc-ink, #111111);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.feedback-access-strip__copy {
+  margin-top: 0.15rem;
+  color: var(--dc-gray, #66635c);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.feedback-access-strip__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.feedback-builder-stack {
+  display: flex;
+  flex-direction: column;
+}
+
+.feedback-subnav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 1.5rem;
+  overflow: visible;
+}
+
+.feedback-footer-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  margin-top: 1rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid rgb(17 17 17 / 8%);
+}
+
+.feedback-footer-bar__group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.65rem;
+}
+
+.feedback-footer-bar__hint {
+  color: var(--dc-gray, #66635c);
+  font-size: 0.8rem;
+}
+
+.feedback-tab-count {
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: rgb(17 17 17 / 7%);
+  color: var(--dc-ink, #111111);
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.feedback-surface {
+  border: 1px solid var(--dc-border, #d6d2c8);
+  border-radius: 0.75rem;
+  background: #ffffff;
+}
+
+.feedback-surface__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.9rem 1.15rem;
+  border-bottom: 1px solid rgb(17 17 17 / 8%);
+}
+
+.feedback-surface__head--compact {
+  padding: 0.8rem 1rem;
+}
+
+.feedback-surface__title {
+  margin: 0;
+  color: var(--dc-ink, #111111);
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.feedback-surface__copy {
+  margin-top: 0.15rem;
+  color: var(--dc-gray, #66635c);
+  font-size: 0.8rem;
+}
+
+.feedback-compact-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.feedback-compact-row {
+  position: relative;
+  padding: 0.7rem 1.15rem;
+  border-bottom: 1px solid rgb(17 17 17 / 8%);
+}
+
+.feedback-compact-row:last-child {
+  border-bottom: 0;
+}
+
+.feedback-compact-row__main {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr) 9.5rem auto auto;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.feedback-row-index {
+  color: var(--dc-gray, #66635c);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.feedback-compact-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.35rem;
+  margin-top: 0;
+  padding: 0.4rem 0.65rem;
+  border-width: 1px;
+  border-radius: 0.45rem;
+  background: var(--dc-paper, #faf7f0);
+  font-size: 0.875rem;
+  line-height: 1.3;
+}
+
+.feedback-compact-input:focus {
+  outline: 2px solid var(--dc-pink, #e8117f);
+  outline-offset: 1px;
+  background: #ffffff;
+}
+
+.feedback-compact-row__type {
+  min-width: 0;
+}
+
+.feedback-inline-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.25rem;
+  padding: 0 0.45rem;
+  border-radius: 0.4rem;
+  color: var(--dc-gray, #66635c);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.feedback-row-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid transparent;
+  border-radius: 0.4rem;
+  color: var(--dc-gray, #66635c);
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.feedback-row-remove svg {
+  width: 0.95rem;
+  height: 0.95rem;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+}
+
+.feedback-choice-options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-top: 0.55rem;
+  padding-left: 2.1rem;
+}
+
+.feedback-activity-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.65rem 1.15rem;
+  border-bottom: 1px solid rgb(17 17 17 / 8%);
+}
+
+.feedback-activity-row:last-child {
+  border-bottom: 0;
+}
+
+.feedback-source-tag {
+  padding: 0.2rem 0.5rem;
+  border-radius: 999px;
+  background: var(--dc-paper-warm, #f3efe4);
+  color: var(--dc-gray, #66635c);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.65rem;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.feedback-empty-state {
+  padding: 1.5rem 1.15rem;
+  color: var(--dc-gray, #66635c);
+  font-size: 0.85rem;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :deep(.feedback-toolbar-btn:not(:disabled):hover),
+  .feedback-toolbar-btn:not(:disabled):hover {
+    background: var(--dc-canvas, #f5f2e8);
+  }
+
+  .feedback-toolbar-btn--primary:not(:disabled):hover {
+    border-color: #c80d6d;
+    background: #c80d6d;
+  }
+
+  .feedback-toolbar-btn--danger:not(:disabled):hover {
+    border-color: #fecaca;
+    background: #fef2f2;
+  }
+
+  .feedback-row-remove:hover {
+    border-color: #fecaca;
+    background: #fef2f2;
+    color: #b91c1c;
+  }
+}
+
+@media (max-width: 768px) {
+  .feedback-kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .feedback-kpi-cell {
+    border-bottom: 1px solid rgb(17 17 17 / 8%);
+  }
+
+  .feedback-compact-row__main {
+    grid-template-columns: 1.25rem minmax(0, 1fr) auto;
+  }
+
+  .feedback-compact-row__type {
+    grid-column: 2 / 3;
+  }
+}
+</style>

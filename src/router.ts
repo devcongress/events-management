@@ -215,6 +215,11 @@ export const router = createRouter({
       name: "event-feedback",
       component: FeedbackView,
     },
+    {
+      path: "/feedback/c/:year(\\d{4})",
+      name: "conference-feedback",
+      component: FeedbackView,
+    },
     { path: "/cfp/:eventId", name: "event-cfp", component: CfpView },
     { path: "/speak/m/:eventId", name: "monthly-cfp", component: CfpView },
     {
@@ -468,6 +473,16 @@ export const router = createRouter({
       path: adminPath("annual-conference/:year(\\d{4})/resources"),
       name: "admin-annual-conference-resources",
       component: () => import("./views/admin/AdminAnnualConferenceResourcesView.vue"),
+    },
+    {
+      path: adminPath("annual-conference/:year(\\d{4})/feedback"),
+      name: "admin-annual-conference-feedback",
+      component: AdminFeedbackView,
+    },
+    {
+      path: adminPath("annual-conference/:year(\\d{4})/feedback/display"),
+      name: "admin-annual-conference-feedback-display",
+      component: AdminFeedbackDisplayView,
     },
     {
       path: adminPath("annual-conference/:year(\\d{4})/finance"),
@@ -956,7 +971,7 @@ router.beforeEach(async (to, from) => {
 });
 
 router.afterEach((to) => {
-  if (to.name === "event-feedback") {
+  if (to.name === "event-feedback" || to.name === "conference-feedback") {
     document.title = FEEDBACK_TITLE;
   } else if (to.name === "event-cfp") {
     document.title = CFP_TITLE;
@@ -965,7 +980,10 @@ router.afterEach((to) => {
     to.name === "event-registration-short"
   ) {
     document.title = REGISTRATION_TITLE;
-  } else if (to.name === "admin-feedback-display") {
+  } else if (
+    to.name === "admin-feedback-display" ||
+    to.name === "admin-annual-conference-feedback-display"
+  ) {
     document.title = FEEDBACK_DISPLAY_TITLE;
   } else if (to.name === "admin-registration-display") {
     document.title = REGISTRATION_DISPLAY_TITLE;
@@ -993,6 +1011,7 @@ router.afterEach((to) => {
     to.name === "admin-annual-conference-programme" ||
     to.name === "admin-annual-conference-sponsors" ||
     to.name === "admin-annual-conference-resources" ||
+    to.name === "admin-annual-conference-feedback" ||
     to.name === "admin-annual-conference-volunteers" ||
     to.name === ORGANIZER_PHONE_ANNUAL_CONFERENCE_ROUTE_NAME
   ) {

@@ -250,7 +250,7 @@ describe('annual conference registration access and privacy', () => {
     expect(mocks.from).toHaveBeenCalledWith('annual_conference_tickets');
     const query = mocks.from.mock.results[0]?.value;
 
-    expect(query.select).toHaveBeenCalledWith('id,attendee_name,status,checked_in_at,order_seat_number');
+    expect(query.select).toHaveBeenCalledWith('id,attendee_name,attendee_email,status,checked_in_at,order_seat_number');
     expect(query.eq).toHaveBeenCalledWith('edition_id', overview.edition_id);
     expect(query.in).toHaveBeenCalledWith('status', ['issued', 'checked_in']);
     expect(query.order).toHaveBeenCalledWith('id', { ascending: true });
@@ -334,10 +334,11 @@ describe('annual conference attendee Excel export', () => {
       annual_conference_tickets: [
         { id: 'ticket-2', attendee_name: 'Zara Mensah', attendee_email: 'zara@example.test', status: 'issued', checked_in_at: null, order_seat_number: 2 },
         { id: 'ticket-1', attendee_name: 'Ama Boateng', attendee_email: 'ama@example.test', status: 'checked_in', checked_in_at: '2026-12-19T08:00:00Z', order_seat_number: 1 },
+        { id: 'ticket-3', attendee_name: 'Nana Organizer', attendee_email: 'nana@example.test', status: 'issued', checked_in_at: null, order_seat_number: 3 },
       ],
       annual_conference_sessions: [
         { id: 'session-1', speaker_name: 'Ama Boateng', speaker_email: 'ama@example.test', participant_category: 'speaker' },
-        { id: 'session-2', speaker_name: 'Kojo Emcee', speaker_email: 'kojo@example.test', participant_category: 'moderator' },
+        { id: 'session-2', speaker_name: 'Kojo Emcee', speaker_email: null, participant_category: 'moderator' },
         { id: 'session-3', speaker_name: 'Efua Panel', speaker_email: 'efua@example.test', participant_category: 'panelist' },
       ],
       annual_conference_speaker_submissions: [
@@ -403,11 +404,124 @@ describe('annual conference attendee Excel export', () => {
     expect(decoded).toContain('Confirmed participant');
   });
 
+  it('exports only non-ticketed speakers, panelists, moderators, organizers, and volunteers when scope=non_ticketed', async () => {
+    const tableData: Record<string, Array<Record<string, unknown>>> = {
+      annual_conference_tickets: [
+        { id: 'ticket-2', attendee_name: 'Zara Mensah', attendee_email: 'zara@example.test', status: 'issued', checked_in_at: null, order_seat_number: 2 },
+        { id: 'ticket-1', attendee_name: 'Ama Boateng', attendee_email: 'ama@example.test', status: 'checked_in', checked_in_at: '2026-12-19T08:00:00Z', order_seat_number: 1 },
+        { id: 'ticket-3', attendee_name: 'Nana Organizer', attendee_email: 'nana@example.test', status: 'issued', checked_in_at: null, order_seat_number: 3 },
+      ],
+      annual_conference_sessions: [
+        { id: 'session-1', speaker_name: 'Ama Boateng', speaker_email: 'ama@example.test', participant_category: 'speaker' },
+        { id: 'session-2', speaker_name: 'Kojo Emcee', speaker_email: null, participant_category: 'moderator' },
+        { id: 'session-3', speaker_name: 'Efua Panel', speaker_email: 'efua@example.test', participant_category: 'panelist' },
+      ],
+      annual_conference_speaker_submissions: [
+        { id: 'sub-1', speaker_name: 'Kofi CFP', speaker_email: 'kofi@example.test' },
+      ],
+      admin_memberships: [
+        { id: 'mem-1', display_name: 'Nana Organizer', email: 'nana@example.test', role: 'owner' },
+        { id: 'mem-2', display_name: 'Yaw Volunteer', email: 'yaw@example.test', role: 'volunteer' },
+      ],
+      volunteer_follow_up_recipients: [
+        { id: 'vol-1', applicant_name: 'Yaw Volunteer', applicant_email: 'yaw@example.test' },
+        { id: 'vol-2', applicant_name: 'Akua Helper', applicant_email: 'akua@example.test' },
+      ],
+    };
+
+    mocks.from.mockImplementation((table: string) => {
+      const chain = {
+        select: vi.fn(),
+        eq: vi.fn(),
+        in: vi.fn(),
+        order: vi.fn(),
+        range: vi.fn(),
+      };
+
+      chain.select.mockReturnValue(chain);
+      chain.eq.mockReturnValue(chain);
+      chain.in.mockReturnValue(chain);
+      chain.order.mockReturnValue(chain);
+      chain.range.mockResolvedValue({ data: tableData[table] ?? [], error: null });
+
+      return chain;
+    });
+
+    const response = await app.request(`${exportPath}?scope=non_ticketed`);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-disposition')).toBe('attachment; filename="devcon-2026-speakers-team-only.xlsx"');
+
+    const decoded = new TextDecoder().decode(new Uint8Array(await response.arrayBuffer()));
+
+    expect(decoded).not.toContain('Zara Mensah');
+    expect(decoded).not.toContain('Ama Boateng');
+    expect(decoded).toContain('Akua Helper');
+    expect(decoded).toContain('Efua Panel');
+    expect(decoded).toContain('Kofi CFP');
+    expect(decoded).toContain('Kojo Emcee');
+    expect(decoded).toContain('kojo.emcee@gmail.com');
+    expect(decoded).toContain('Nana Organizer');
+    expect(decoded).toContain('Yaw Volunteer');
+  });
+
   it.each(['volunteer', 'member'])('denies bulk Excel export to %s accounts', async (role) => {
     mocks.role = role;
     const response = await app.request(exportPath);
 
     expect(response.status).toBe(403);
     expect(mocks.from).not.toHaveBeenCalled();
+  });
+
+  it('attaches distinct role tags to check-in roster attendees without exposing emails', async () => {
+    const tableData: Record<string, Array<Record<string, unknown>>> = {
+      annual_conference_tickets: [
+        { id: 'ticket-1', attendee_name: 'Nana Organizer', attendee_email: 'nana@example.test', status: 'issued', checked_in_at: null, order_seat_number: null },
+        { id: 'ticket-2', attendee_name: 'Ama Speaker', attendee_email: 'ama@example.test', status: 'issued', checked_in_at: null, order_seat_number: null },
+        { id: 'ticket-3', attendee_name: 'Kojo Emcee', attendee_email: 'kojo@example.test', status: 'issued', checked_in_at: null, order_seat_number: null },
+        { id: 'ticket-4', attendee_name: 'Yaw Volunteer', attendee_email: 'yaw@example.test', status: 'issued', checked_in_at: null, order_seat_number: null },
+        { id: 'ticket-5', attendee_name: 'Regular Guest', attendee_email: 'guest@example.test', status: 'issued', checked_in_at: null, order_seat_number: null },
+      ],
+      annual_conference_sessions: [
+        { speaker_name: 'Ama Speaker', speaker_email: 'ama@example.test', participant_category: 'speaker' },
+        { speaker_name: 'Kojo Emcee', speaker_email: 'kojo@example.test', participant_category: 'moderator' },
+      ],
+      annual_conference_speaker_submissions: [],
+      admin_memberships: [
+        { display_name: 'Nana Organizer', email: 'nana@example.test', role: 'owner' },
+        { display_name: 'Yaw Volunteer', email: 'yaw@example.test', role: 'volunteer' },
+      ],
+      volunteer_follow_up_recipients: [],
+    };
+
+    mocks.from.mockImplementation((table: string) => {
+      const chain = {
+        select: vi.fn(),
+        eq: vi.fn(),
+        in: vi.fn(),
+        order: vi.fn(),
+        range: vi.fn(),
+      };
+
+      chain.select.mockReturnValue(chain);
+      chain.eq.mockReturnValue(chain);
+      chain.in.mockReturnValue(chain);
+      chain.order.mockReturnValue(chain);
+      chain.range.mockResolvedValue({ data: tableData[table] ?? [], error: null });
+
+      return chain;
+    });
+
+    const response = await app.request('/api/annual-conference/2026/check-in/attendees');
+
+    expect(response.status).toBe(200);
+    const body = await response.json() as { attendees: Array<{ ticket_id: string; roles: string[]; attendee_email?: string }> };
+
+    expect(body.attendees.find((item) => item.ticket_id === 'ticket-1')?.roles).toEqual(['Organizer']);
+    expect(body.attendees.find((item) => item.ticket_id === 'ticket-2')?.roles).toEqual(['Speaker']);
+    expect(body.attendees.find((item) => item.ticket_id === 'ticket-3')?.roles).toEqual(['MC']);
+    expect(body.attendees.find((item) => item.ticket_id === 'ticket-4')?.roles).toEqual(['Volunteer']);
+    expect(body.attendees.find((item) => item.ticket_id === 'ticket-5')?.roles).toBeUndefined();
+    expect(body.attendees.every((item) => !('attendee_email' in item))).toBe(true);
   });
 });

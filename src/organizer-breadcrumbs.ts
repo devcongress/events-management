@@ -7,7 +7,7 @@ import {
   type AnnualConferenceCapability,
 } from '@/lib/annual-conference-capabilities';
 import { adminPath } from './admin-routes';
-import { annualConferencePath, canCreateConferenceBadge, canManageWebsiteResources, canManageWebsiteSponsors, mobileAnnualConferencePath, RESTRICTED_CONFERENCE_HOME, volunteerCanAccessOrganizerPath } from './annual-conference';
+import { annualConferencePath, canCreateConferenceBadge, canManageConferenceFeedback, canManageWebsiteResources, canManageWebsiteSponsors, mobileAnnualConferencePath, RESTRICTED_CONFERENCE_HOME, volunteerCanAccessOrganizerPath } from './annual-conference';
 import { queryKeys } from './lib/api';
 import { resolveTicketingSection, ticketingSectionLabel } from './ticketing-navigation';
 import { resolveAuditLogSection } from './lib/organizer-workspace-sections';
@@ -59,6 +59,7 @@ const breadcrumbRoutes = new Set([
   'admin-annual-conference-speakers',
   'admin-annual-conference-sponsors',
   'admin-annual-conference-resources',
+  'admin-annual-conference-feedback',
   'admin-annual-conference-programme',
   'admin-annual-conference-finance',
   'admin-annual-conference-ticketing',
@@ -326,6 +327,10 @@ function conferenceBreadcrumbs(
 
     if (name === 'admin-annual-conference-resources') {
       return canManageWebsiteResources(year, role) ? [overviewCrumb, { label: 'Resources' }] : [];
+    }
+
+    if (name === 'admin-annual-conference-feedback') {
+      return canManageConferenceFeedback(role ?? undefined) ? [overviewCrumb, { label: 'Feedback' }] : [];
     }
 
     const phoneSections: Record<string, { path: string; label: string }> = {

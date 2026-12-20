@@ -5739,8 +5739,7 @@
       opacity 180ms var(--motion-fast);
   }
 
-  .feedback-question-card::before,
-  .feedback-public-question::before {
+  .feedback-question-card::before {
     content: "";
     position: absolute;
     inset: -2px auto -2px -2px;

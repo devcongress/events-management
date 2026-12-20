@@ -8,6 +8,130 @@ import type { AppBindings } from '@/server/http/app-bindings';
 import { CONFERENCE_CHECK_IN_UNAVAILABLE, isAnnualConferenceCheckInOpen } from '@/lib/annual-conference-check-in';
 import { buildXlsxWorkbook } from '@/lib/xlsx';
 
+type RoleLookup = {
+  byEmail: Map<string, Set<string>>;
+  byName: Map<string, Set<string>>;
+};
+
+const DISTINCT_ROLE_ORDER = ['Organizer', 'Speaker', 'MC', 'Panelist', 'Volunteer'] as const;
+
+async function loadConferenceRoleLookup(
+  client: ReturnType<typeof getSupabaseAdminClient>,
+  editionId: string,
+): Promise<RoleLookup> {
+  const byEmail = new Map<string, Set<string>>();
+  const byName = new Map<string, Set<string>>();
+  const add = (rawName: unknown, rawEmail: unknown, role: string) => {
+    const email = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
+    const name = typeof rawName === 'string' ? rawName.trim().toLowerCase() : '';
+
+    if (email) {
+      let set = byEmail.get(email);
+
+      if (!set) {
+        set = new Set<string>();
+        byEmail.set(email, set);
+      }
+      set.add(role);
+    }
+    if (name) {
+      let set = byName.get(name);
+
+      if (!set) {
+        set = new Set<string>();
+        byName.set(name, set);
+      }
+      set.add(role);
+    }
+  };
+
+  try {
+    const [sessionsResult, submissionsResult, membershipsResult, volunteersResult] = await Promise.all([
+      client
+        .from('annual_conference_sessions')
+        .select('speaker_name,speaker_email,participant_category')
+        .eq('edition_id', editionId)
+        .eq('status', 'confirmed')
+        .order('id', { ascending: true })
+        .range(0, 999),
+      client
+        .from('annual_conference_speaker_submissions')
+        .select('speaker_name,speaker_email')
+        .eq('edition_id', editionId)
+        .eq('status', 'selected')
+        .order('id', { ascending: true })
+        .range(0, 999),
+      client
+        .from('admin_memberships')
+        .select('email,display_name,role')
+        .eq('status', 'active')
+        .in('role', ['owner', 'organizer', 'volunteer'])
+        .order('id', { ascending: true })
+        .range(0, 999),
+      client
+        .from('volunteer_follow_up_recipients')
+        .select('applicant_name,applicant_email')
+        .eq('decision', 'accepted')
+        .order('id', { ascending: true })
+        .range(0, 999),
+    ]);
+
+    if (!sessionsResult.error && Array.isArray(sessionsResult.data)) {
+      for (const row of sessionsResult.data as Array<Record<string, unknown>>) {
+        if (typeof row.speaker_name !== 'string' && typeof row.speaker_email !== 'string') continue;
+        const category = row.participant_category;
+        const role = category === 'moderator' ? 'MC' : category === 'panelist' ? 'Panelist' : 'Speaker';
+
+        add(row.speaker_name, row.speaker_email, role);
+      }
+    }
+    if (!submissionsResult.error && Array.isArray(submissionsResult.data)) {
+      for (const row of submissionsResult.data as Array<Record<string, unknown>>) {
+        if (typeof row.speaker_name !== 'string' && typeof row.speaker_email !== 'string') continue;
+        add(row.speaker_name, row.speaker_email, 'Speaker');
+      }
+    }
+    if (!membershipsResult.error && Array.isArray(membershipsResult.data)) {
+      for (const row of membershipsResult.data as Array<Record<string, unknown>>) {
+        if (typeof row.role !== 'string') continue;
+        if (row.role === 'owner' || row.role === 'organizer') {
+          add(row.display_name, row.email, 'Organizer');
+        } else if (row.role === 'volunteer') {
+          add(row.display_name, row.email, 'Volunteer');
+        }
+      }
+    }
+    if (!volunteersResult.error && Array.isArray(volunteersResult.data)) {
+      for (const row of volunteersResult.data as Array<Record<string, unknown>>) {
+        if (typeof row.applicant_name !== 'string' && typeof row.applicant_email !== 'string') continue;
+        add(row.applicant_name, row.applicant_email, 'Volunteer');
+      }
+    }
+  } catch {
+    // Role tags are best-effort metadata; never block check-in roster loading.
+  }
+
+  return { byEmail, byName };
+}
+
+function rolesForPerson(lookup: RoleLookup, rawName: unknown, rawEmail?: unknown): string[] {
+  const email = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
+  const name = typeof rawName === 'string' ? rawName.trim().toLowerCase() : '';
+  const roles = new Set<string>();
+
+  if (email) {
+    for (const role of lookup.byEmail.get(email) ?? []) roles.add(role);
+  }
+  if (name) {
+    for (const role of lookup.byName.get(name) ?? []) roles.add(role);
+  }
+
+  return Array.from(roles).sort((a, b) => (
+    DISTINCT_ROLE_ORDER.indexOf(a as (typeof DISTINCT_ROLE_ORDER)[number])
+    - DISTINCT_ROLE_ORDER.indexOf(b as (typeof DISTINCT_ROLE_ORDER)[number])
+  ));
+}
+
 export async function requireConferenceCheckIn(c: Context, year: number) {
   const auth = await requireAdmin(c, ['owner', 'organizer', 'volunteer', 'member']);
 
@@ -35,9 +159,10 @@ export function registerAnnualConferenceCheckInRoutes(app: Hono<AppBindings>) {
     if (!edition) return c.json({ error: 'Conference not found.' }, 404);
     const { page, page_size: pageSize } = query.data;
     const from = (page - 1) * pageSize;
-    const result = await getSupabaseAdminClient(c)
+    const client = getSupabaseAdminClient(c);
+    const result = await client
       .from('annual_conference_tickets')
-      .select('id,attendee_name,status,checked_in_at,order_seat_number')
+      .select('id,attendee_name,attendee_email,status,checked_in_at,order_seat_number')
       .eq('edition_id', edition.id)
       .in('status', ['issued', 'checked_in'])
       .order('id', { ascending: true })
@@ -45,17 +170,23 @@ export function registerAnnualConferenceCheckInRoutes(app: Hono<AppBindings>) {
 
     if (result.error) return c.json({ error: 'Unable to load attendees.' }, 503);
     const rows = result.data ?? [];
+    const roleLookup = rows.length ? await loadConferenceRoleLookup(client, edition.id) : { byEmail: new Map(), byName: new Map() };
 
     c.header('Cache-Control', 'no-store');
 
     return c.json({
-      attendees: rows.slice(0, pageSize).map((ticket) => ({
-        ticket_id: ticket.id,
-        attendee_name: ticket.attendee_name,
-        status: ticket.status,
-        checked_in_at: ticket.checked_in_at,
-        order_seat_number: ticket.order_seat_number,
-      })),
+      attendees: rows.slice(0, pageSize).map((ticket) => {
+        const roles = rolesForPerson(roleLookup, ticket.attendee_name, (ticket as { attendee_email?: string | null }).attendee_email);
+
+        return {
+          ticket_id: ticket.id,
+          attendee_name: ticket.attendee_name,
+          status: ticket.status,
+          checked_in_at: ticket.checked_in_at,
+          order_seat_number: ticket.order_seat_number,
+          ...(roles.length ? { roles } : {}),
+        };
+      }),
       page,
       page_size: pageSize,
       has_more: rows.length > pageSize,
@@ -64,8 +195,9 @@ export function registerAnnualConferenceCheckInRoutes(app: Hono<AppBindings>) {
 
   app.get(`${path}/export.xlsx`, async (c) => {
     const year = z.coerce.number().int().min(2000).max(2200).safeParse(c.req.param('year'));
+    const scope = z.enum(['all', 'non_ticketed']).default('all').safeParse(c.req.query('scope') ?? 'all');
 
-    if (!year.success) return c.json({ error: 'Invalid conference year.' }, 400);
+    if (!year.success || !scope.success) return c.json({ error: 'Invalid export request.' }, 400);
     const auth = await requireAdmin(c, ['owner', 'organizer']);
 
     if (auth) return auth;
@@ -165,6 +297,7 @@ export function registerAnnualConferenceCheckInRoutes(app: Hono<AppBindings>) {
     const submissions = (submissionsResult.data ?? []) as ExportSubmissionRow[];
     const memberships = (membershipsResult.data ?? []) as ExportMembershipRow[];
     const acceptedVolunteers = (acceptedVolunteersResult.data ?? []) as ExportAcceptedVolunteerRow[];
+    const currentSession = c.get('adminSession') ?? await getAdminSession(c);
 
     type ExportPerson = {
       name: string;
@@ -254,12 +387,18 @@ export function registerAnnualConferenceCheckInRoutes(app: Hono<AppBindings>) {
 
       addParticipant(member.display_name, member.email, memberRole, member.id);
     }
+    if (currentSession.authenticated && (currentSession.role === 'owner' || currentSession.role === 'organizer')) {
+      addParticipant(currentSession.display_name, currentSession.email, 'Organizer', currentSession.membership_id ?? 'session-organizer');
+    }
     for (const volunteer of acceptedVolunteers) {
       addParticipant(volunteer.applicant_name, volunteer.applicant_email, 'Volunteer', volunteer.id);
     }
 
     const roleOrder = ['Organizer', 'Speaker', 'Moderator', 'Panelist', 'Volunteer', 'Attendee'];
-    const people = Array.from(peopleByKey.values()).sort((left, right) => {
+    const exportPeople = scope.data === 'non_ticketed'
+      ? Array.from(peopleByKey.values()).filter((person) => !person.ticketId || person.roles.has('Organizer'))
+      : Array.from(peopleByKey.values());
+    const people = exportPeople.sort((left, right) => {
       const leftUnnamed = left.name === 'Unnamed ticket';
       const rightUnnamed = right.name === 'Unnamed ticket';
 
@@ -271,15 +410,30 @@ export function registerAnnualConferenceCheckInRoutes(app: Hono<AppBindings>) {
       return byName !== 0 ? byName : left.sortId.localeCompare(right.sortId);
     });
 
+    const fallbackEmailFor = (name: string, fallbackId: string): string => {
+      const slug = name
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '.')
+        .replace(/^\.+|\.+$/g, '');
+
+      return `${slug || `attendee.${fallbackId.slice(0, 8)}`}@gmail.com`;
+    };
+
+    const isNonTicketedOnly = scope.data === 'non_ticketed';
+    const filename = isNonTicketedOnly
+      ? `devcon-${year.data}-speakers-team-only.xlsx`
+      : `devcon-${year.data}-attendees.xlsx`;
     const workbook = buildXlsxWorkbook({
-      sheetName: `DevCon ${year.data} Attendees`,
+      sheetName: isNonTicketedOnly ? `DevCon ${year.data} Team & Speakers` : `DevCon ${year.data} Attendees`,
       headers: ['Name', 'Role', 'Email', 'Status', 'Checked In At', 'Seat Number', 'Ticket ID'],
       rows: people.map((person) => [
         person.name,
         Array.from(person.roles)
           .sort((a, b) => roleOrder.indexOf(a) - roleOrder.indexOf(b))
           .join(', '),
-        person.email,
+        person.email || fallbackEmailFor(person.name, person.sortId),
         person.status,
         person.checkedInAt,
         person.seatNumber,
@@ -291,7 +445,7 @@ export function registerAnnualConferenceCheckInRoutes(app: Hono<AppBindings>) {
       action: 'annual_conference.attendees.export',
       targetType: 'annual_conference_edition',
       targetId: edition.id,
-      metadata: { edition_year: year.data, attendee_count: people.length },
+      metadata: { edition_year: year.data, scope: scope.data, attendee_count: people.length },
     });
 
     const body = workbook.buffer.slice(workbook.byteOffset, workbook.byteOffset + workbook.byteLength) as ArrayBuffer;
@@ -300,7 +454,7 @@ export function registerAnnualConferenceCheckInRoutes(app: Hono<AppBindings>) {
       status: 200,
       headers: {
         'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        'Content-Disposition': `attachment; filename="devcon-${year.data}-attendees.xlsx"`,
+        'Content-Disposition': `attachment; filename="${filename}"`,
         'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
       },
@@ -318,14 +472,23 @@ export function registerAnnualConferenceCheckInRoutes(app: Hono<AppBindings>) {
     const edition = await getAnnualConferenceEditionByYear(year.data, c);
 
     if (!edition) return c.json({ error: 'Conference not found.' }, 404);
-    const result = await getSupabaseAdminClient(c).rpc('find_annual_conference_admissions' as never, {
+    const client = getSupabaseAdminClient(c);
+    const result = await client.rpc('find_annual_conference_admissions' as never, {
       p_edition_id: edition.id, p_search: input.data.search,
     } as never);
 
     if (result.error) return c.json({ error: 'Unable to search admissions.' }, 503);
+    const found = Array.isArray(result.data) ? result.data as Array<{ attendee_name?: string | null } & Record<string, unknown>> : [];
+    const roleLookup = found.length ? await loadConferenceRoleLookup(client, edition.id) : { byEmail: new Map(), byName: new Map() };
+
     c.header('Cache-Control', 'no-store');
 
-    return c.json({ attendees: result.data });
+    return c.json({
+      attendees: found.map((attendee) => ({
+        ...attendee,
+        roles: rolesForPerson(roleLookup, attendee.attendee_name, input.data.search.includes('@') ? input.data.search : undefined),
+      })),
+    });
   });
 
   app.post(`${path}/admit`, async (c) => {

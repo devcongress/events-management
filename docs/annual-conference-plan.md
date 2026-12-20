@@ -247,7 +247,7 @@ The Follow-up workspace summarizes invitation progress, separates delivery, resp
 
 | Work item                | Status      | Owner      | Target | Current note / next action                                                                                                  |
 | ------------------------ | ----------- | ---------- | ------ | --------------------------------------------------------------------------------------------------------------------------- |
-| Feedback survey          | Not started | Elvis      | TBD    | Event feedback forms and QR display exist; define annual questions, session mapping, opening/closing, and audience segments |
+| Feedback survey          | Done        | Elvis      | 2026-12-20 | Edition-scoped `/feedback/c/:year` public form, `/organizer-console/annual-conference/:year/feedback` builder/responses, programme session mapping, and QR display implemented |
 | Feedback QR distribution | Not started | Unassigned | TBD    | Decide stage display, room signage, closing remarks, attendee messages, and post-event placement                            |
 | Conference report        | Not started | Unassigned | TBD    | Agree reporting for attendance, programme, speakers, volunteers, sponsors, expenses, feedback, media, and lessons learned   |
 | Retrospective            | Not started | Unassigned | TBD    | Schedule owner debrief, capture decisions and misses, and roll reusable tasks into the next annual edition                  |

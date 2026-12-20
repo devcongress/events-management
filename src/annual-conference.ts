@@ -51,6 +51,10 @@ export function canManageWebsiteMerch(year: string, role?: AdminRole): boolean {
   return year === '2026' && role === 'owner';
 }
 
+export function canManageConferenceFeedback(role?: AdminRole): boolean {
+  return role === 'owner' || role === 'organizer';
+}
+
 export function mobileAnnualConferencePath(year: string = ACTIVE_ANNUAL_CONFERENCE_EDITION.year): string {
   return adminPath(`mobile/annual-conference/${encodeURIComponent(year)}`);
 }

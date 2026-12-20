@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import BoneyardPageSkeleton from '@/src/components/ui/BoneyardPageSkeleton.vue';
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import QRCode from 'qrcode';
 import { adminPath } from '@/src/admin-routes';
+import { annualConferencePath } from '@/src/annual-conference';
 import { ensureAdminShortLink, fetchEventById, fetchFeedbackEventStatus } from '@/src/lib/api';
 import type { Event as CommunityEvent } from '@/types';
 
@@ -16,7 +17,14 @@ const qrCodeUrl = ref<string | null>(null);
 const available = ref(false);
 const DEVCONGRESS_LOGO_PATH = '/brand/dev-con-logo.png';
 
+const isConferenceFeedback = computed(() => Boolean(route.params.year));
+const conferenceYear = computed(() => String(route.params.year ?? ''));
 const eventId = computed(() => String(route.params.eventId ?? ''));
+const backFeedbackPath = computed(() => (
+  isConferenceFeedback.value
+    ? annualConferencePath('feedback', conferenceYear.value)
+    : adminPath('feedback')
+));
 const canShowQr = computed(() => (
   available.value
   && Boolean(publicUrl.value)
@@ -52,6 +60,30 @@ async function loadDisplay() {
   error.value = '';
 
   try {
+    if (isConferenceFeedback.value) {
+      const response = await fetch(`/api/feedback/conferences/${encodeURIComponent(conferenceYear.value)}/status`);
+
+      if (!response.ok) {
+        throw new Error('Conference feedback status unavailable.');
+      }
+      const statusPayload = await response.json() as {
+        available: boolean;
+        event: CommunityEvent;
+        public_url: string | null;
+      };
+
+      event.value = statusPayload.event;
+      available.value = statusPayload.available;
+      publicUrl.value = statusPayload.public_url;
+      if (statusPayload.available && statusPayload.public_url) {
+        await buildQrCode(statusPayload.public_url);
+      } else {
+        qrCodeUrl.value = null;
+      }
+
+      return;
+    }
+
     const [eventPayload, statusPayload] = await Promise.all([
       fetchEventById(eventId.value),
       fetchFeedbackEventStatus(eventId.value),
@@ -85,6 +117,9 @@ async function loadDisplay() {
 onMounted(() => {
   void loadDisplay();
 });
+watch(() => [route.params.eventId, route.params.year], () => {
+  void loadDisplay();
+});
 </script>
 
 <template>
@@ -96,7 +131,7 @@ onMounted(() => {
         <p class="editorial-eyebrow mb-3">feedback display</p>
         <h1>Unable to load this event.</h1>
         <p>{{ error }}</p>
-        <RouterLink :to="adminPath('feedback')" class="editorial-secondary-action mt-6">Back to feedback</RouterLink>
+        <RouterLink :to="backFeedbackPath" class="editorial-secondary-action mt-6">Back to feedback</RouterLink>
       </div>
 
       <template v-else-if="event">
@@ -142,7 +177,7 @@ onMounted(() => {
           <div v-else class="feedback-display-empty">
             <p class="feedback-display-kicker">Feedback form unavailable</p>
             <p class="feedback-display-empty-copy">{{ unavailableCopy }}</p>
-            <RouterLink :to="adminPath('feedback')" class="editorial-secondary-action">Back to feedback</RouterLink>
+            <RouterLink :to="backFeedbackPath" class="editorial-secondary-action">Back to feedback</RouterLink>
           </div>
         </div>
       </template>

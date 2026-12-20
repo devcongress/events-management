@@ -120,6 +120,7 @@ const title = computed(() => {
   if (route.name === 'admin-annual-conference-speakers') return 'Speakers';
   if (route.name === 'admin-annual-conference-sponsors') return 'Sponsors';
   if (route.name === 'admin-annual-conference-resources') return 'Resources';
+  if (route.name === 'admin-annual-conference-feedback') return 'Feedback';
   if (route.name === 'admin-annual-conference-finance') return 'Finance';
   if (route.name === 'admin-annual-conference-ticketing') return 'Ticketing';
   if (route.name === 'admin-annual-conference-check-in') return 'Check-in';
@@ -362,6 +363,7 @@ function createEdition() {
               <RouterLink v-if="canFinance" :to="annualConferencePath('finance', year)" @click="closeMenu()"><svg class="conference-phone-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="menuIcons['finance']" /></svg><span>Finance</span></RouterLink>
               <RouterLink v-if="registration && !items.some(item => item.key === 'registration')" :to="registration" @click="closeMenu()"><svg class="conference-phone-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="menuIcons['registration']" /></svg><span>{{ registration.endsWith('/check-in') ? 'Check-in' : 'Registration' }}</span></RouterLink>
               <RouterLink v-if="canTicketing" :to="annualConferencePath('ticketing', year)" @click="closeMenu()"><svg class="conference-phone-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="menuIcons['ticketing']" /></svg><span>Ticketing</span></RouterLink>
+              <RouterLink v-if="isOrganizer" :to="annualConferencePath('feedback', year)" @click="closeMenu()"><svg class="conference-phone-menu__icon" viewBox="0 0 24 24" aria-hidden="true"><path :d="menuIcons['forms']" /></svg><span>Feedback</span></RouterLink>
             </nav>
             <nav v-if="isOrganizer" aria-label="Organizer destinations">
               <template v-if="conference">
