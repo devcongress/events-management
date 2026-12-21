@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-21
+
+- Added **Delete** buttons with subtle red styling beside **Adjust** on desktop expense rows, beside **Adjust / record payment** on mobile expense cards, and inside `FinanceEntryDrawer.vue` in Annual Conference **Finance** (`AdminAnnualConferenceFinanceView.vue`), generalizing the existing `ConfirmDialog` removal flow so manual, non-cancelled expenses can be cancelled from totals and kept in audit history.
+
 ## 2026-12-20
 
 - Surfaced the **Delete** button directly beside **Adjust** on desktop table rows and beside **Adjust entry** on mobile cards in Annual Conference **Finance → Income** (`AdminAnnualConferenceFinanceView.vue`), calling the existing confirmation dialog for manual, non-cancelled income records.

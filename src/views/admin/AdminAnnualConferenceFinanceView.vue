@@ -298,41 +298,44 @@ function handleCategoryDrilldown(category: AnnualConferenceFinanceCategory) {
   void router.push({ path: annualConferencePath('finance', year.value), query: { section: 'expenses' } });
 }
 
-const removingIncomeTarget = ref<AnnualConferenceFinanceEntry | null>(null);
+const removingEntryTarget = ref<AnnualConferenceFinanceEntry | null>(null);
 
-const removeIncomeMutation = useMutation({
+const removeEntryMutation = useMutation({
   mutationFn: async (entry: AnnualConferenceFinanceEntry) => updateAnnualConferenceFinanceEntry(
     year.value,
     entry.id,
     {
-      kind: 'income',
+      kind: entry.kind,
       category: entry.category,
       description: entry.description,
       amount_minor: entry.amount_minor,
+      ...(entry.kind === 'expense' ? { paid_amount_minor: 0 } : {}),
       status: 'cancelled',
       vendor: entry.vendor ?? null,
       entry_date: entry.entry_date ?? null,
       notes: entry.notes ?? null,
     },
   ),
-  onSuccess: async () => {
-    removingIncomeTarget.value = null;
+  onSuccess: async (_data, entry) => {
+    removingEntryTarget.value = null;
     drawerOpen.value = false;
     await queryClient.invalidateQueries({ queryKey: queryKeys.annualConferenceFinance(year.value) });
-    notify.success('Income record removed from totals.');
+    notify.success(entry.kind === 'expense' ? 'Expense removed from totals.' : 'Income record removed from totals.');
   },
-  onError: (error) => {
-    notify.error(error instanceof Error ? error.message : 'Unable to remove income record.');
+  onError: (error, entry) => {
+    const fallback = entry.kind === 'expense' ? 'Unable to remove expense.' : 'Unable to remove income record.';
+
+    notify.error(error instanceof Error ? error.message : fallback);
   },
 });
 
-function requestRemoveIncome(entry: AnnualConferenceFinanceEntry) {
-  removingIncomeTarget.value = entry;
+function requestRemoveEntry(entry: AnnualConferenceFinanceEntry) {
+  removingEntryTarget.value = entry;
 }
 
-function confirmRemoveIncome() {
-  if (!removingIncomeTarget.value || removeIncomeMutation.isPending.value) return;
-  removeIncomeMutation.mutate(removingIncomeTarget.value);
+function confirmRemoveEntry() {
+  if (!removingEntryTarget.value || removeEntryMutation.isPending.value) return;
+  removeEntryMutation.mutate(removingEntryTarget.value);
 }
 
 const saveEntryMutation = useMutation({
@@ -1057,13 +1060,24 @@ function confirmDeleteReceipt() {
                     </span>
                   </td>
                   <td v-if="canManage" class="text-right">
-                    <button
-                      type="button"
-                      class="finance-row-btn"
-                      @click="openEditDrawer(row.entry)"
-                    >
-                      Adjust
-                    </button>
+                    <div class="finance-row-actions">
+                      <button
+                        type="button"
+                        class="finance-row-btn"
+                        @click="openEditDrawer(row.entry)"
+                      >
+                        Adjust
+                      </button>
+                      <button
+                        v-if="row.entry.source_type === 'manual' && row.entry.status !== 'cancelled'"
+                        type="button"
+                        class="finance-row-btn finance-row-btn--danger"
+                        :aria-label="`Delete ${row.entry.description}`"
+                        @click="requestRemoveEntry(row.entry)"
+                      >
+                        Delete
+                      </button>
+                    </div>
                   </td>
                 </tr>
               </tbody>
@@ -1127,6 +1141,15 @@ function confirmDeleteReceipt() {
                   @click="openEditDrawer(row.entry)"
                 >
                   Adjust / record payment
+                </button>
+                <button
+                  v-if="row.entry.source_type === 'manual' && row.entry.status !== 'cancelled'"
+                  type="button"
+                  class="finance-row-btn finance-row-btn--mobile finance-row-btn--danger"
+                  :aria-label="`Delete ${row.entry.description}`"
+                  @click="requestRemoveEntry(row.entry)"
+                >
+                  Delete
                 </button>
               </div>
             </li>
@@ -1296,7 +1319,7 @@ function confirmDeleteReceipt() {
                           type="button"
                           class="finance-row-btn finance-row-btn--danger"
                           :aria-label="`Delete ${row.entry.description}`"
-                          @click="requestRemoveIncome(row.entry)"
+                          @click="requestRemoveEntry(row.entry)"
                         >
                           Delete
                         </button>
@@ -1355,7 +1378,7 @@ function confirmDeleteReceipt() {
                     type="button"
                     class="finance-row-btn finance-row-btn--mobile finance-row-btn--danger"
                     :aria-label="`Delete ${row.entry.description}`"
-                    @click="requestRemoveIncome(row.entry)"
+                    @click="requestRemoveEntry(row.entry)"
                   >
                     Delete
                   </button>
@@ -1659,7 +1682,7 @@ function confirmDeleteReceipt() {
       @receipt-uploaded="handleReceiptUploaded"
       @preview-receipt="openReceiptPreview"
       @delete-receipt="requestDeleteReceipt"
-      @delete-entry="requestRemoveIncome"
+      @delete-entry="requestRemoveEntry"
     />
 
     <Teleport to="body">
@@ -1740,17 +1763,21 @@ function confirmDeleteReceipt() {
     />
 
     <ConfirmDialog
-      :open="removingIncomeTarget !== null"
-      title="Remove income record"
-      :message="removingIncomeTarget ? `Remove ${removingIncomeTarget.description} (${formatFinanceMoney(removingIncomeTarget.amount_minor)}) from income totals? It will be marked cancelled and kept only in audit history.` : ''"
-      confirm-label="Remove income"
+      :open="removingEntryTarget !== null"
+      :title="removingEntryTarget?.kind === 'expense' ? 'Remove expense' : 'Remove income record'"
+      :message="removingEntryTarget
+        ? (removingEntryTarget.kind === 'expense'
+          ? `Remove ${removingEntryTarget.description} (${formatFinanceMoney(removingEntryTarget.amount_minor)}) from expense totals? It will be marked cancelled and kept only in audit history.`
+          : `Remove ${removingEntryTarget.description} (${formatFinanceMoney(removingEntryTarget.amount_minor)}) from income totals? It will be marked cancelled and kept only in audit history.`)
+        : ''"
+      :confirm-label="removingEntryTarget?.kind === 'expense' ? 'Remove expense' : 'Remove income'"
       busy-label="Removing…"
-      :busy="removeIncomeMutation.isPending.value"
+      :busy="removeEntryMutation.isPending.value"
       danger
       mobile-sheet
       above-drawer
-      @cancel="removingIncomeTarget = null"
-      @confirm="confirmRemoveIncome"
+      @cancel="removingEntryTarget = null"
+      @confirm="confirmRemoveEntry"
     />
       </div>
     </div>
