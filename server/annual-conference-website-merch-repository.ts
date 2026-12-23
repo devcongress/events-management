@@ -87,10 +87,11 @@ export function websiteMerchImageVersion(
 export function projectPublicWebsiteMerchItem(
   row: StoredWebsiteMerchItem,
   apiOrigin: string,
+  year = 2026,
 ): PublicWebsiteMerchItem {
   const version = websiteMerchImageVersion(row);
   const imageUrl = version
-    ? `${apiOrigin}${PUBLIC_WEBSITE_MERCH_PATH}/${encodeURIComponent(row.id)}/image?v=${encodeURIComponent(version)}`
+    ? `${apiOrigin}/api/public/annual-conference/${year}/merch/${encodeURIComponent(row.id)}/image?v=${encodeURIComponent(version)}`
     : null;
 
   return {

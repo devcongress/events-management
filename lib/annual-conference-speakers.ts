@@ -1044,6 +1044,7 @@ export async function updateAnnualConferenceSessionWebsiteLineup(
     website_role: string | null;
     website_organization: string | null;
     bio?: string | null;
+    slides_url?: string | null;
   },
 ): Promise<AnnualConferenceSession | null> {
   const timestamp = now();
@@ -1056,6 +1057,7 @@ export async function updateAnnualConferenceSessionWebsiteLineup(
     website_role: updates.website_role,
     website_organization: updates.website_organization,
     ...(updates.bio === undefined ? {} : { bio: updates.bio }),
+    ...(updates.slides_url === undefined ? {} : { slides_url: updates.slides_url }),
     website_featured_at: updates.website_featured ? (existing.website_featured_at ?? timestamp) : null,
     updated_at: timestamp,
   };

@@ -8,8 +8,8 @@ import {
   ORGANIZER_WEBSITE_MERCH_PATH,
   PUBLIC_WEBSITE_MERCH_CHECKOUT_INITIALIZE_PATH,
   PUBLIC_WEBSITE_MERCH_CHECKOUT_VERIFY_PATH,
-  PUBLIC_WEBSITE_MERCH_IMAGE_PATH,
-  PUBLIC_WEBSITE_MERCH_PATH,
+  PUBLIC_WEBSITE_MERCH_YEAR_IMAGE_PATH,
+  PUBLIC_WEBSITE_MERCH_YEAR_PATH,
   WEBSITE_MERCH_ITEM_ID_PATTERN,
   merchCheckoutInitializeSchema,
   merchCheckoutVerifySchema,
@@ -80,23 +80,27 @@ async function sessionActorEmail(c: Context<AppBindings>): Promise<string> {
 }
 
 export function registerAnnualConferenceWebsiteMerchRoutes(app: Hono<AppBindings>): void {
-  app.get(PUBLIC_WEBSITE_MERCH_PATH, async (c) => {
+  app.get(PUBLIC_WEBSITE_MERCH_YEAR_PATH, async (c) => {
+    const year = parseYear(c.req.param('year') ?? '');
+
+    if (!year) return c.json({ error: 'Conference year must use four digits.' }, 400);
+
     try {
-      const edition = await getAnnualConferenceEditionByYear(2026, c);
+      const edition = await getAnnualConferenceEditionByYear(year, c);
 
       if (!edition) return c.json({ error: 'Conference edition not found.' }, 404);
 
       const repository = createAnnualConferenceWebsiteMerchRepository(c);
-      const [state, rawItems, paymentSettings] = await Promise.all([
-        repository.get(edition.id, 2026),
-        repository.listItems(edition.id),
+      const [state, paymentSettings] = await Promise.all([
+        repository.get(edition.id, year),
         resolveMerchPaymentSettings(c, edition.id),
       ]);
+      const rawItems = year === 2026 || state.visible ? await repository.listItems(edition.id) : [];
       const origin = publicApiOriginFor(c);
-      const items = rawItems.map((row) => projectPublicWebsiteMerchItem(row, origin));
+      const items = rawItems.map((row) => projectPublicWebsiteMerchItem(row, origin, year));
       const hasSellableItem = items.some((item) => item.availableForSale && item.priceMinor !== null && item.priceMinor > 0);
       const payload: PublicWebsiteMerchResponse = {
-        year: 2026,
+        year,
         visible: state.visible,
         updatedAt: state.updatedAt,
         paymentMode: paymentSettings.paymentMode,
@@ -338,15 +342,16 @@ export function registerAnnualConferenceWebsiteMerchRoutes(app: Hono<AppBindings
     }
   });
 
-  app.get(PUBLIC_WEBSITE_MERCH_IMAGE_PATH, async (c) => {
+  app.get(PUBLIC_WEBSITE_MERCH_YEAR_IMAGE_PATH, async (c) => {
+    const year = parseYear(c.req.param('year') ?? '');
     const itemId = c.req.param('itemId') ?? '';
 
-    if (!WEBSITE_MERCH_ITEM_ID_PATTERN.test(itemId)) {
+    if (!year || !WEBSITE_MERCH_ITEM_ID_PATTERN.test(itemId)) {
       return c.json({ error: 'Merch image not found.' }, 404);
     }
 
     try {
-      const edition = await getAnnualConferenceEditionByYear(2026, c);
+      const edition = await getAnnualConferenceEditionByYear(year, c);
 
       if (!edition) return c.json({ error: 'Merch image not found.' }, 404);
 

@@ -99,7 +99,7 @@ export async function createMockAnnualConferenceEdition(
       label: input.label,
       speaker_call_status: 'closed',
       speaker_logistics_deadline: null,
-      provisional_date: input.provisional_date,
+      provisional_date: input.provisional_date ?? null,
       date_status: 'provisional',
       venue_note: null,
       keynote_note: null,

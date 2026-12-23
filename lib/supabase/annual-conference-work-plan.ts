@@ -66,7 +66,7 @@ export async function createSupabaseAnnualConferenceEdition(
     year: input.year,
     name: input.name,
     label: input.label,
-    provisional_date: input.provisional_date,
+    provisional_date: input.provisional_date ?? null,
     date_status: 'provisional',
     task_creator_email: taskCreatorEmail,
   };

@@ -9238,6 +9238,32 @@
           ]
         }
       ]
+    },
+    {
+      "file": "20261223153000_annual_conference_speaker_materials_published.sql",
+      "sha256": "c68df6ddc21b9eba6f3df983b573e4048ff612847df341d4ad759450c2c7253f",
+      "checks": [
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_speaker_materials",
+          "name": "published",
+          "type": "boolean",
+          "notNull": true,
+          "defaultExpression": "false"
+        },
+        {
+          "kind": "index",
+          "schema": "public",
+          "table": "annual_conference_speaker_materials",
+          "name": "annual_conference_speaker_materials_published_idx",
+          "contains": [
+            "edition_id",
+            "session_id",
+            "created_at"
+          ]
+        }
+      ]
     }
   ]
 }

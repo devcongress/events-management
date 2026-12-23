@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
 export const PUBLIC_WEBSITE_MERCH_PATH = '/api/public/annual-conference/2026/merch';
+export const PUBLIC_WEBSITE_MERCH_YEAR_PATH = '/api/public/annual-conference/:year/merch';
 export const PUBLIC_WEBSITE_MERCH_IMAGE_PATH = `${PUBLIC_WEBSITE_MERCH_PATH}/:itemId/image`;
+export const PUBLIC_WEBSITE_MERCH_YEAR_IMAGE_PATH = `${PUBLIC_WEBSITE_MERCH_YEAR_PATH}/:itemId/image`;
 export const PUBLIC_WEBSITE_MERCH_CHECKOUT_INITIALIZE_PATH = `${PUBLIC_WEBSITE_MERCH_PATH}/checkout/initialize`;
 export const PUBLIC_WEBSITE_MERCH_CHECKOUT_VERIFY_PATH = `${PUBLIC_WEBSITE_MERCH_PATH}/checkout/verify`;
 export const ORGANIZER_WEBSITE_MERCH_PATH = '/api/annual-conference/:year/website-merch';
@@ -104,7 +106,7 @@ export interface WebsiteMerchVisibilityState {
 }
 
 export interface PublicWebsiteMerchResponse {
-  year: 2026;
+  year: number;
   visible: boolean;
   updatedAt: string | null;
   paymentMode: MerchPaymentMode;
