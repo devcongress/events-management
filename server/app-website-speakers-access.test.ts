@@ -192,4 +192,20 @@ describe('website speaker access through application middleware', () => {
       },
     ]);
   });
+
+  it('allows anonymous reads on editions, year-scoped speakers, merch, and slide files', async () => {
+    setup();
+    const slideId = '33333333-3333-4333-8333-333333333333';
+
+    for (const path of [
+      '/api/public/annual-conference/editions',
+      '/api/public/annual-conference/2027/speakers',
+      `/api/public/annual-conference/2026/speakers/${id}/slides/${slideId}`,
+      '/api/public/annual-conference/2027/merch',
+    ]) {
+      const response = await app.request(`https://ems.example${path}`);
+
+      expect(response.status, path).not.toBe(401);
+    }
+  });
 });

@@ -1144,15 +1144,20 @@ function registrationCorsOrigin(origin: string | undefined, c: Context): string 
     ?? (origin === CONFERENCE_REGISTRATION_PREVIEW_ORIGIN ? origin : undefined);
 }
 
-const websiteSpeakerPhotoPath = /^\/api\/public\/annual-conference\/2026\/speakers\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/photo$/i;
+const websiteSpeakerListPath = /^\/api\/public\/annual-conference\/\d{4}\/speakers$/;
+const websiteSpeakerPhotoPath = /^\/api\/public\/annual-conference\/\d{4}\/speakers\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/photo$/i;
+const websiteSpeakerSlidePath = /^\/api\/public\/annual-conference\/\d{4}\/speakers\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/slides\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const websiteSponsorLogoPath = /^\/api\/public\/annual-conference\/2026\/sponsors\/[a-z0-9][a-z0-9_-]{0,63}\/logo$/;
-const websiteMerchImagePath = /^\/api\/public\/annual-conference\/2026\/merch\/[a-z0-9][a-z0-9_-]{0,63}\/image$/;
+const websiteMerchListPath = /^\/api\/public\/annual-conference\/\d{4}\/merch$/;
+const websiteMerchImagePath = /^\/api\/public\/annual-conference\/\d{4}\/merch\/[a-z0-9][a-z0-9_-]{0,63}\/image$/;
 const websiteResourcePublicPath = /^\/api\/public\/annual-conference\/\d{4}\/resources$/;
 const programmeSpeakerPhotoPath = /^\/api\/public\/annual-conference\/2026\/programme\/speakers\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/photo$/i;
 const publicMeetupMediaPath = /^\/api\/public\/media\/meetup-media\/.+$/;
 
 function isWebsiteSpeakerReadPath(path: string): boolean {
-  return path === '/api/public/annual-conference/2026/speakers' || websiteSpeakerPhotoPath.test(path);
+  return websiteSpeakerListPath.test(path)
+    || websiteSpeakerPhotoPath.test(path)
+    || websiteSpeakerSlidePath.test(path);
 }
 
 function isWebsiteSponsorReadPath(path: string): boolean {
@@ -1160,7 +1165,7 @@ function isWebsiteSponsorReadPath(path: string): boolean {
 }
 
 function isWebsiteMerchReadPath(path: string): boolean {
-  return path === '/api/public/annual-conference/2026/merch' || websiteMerchImagePath.test(path);
+  return websiteMerchListPath.test(path) || websiteMerchImagePath.test(path);
 }
 
 function isWebsiteResourceReadPath(path: string): boolean {
@@ -1173,6 +1178,7 @@ function isPublicReadApiPath(path: string): boolean {
     || isWebsiteMerchReadPath(path)
     || isWebsiteResourceReadPath(path)
     || publicMeetupMediaPath.test(path)
+    || path === '/api/public/annual-conference/editions'
     || path === '/api/public/annual-conference/2026/attendance-counter'
     || path === '/api/public/annual-conference/2026/programme'
     || programmeSpeakerPhotoPath.test(path)
@@ -1304,6 +1310,7 @@ export function isUnauthenticatedApiRequest(path: string, method: string): boole
     || isWebsiteMerchReadPath(path)
     || isWebsiteResourceReadPath(path)
     || publicMeetupMediaPath.test(path)
+    || path === '/api/public/annual-conference/editions'
     || path === '/api/public/annual-conference/2026/attendance-counter'
     || path === '/api/public/annual-conference/2026/programme'
     || programmeSpeakerPhotoPath.test(path)
