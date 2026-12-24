@@ -136,4 +136,60 @@ describe('website speaker access through application middleware', () => {
       expect((await app.request(`https://ems.example${base}/${id}/photo?v=abcdefghijklmnop`)).status).toBe(404);
     }
   });
+
+  it('returns only the latest uploaded published slide when a speaker has multiple files', async () => {
+    setup();
+    const olderId = '11111111-1111-4111-8111-111111111111';
+    const latestId = '22222222-2222-4222-8222-222222222222';
+
+    vi.mocked(supabase.getSupabaseAdminClient).mockReturnValue({
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            eq: () => ({
+              order: async () => ({
+                data: [
+                  {
+                    id: olderId,
+                    session_id: id,
+                    file_name: 'deck-v1.pdf',
+                    content_type: 'application/pdf',
+                    size_bytes: 827000,
+                    storage_path: 'private/deck-v1.pdf',
+                    created_at: '2026-12-20T10:00:00.000Z',
+                  },
+                  {
+                    id: latestId,
+                    session_id: id,
+                    file_name: 'deck-v2.pdf',
+                    content_type: 'application/pdf',
+                    size_bytes: 830000,
+                    storage_path: 'private/deck-v2.pdf',
+                    created_at: '2026-12-21T10:00:00.000Z',
+                  },
+                ],
+                error: null,
+              }),
+            }),
+          }),
+        }),
+      }),
+    } as never);
+
+    const feed = await app.request(`https://ems.example${base}`);
+
+    expect(feed.status).toBe(200);
+    const body = await feed.json();
+
+    expect(body.speakers[0].slides).toEqual([
+      {
+        id: latestId,
+        label: 'deck-v2.pdf',
+        kind: 'file',
+        url: `https://ems.example${base}/${id}/slides/${latestId}`,
+        fileName: 'deck-v2.pdf',
+        sizeBytes: 830000,
+      },
+    ]);
+  });
 });

@@ -169,10 +169,11 @@ export function registerAnnualConferenceWebsiteSpeakerRoutes(app: Hono<AppBindin
 
         if (!result.error && result.data) {
           for (const material of result.data) {
-            const list = materialsBySession.get(material.session_id) ?? [];
+            const existing = materialsBySession.get(material.session_id) ?? [];
 
-            list.push(material);
-            materialsBySession.set(material.session_id, list);
+            if (!existing[0] || material.created_at >= existing[0].created_at) {
+              materialsBySession.set(material.session_id, [material]);
+            }
           }
         }
       }
