@@ -215,7 +215,7 @@ function openEditionForm() {
 
   editionForm.year = latestYear + 1;
   editionForm.label = `December ${editionForm.year}`;
-  editionForm.provisional_date = `${editionForm.year}-12-19`;
+  editionForm.provisional_date = '';
   editionForm.task_creator_email = '';
   showEditionForm.value = true;
 }
@@ -242,7 +242,7 @@ function submitEdition() {
     year: editionForm.year,
     name: editionForm.name.trim(),
     label: editionForm.label.trim(),
-    provisional_date: editionForm.provisional_date,
+    provisional_date: editionForm.provisional_date.trim() || null,
     task_creator_email: editionForm.task_creator_email || null,
   });
 }
@@ -408,7 +408,7 @@ watch([links, () => route.fullPath], revealActiveNavLink, { flush: 'post', immed
         <span class="editorial-label">Edition label</span>
         <input v-model="editionForm.label" class="editorial-input mt-2" maxlength="120" required>
       </label>
-      <AppDatePicker v-model="editionForm.provisional_date" label="Conference date" required />
+      <AppDatePicker v-model="editionForm.provisional_date" label="Conference date (optional)" />
       <AppDropdown v-model="editionForm.task_creator_email" label="Planning owner" :options="planningOwnerOptions" menu-class="min-w-72" />
       <div class="flex justify-end gap-2 lg:col-span-2">
         <button type="button" class="motion-press min-h-11 rounded-md border-2 border-dc-ink bg-dc-paper px-4 font-mono text-xs font-semibold uppercase" @click="showEditionForm = false">Cancel</button>

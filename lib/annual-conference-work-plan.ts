@@ -206,7 +206,7 @@ export interface AnnualConferenceEditionCreateInput {
   year: number;
   name: string;
   label: string;
-  provisional_date: string;
+  provisional_date?: string | null;
   task_creator_email?: string | null;
 }
 

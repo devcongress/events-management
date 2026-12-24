@@ -983,7 +983,7 @@ const annualConferenceEditionCreateSchema = z.object({
   year: z.number().int().min(2000).max(2200),
   name: z.string().trim().min(1).max(160),
   label: z.string().trim().min(1).max(120),
-  provisional_date: z.string().date(),
+  provisional_date: z.string().date().nullable().optional(),
   task_creator_email: z.string().trim().toLowerCase().email().nullable().optional(),
 }).strict();
 const annualConferencePhaseCreateSchema = z.object({
@@ -5493,6 +5493,42 @@ app.get('/api/annual-conference/my-access', async (c) => {
     return c.json({ editions: await listRestrictedConferenceAccess(session.membership_id, c) });
   } catch (error) {
     return internalErrorResponse(c, 'restricted_conference_access_read_failed', error, 'Unable to load conference access.');
+  }
+});
+
+app.get('/api/public/annual-conference/editions', async (c) => {
+  try {
+    const repository = createAnnualConferenceRepository(c);
+    const editions = await repository.listEditions();
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const payload = {
+      editions: editions.map((edition) => {
+        const isConcluded = Boolean(edition.provisional_date && edition.provisional_date < todayIso);
+        const status: 'concluded' | 'upcoming' | 'coming_soon' = isConcluded
+          ? 'concluded'
+          : edition.date_status === 'confirmed' && edition.provisional_date
+            ? 'upcoming'
+            : 'coming_soon';
+
+        return {
+          year: edition.year,
+          name: edition.name,
+          label: edition.label,
+          provisionalDate: edition.provisional_date,
+          dateStatus: edition.date_status,
+          status,
+        };
+      }),
+    };
+    const etag = `"${crypto.createHash('sha256').update(JSON.stringify(payload)).digest('base64url').slice(0, 24)}"`;
+
+    c.header('ETag', etag);
+    c.header('Cache-Control', 'public, max-age=30, s-maxage=60, stale-while-revalidate=300');
+    if (c.req.header('If-None-Match') === etag) return c.body(null, 304);
+
+    return c.json(payload);
+  } catch (error) {
+    return internalErrorResponse(c, 'public_annual_conference_editions_failed', error, 'Unable to load conference editions.');
   }
 });
 

@@ -384,19 +384,19 @@ const revokeWorkspaceMutation = useMutation({
 });
 
 const websiteLineupMutation = useMutation({
-  mutationFn: ({ sessionId, featured, role, organization, bio }: { sessionId: string; featured: boolean; role: string | null; organization: string | null; bio: string | null }) =>
-    fetchJson<{ website_lineup: { featured: boolean; role: string | null; organization: string | null; bio: string | null; featured_at: string | null } }>(
+  mutationFn: ({ sessionId, featured, role, organization, bio, slides_url }: { sessionId: string; featured: boolean; role: string | null; organization: string | null; bio: string | null; slides_url?: string | null }) =>
+    fetchJson<{ website_lineup: { featured: boolean; role: string | null; organization: string | null; bio: string | null; slides_url?: string | null; featured_at: string | null } }>(
       `/api/annual-conference/${year.value}/speaker-sessions/${sessionId}/website-lineup`,
       {
         method: 'PATCH',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ featured, role, organization, bio }),
+        body: JSON.stringify({ featured, role, organization, bio, slides_url }),
       },
     ),
   onSuccess: async (result) => {
     await queryClient.invalidateQueries({ queryKey: ['annual-conference-speakers', year.value] });
-    notify.success(result.website_lineup.featured ? 'Speaker published to the /devcon26 lineup.' : 'Speaker removed from the /devcon26 lineup.');
+    notify.success(result.website_lineup.featured ? `Speaker published to the /devcon/${year.value} lineup.` : `Speaker removed from the /devcon/${year.value} lineup.`);
   },
   onError: (error) => notify.error(error instanceof Error ? error.message : 'Unable to update the speaker website lineup.'),
 });

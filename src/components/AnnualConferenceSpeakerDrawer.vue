@@ -75,7 +75,7 @@ const emit = defineEmits<{
   retryDecisionEmail: [submission: AnnualConferenceSpeakerSubmissionWithLogistics];
   replaceWorkspaceEmail: [submission: AnnualConferenceSpeakerSubmissionWithLogistics];
   correctDecisionEmail: [submission: AnnualConferenceSpeakerSubmissionWithLogistics, email: string];
-  updateWebsiteLineup: [submission: AnnualConferenceSpeakerSubmissionWithLogistics, payload: { featured: boolean; role: string | null; organization: string | null; bio: string | null }];
+  updateWebsiteLineup: [submission: AnnualConferenceSpeakerSubmissionWithLogistics, payload: { featured: boolean; role: string | null; organization: string | null; bio: string | null; slides_url: string | null }];
   headshotChanged: [];
 }>();
 
@@ -88,6 +88,7 @@ const websiteFeaturedDraft = ref(false);
 const websiteRoleDraft = ref('');
 const websiteOrgDraft = ref('');
 const websiteBioDraft = ref('');
+const websiteSlidesUrlDraft = ref('');
 
 const annualSubmission = computed(() => props.submission && 'proposal_schema_version' in props.submission
   ? props.submission as AnnualConferenceSpeakerSubmissionWithLogistics
@@ -103,6 +104,7 @@ watch(
     annualSubmission.value?.website_lineup?.organization,
     annualSubmission.value?.website_lineup?.bio,
     annualSubmission.value?.bio,
+    annualSubmission.value?.logistics?.slides_url,
   ],
   () => {
     const lineup = annualSubmission.value?.website_lineup;
@@ -111,6 +113,7 @@ watch(
     websiteRoleDraft.value = lineup?.role ?? '';
     websiteOrgDraft.value = lineup?.organization ?? '';
     websiteBioDraft.value = lineup && lineup.bio !== undefined ? (lineup.bio ?? '') : (annualSubmission.value?.bio ?? '');
+    websiteSlidesUrlDraft.value = annualSubmission.value?.logistics?.slides_url ?? '';
   },
   { immediate: true },
 );
@@ -122,11 +125,13 @@ const websiteLineupDirty = computed(() => {
 
   if (!current) return false;
   const savedBio = (current.bio !== undefined ? (current.bio ?? '') : (annualSubmission.value?.bio ?? '')).trim();
+  const savedSlidesUrl = (annualSubmission.value?.logistics?.slides_url ?? '').trim();
 
   return (Boolean(props.canManageWebsiteLineup) && websiteFeaturedDraft.value !== Boolean(current.featured))
     || websiteRoleDraft.value.trim() !== (current.role ?? '').trim()
     || websiteOrgDraft.value.trim() !== (current.organization ?? '').trim()
-    || websiteBioDraft.value.trim() !== savedBio;
+    || websiteBioDraft.value.trim() !== savedBio
+    || websiteSlidesUrlDraft.value.trim() !== savedSlidesUrl;
 });
 
 function toggleWebsiteFeatured() {
@@ -139,6 +144,7 @@ function toggleWebsiteFeatured() {
     role: websiteRoleDraft.value.trim() || null,
     organization: websiteOrgDraft.value.trim() || null,
     bio: websiteBioDraft.value.trim() || null,
+    slides_url: websiteSlidesUrlDraft.value.trim() || null,
   });
 }
 
@@ -151,6 +157,7 @@ function saveWebsiteLineup() {
     role: websiteRoleDraft.value.trim() || null,
     organization: websiteOrgDraft.value.trim() || null,
     bio: websiteBioDraft.value.trim() || null,
+    slides_url: websiteSlidesUrlDraft.value.trim() || null,
   });
 }
 
@@ -488,10 +495,10 @@ onUnmounted(() => {
                   </dl>
                 </section>
 
-                <section v-if="annualSubmission?.selected_session_id && String(year) === '2026'" class="space-y-3 border-t border-dc-border pt-5">
+                <section v-if="annualSubmission?.selected_session_id && year" class="space-y-3 border-t border-dc-border pt-5">
                   <div>
-                    <h3 class="font-bold">DevCon26 website</h3>
-                    <p class="mt-1 text-sm leading-6 text-dc-gray">Add or remove this speaker from the public /devcon26 Speakers section. Changes reflect within a few minutes.</p>
+                    <h3 class="font-bold">DevCon{{ String(year).slice(-2) }} website</h3>
+                    <p class="mt-1 text-sm leading-6 text-dc-gray">Add or remove this speaker from the public /devcon/{{ year }} Speakers section. Changes reflect within a few minutes.</p>
                   </div>
                   <button
                     type="button"
@@ -501,12 +508,12 @@ onUnmounted(() => {
                     class="flex min-h-11 w-full items-center justify-between gap-4 rounded-md border border-dc-border bg-dc-paper px-4 py-2.5 text-left text-sm font-semibold text-dc-ink transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dc-pink disabled:opacity-50"
                     @click="toggleWebsiteFeatured"
                   >
-                    <span>Show on /devcon26 website</span>
+                    <span>Show on /devcon/{{ year }} website</span>
                     <span class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors" :class="websiteFeaturedDraft ? 'bg-dc-pink' : 'bg-dc-border'">
                       <span class="inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform" :class="websiteFeaturedDraft ? 'translate-x-6' : 'translate-x-1'" />
                     </span>
                   </button>
-                  <p v-if="!canManageWebsiteLineup" class="text-xs text-dc-gray">Only an Owner can publish speakers on /devcon26. Organizers can add and update role, organization, and bio details below.</p>
+                  <p v-if="!canManageWebsiteLineup" class="text-xs text-dc-gray">Only an Owner can publish speakers on /devcon/{{ year }}. Organizers can add and update role, organization, bio, and slides link below.</p>
                   <form class="space-y-3" @submit.prevent="saveWebsiteLineup">
                     <div class="grid gap-3 sm:grid-cols-2">
                       <label class="block text-xs font-semibold text-dc-gray">
@@ -543,8 +550,19 @@ onUnmounted(() => {
                         class="app-form-control mt-1 w-full px-3 py-2 text-base sm:text-sm"
                       />
                     </label>
+                    <label class="block text-xs font-semibold text-dc-gray">
+                      Slides link (optional)
+                      <input
+                        v-model="websiteSlidesUrlDraft"
+                        type="url"
+                        maxlength="2048"
+                        placeholder="https://slides.com/... or Google Slides link"
+                        :disabled="!canEditWebsiteLineupDetails || submitting"
+                        class="app-form-control mt-1 min-h-11 w-full px-3 text-base sm:text-sm"
+                      >
+                    </label>
                     <div v-if="canEditWebsiteLineupDetails" class="flex items-center justify-between gap-3">
-                      <span class="text-xs text-dc-gray">{{ websiteFeaturedDraft ? 'Currently listed on /devcon26' : 'Hidden from /devcon26' }}</span>
+                      <span class="text-xs text-dc-gray">{{ websiteFeaturedDraft ? `Currently listed on /devcon/${year}` : `Hidden from /devcon/${year}` }}</span>
                       <button
                         type="submit"
                         :disabled="submitting || !websiteLineupDirty"
@@ -607,7 +625,7 @@ onUnmounted(() => {
                       </p>
                     </dd>
                   </dl>
-                  <SpeakerMaterialsOrganizer :year="year" :submission-id="annualSubmission.id" class="border-t border-dc-border pt-4" />
+                  <SpeakerMaterialsOrganizer :year="year" :submission-id="annualSubmission.id" :can-manage="canManage" class="border-t border-dc-border pt-4" />
                 </div>
               </section>
             </div>

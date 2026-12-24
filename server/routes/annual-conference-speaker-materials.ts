@@ -16,7 +16,7 @@ const MIME = {
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
 } as const;
 
-type Material = { id: string; file_name: string; content_type: string; size_bytes: number; storage_path: string; created_at: string };
+type Material = { id: string; file_name: string; content_type: string; size_bytes: number; storage_path: string; published?: boolean; created_at: string };
 
 function hasPresentationEntries(bytes: Uint8Array): boolean {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -97,7 +97,13 @@ async function workspace(c: Context<AppBindings>) {
 }
 
 function publicMaterial(material: Material) {
-  return { id: material.id, file_name: material.file_name, size_bytes: material.size_bytes, created_at: material.created_at };
+  return {
+    id: material.id,
+    file_name: material.file_name,
+    size_bytes: material.size_bytes,
+    published: Boolean(material.published),
+    created_at: material.created_at,
+  };
 }
 
 export function registerAnnualConferenceSpeakerMaterialRoutes(app: Hono<AppBindings>): void {
@@ -206,14 +212,17 @@ export function registerAnnualConferenceSpeakerMaterialRoutes(app: Hono<AppBindi
   });
 
   const organizerPath = '/api/annual-conference/:year/speaker-submissions/:submissionId/materials';
-  const organizerAccess = async (c: Context<AppBindings>) => {
+  const organizerAccess = async (
+    c: Context<AppBindings>,
+    capability: 'speakers.participation.view' | 'speakers.participation.manage' = 'speakers.participation.view',
+  ) => {
     const adminError = await requireAdmin(c, ['owner', 'organizer', 'member']);
 
     if (adminError) return { error: adminError };
-    const year = c.req.param('year') ?? ''; 
+    const year = c.req.param('year') ?? '';
 
     if (!/^\d{4}$/.test(year)) return { error: c.json({ error: 'Conference year must use four digits.' }, 400) };
-    const capabilityError = await requireAnnualConferenceCapability(c, Number(year), 'speakers.participation.view');
+    const capabilityError = await requireAnnualConferenceCapability(c, Number(year), capability);
 
     if (capabilityError) return { error: capabilityError };
     const edition = await getAnnualConferenceEditionByYear(Number(year), c);
@@ -221,7 +230,7 @@ export function registerAnnualConferenceSpeakerMaterialRoutes(app: Hono<AppBindi
 
     if (!edition || !submission || submission.edition_id !== edition.id || !submission.selected_session_id) return { error: c.json({ error: 'Conference proposal not found.' }, 404) };
 
-    return { sessionId: submission.selected_session_id };
+    return { editionId: edition.id, sessionId: submission.selected_session_id };
   };
 
   app.get(organizerPath, async (c) => {
@@ -263,6 +272,126 @@ export function registerAnnualConferenceSpeakerMaterialRoutes(app: Hono<AppBindi
       return c.body(await download.data.arrayBuffer());
     } catch (error) {
       return internalErrorResponse(c, 'speaker_material_download_failed', error, 'Unable to download the file.');
+    }
+  });
+
+  app.post(organizerPath, async (c) => {
+    c.header('Cache-Control', 'no-store');
+    try {
+      const access = await organizerAccess(c, 'speakers.participation.manage');
+
+      if (access.error) return access.error;
+      if (!isSupabaseServerConfigured(c)) return c.json({ error: 'File uploads are temporarily unavailable.' }, 503);
+      const form = await c.req.formData().catch(() => null);
+      const file = form?.get('file');
+
+      if (!(file instanceof File)) return c.json({ error: 'Choose a PDF, PPT, or PPTX file.' }, 400);
+      const contentType = await validateSpeakerMaterial(file);
+
+      if (!contentType) return c.json({ error: 'Choose a valid PDF, PPT, or PPTX file no larger than 5 MB.' }, 400);
+      const client = getSupabaseAdminClient(c);
+      const countResult = await client.from('annual_conference_speaker_materials' as never).select('id', { count: 'exact', head: true }).eq('session_id', access.sessionId);
+
+      if (countResult.error) throw countResult.error;
+      if ((countResult.count ?? 0) >= 5) return c.json({ error: 'You can upload up to five files per speaker.' }, 400);
+      const id = crypto.randomUUID();
+      const fileName = file.name.replace(/[\x00-\x1f\x7f/\\]/g, '_').slice(-160);
+      const storagePath = `${access.editionId}/${access.sessionId}/${id}`;
+      const uploaded = await client.storage.from(BUCKET).upload(storagePath, await file.arrayBuffer(), { contentType, upsert: false });
+
+      if (uploaded.error) throw uploaded.error;
+      const result = await client.from('annual_conference_speaker_materials' as never).insert({
+        id,
+        edition_id: access.editionId,
+        session_id: access.sessionId,
+        file_name: fileName,
+        content_type: contentType,
+        size_bytes: file.size,
+        storage_path: storagePath,
+        published: true,
+      } as never).select('*').single() as unknown as { data: Material | null; error: unknown };
+
+      if (result.error || !result.data) {
+        await client.storage.from(BUCKET).remove([storagePath]);
+
+        throw result.error ?? new Error('File metadata was not saved.');
+      }
+
+      return c.json({ material: publicMaterial(result.data) }, 201);
+    } catch (error) {
+      return internalErrorResponse(c, 'speaker_material_admin_upload_failed', error, 'Unable to upload the file.');
+    }
+  });
+
+  app.patch(`${organizerPath}/:materialId`, async (c) => {
+    c.header('Cache-Control', 'no-store');
+    try {
+      const access = await organizerAccess(c, 'speakers.participation.manage');
+
+      if (access.error) return access.error;
+      if (!isSupabaseServerConfigured(c)) return c.json({ error: 'File updates are temporarily unavailable.' }, 503);
+      const materialId = c.req.param('materialId');
+
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(materialId)) return c.json({ error: 'File not found.' }, 404);
+      const body = await c.req.json().catch(() => null) as { published?: unknown } | null;
+
+      if (!body || typeof body.published !== 'boolean') {
+        return c.json({ error: 'Provide a valid published status.' }, 400);
+      }
+
+      const client = getSupabaseAdminClient(c);
+      const result = await client.from('annual_conference_speaker_materials' as never)
+        .update({ published: body.published } as never)
+        .eq('id', materialId)
+        .eq('edition_id', access.editionId)
+        .eq('session_id', access.sessionId)
+        .select('*')
+        .maybeSingle() as unknown as { data: Material | null; error: unknown };
+
+      if (result.error) throw result.error;
+      if (!result.data) return c.json({ error: 'File not found.' }, 404);
+
+      return c.json({ material: publicMaterial(result.data) });
+    } catch (error) {
+      return internalErrorResponse(c, 'speaker_material_admin_update_failed', error, 'Unable to update the file visibility.');
+    }
+  });
+
+  app.delete(`${organizerPath}/:materialId`, async (c) => {
+    c.header('Cache-Control', 'no-store');
+    try {
+      const access = await organizerAccess(c, 'speakers.participation.manage');
+
+      if (access.error) return access.error;
+      if (!isSupabaseServerConfigured(c)) return c.json({ error: 'File removal is temporarily unavailable.' }, 503);
+      const materialId = c.req.param('materialId');
+
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(materialId)) return c.json({ error: 'File not found.' }, 404);
+      const client = getSupabaseAdminClient(c);
+      const result = await client.from('annual_conference_speaker_materials' as never)
+        .select('*')
+        .eq('id', materialId)
+        .eq('edition_id', access.editionId)
+        .eq('session_id', access.sessionId)
+        .maybeSingle() as unknown as { data: Material | null; error: unknown };
+
+      if (result.error) throw result.error;
+      if (!result.data) return c.json({ ok: true });
+      const removed = await client.storage.from(BUCKET).remove([result.data.storage_path]);
+
+      if (removed.error) throw removed.error;
+      const deleted = await client.from('annual_conference_speaker_materials' as never)
+        .delete()
+        .eq('id', materialId)
+        .eq('edition_id', access.editionId)
+        .eq('session_id', access.sessionId)
+        .eq('storage_path', result.data.storage_path);
+
+      if (deleted.error) throw deleted.error;
+
+      return c.json({ ok: true });
+    } catch (error) {
+      return internalErrorResponse(c, 'speaker_material_admin_delete_failed', error, 'Unable to remove the file.');
     }
   });
 }

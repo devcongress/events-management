@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-23
+
+- Added multi-edition public DevCon endpoints and organizer slide publishing (`20261223153000_annual_conference_speaker_materials_published.sql`, `server/app.ts`, `server/routes/annual-conference-website-speakers.ts`, `server/routes/annual-conference-website-merch.ts`, `server/routes/annual-conference-speaker-materials.ts`, `AnnualConferenceNav.vue`, `AnnualConferenceSpeakerDrawer.vue`, `SpeakerMaterialsOrganizer.vue`, and `AdminAnnualConferenceSpeakersView.vue`):
+  - Made `provisional_date` optional when creating a new Annual Conference edition so future editions (e.g., 2027) can start completely blank and surface as `coming_soon`.
+  - Added `GET /api/public/annual-conference/editions` and generalized public speakers and merch routes to `:year`, keeping merch strictly scoped to the edition where it is active.
+  - Added organizer slide uploads (PDF/PPT/PPTX, default published), publish/unpublish toggles, deletion, external slides link editing, and public slide downloads (`GET /api/public/annual-conference/:year/speakers/:sessionId/slides/:materialId`) alongside speaker talk metadata.
+
 ## 2026-12-21
 
 - Added **Delete** buttons with subtle red styling beside **Adjust** on desktop expense rows, beside **Adjust / record payment** on mobile expense cards, and inside `FinanceEntryDrawer.vue` in Annual Conference **Finance** (`AdminAnnualConferenceFinanceView.vue`), generalizing the existing `ConfirmDialog` removal flow so manual, non-cancelled expenses can be cancelled from totals and kept in audit history.

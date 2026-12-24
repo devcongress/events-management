@@ -13,6 +13,7 @@ const session = {
   status: 'confirmed',
   website_featured: true,
   speaker_name: 'Example Speaker',
+  title: 'Example Talk',
   website_role: null,
   website_organization: null,
   bio: 'Public biography',
@@ -30,6 +31,15 @@ function setup() {
   vi.spyOn(speakers, 'getAnnualConferenceSession').mockResolvedValue(session);
   vi.spyOn(supabase, 'isSupabaseRuntimeEnabled').mockReturnValue(true);
   vi.spyOn(supabase, 'getSupabaseAdminClient').mockReturnValue({
+    from: () => ({
+      select: () => ({
+        eq: () => ({
+          eq: () => ({
+            order: async () => ({ data: [], error: null }),
+          }),
+        }),
+      }),
+    }),
     storage: {
       from: () => ({
         download: async () => ({
