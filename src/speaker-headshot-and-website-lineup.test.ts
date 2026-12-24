@@ -395,6 +395,7 @@ describe('AnnualConferenceSpeakerDrawer website lineup permissions', () => {
       role: 'Principal Architect',
       organization: 'DevCo',
       bio: 'Bio',
+      slides_url: null,
     });
   });
 
@@ -409,6 +410,7 @@ describe('AnnualConferenceSpeakerDrawer website lineup permissions', () => {
       role: 'Engineer',
       organization: 'DevCo',
       bio: 'Bio',
+      slides_url: null,
     });
   });
 });

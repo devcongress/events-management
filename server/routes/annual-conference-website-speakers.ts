@@ -131,7 +131,7 @@ function projectPublicSpeaker(
     profileUrl: session.profile_url ? safeHttpUrl(session.profile_url) : null,
     photoUrl,
     photoVersion: version,
-    talkTitle: session.title.trim(),
+    talkTitle: session.title?.trim() || '',
     talkAbstract: session.abstract?.trim() || null,
     topic: session.topic?.trim() || null,
     sessionType: session.session_type,
