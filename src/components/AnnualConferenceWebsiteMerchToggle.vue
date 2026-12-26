@@ -350,22 +350,25 @@ async function onToggleFulfilled(order: AnnualConferenceMerchOrder) {
               />
             </label>
 
-            <label class="website-merch-pricing__check">
-              <input
-                v-model="itemDrafts[item.id].availableForSale"
-                type="checkbox"
-                :disabled="savingPricingItemId !== null"
-              />
-              <span>Available to buy</span>
-            </label>
+            <div class="website-merch-pricing__row">
+              <label class="website-merch-pricing__check">
+                <input
+                  v-model="itemDrafts[item.id].availableForSale"
+                  type="checkbox"
+                  class="website-merch-pricing__checkbox"
+                  :disabled="savingPricingItemId !== null"
+                />
+                <span>Available to buy</span>
+              </label>
 
-            <button
-              type="submit"
-              class="website-merch-pricing__save motion-press"
-              :disabled="savingPricingItemId !== null"
-            >
-              {{ savingPricingItemId === item.id ? 'Saving…' : 'Save' }}
-            </button>
+              <button
+                type="submit"
+                class="website-merch-pricing__save motion-press"
+                :disabled="savingPricingItemId !== null"
+              >
+                {{ savingPricingItemId === item.id ? 'Saving…' : 'Save' }}
+              </button>
+            </div>
           </form>
         </div>
       </article>
@@ -705,18 +708,59 @@ async function onToggleFulfilled(order: AnnualConferenceMerchOrder) {
   font-variant-numeric: tabular-nums;
 }
 
+.website-merch-pricing__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
 .website-merch-pricing__check {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.5rem;
   color: #1f2428;
   font-size: 0.82rem;
   font-weight: 500;
   cursor: pointer;
+  white-space: nowrap;
+}
+
+.website-merch-pricing__checkbox {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 0;
+  border: 1.5px solid var(--dc-border, #cfc9bc);
+  border-radius: 5px;
+  background-color: #ffffff;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 12px 12px;
+  cursor: pointer;
+  transition: background-color 140ms cubic-bezier(0.4, 0, 0.2, 1), border-color 140ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.website-merch-pricing__checkbox:checked {
+  border-color: var(--dc-pink, #e8117f);
+  background-color: var(--dc-pink, #e8117f);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 6.2 5 8.7 9.5 3.3' stroke='%23ffffff' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+.website-merch-pricing__checkbox:focus-visible {
+  outline: 2px solid var(--dc-pink, #e8117f);
+  outline-offset: 2px;
+}
+
+.website-merch-pricing__checkbox:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
 .website-merch-pricing__save {
-  align-self: flex-start;
+  flex: none;
   border: 2px solid var(--dc-ink, #111111);
   background: var(--dc-yellow, #f9e44c);
   color: var(--dc-ink, #111111);
