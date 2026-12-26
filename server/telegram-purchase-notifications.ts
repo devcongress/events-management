@@ -99,6 +99,89 @@ export async function dispatchTelegramPurchases(c: Context): Promise<void> {
   }
 }
 
+export function telegramMerchPaidMessage(input: {
+  pickupCode: string;
+  subtotalMinor: number;
+  totalMinor: number;
+  occurredAt: string;
+  items: ReadonlyArray<{ item_name: string; size: string | null; quantity: number }>;
+}): string {
+  const money = (value: number) => `GH₵${(value / 100).toFixed(2)}`;
+  const unitCount = input.items.reduce((sum, item) => sum + item.quantity, 0);
+  const itemSummary = input.items
+    .map((item) => {
+      const size = item.size ? ` (${item.size})` : '';
+
+      return `• ${item.quantity}× ${item.item_name.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}${size}`;
+    })
+    .join('\n');
+  const date = new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    timeZone: 'GMT',
+  }).format(new Date(input.occurredAt)).replace(',', ' ·');
+
+  return `🛍 <b>Merch order paid</b>\nDevCon26 · ${unitCount} ${unitCount === 1 ? 'item' : 'items'} · <code>${input.pickupCode}</code>\n\n${itemSummary}\n\n<b>${money(input.totalMinor)} paid</b>\nSubtotal · ${money(input.subtotalMinor)}\n\n<i>${date} GMT</i>\n<a href="https://em.devcongress.org/organizer-console/annual-conference/2026/merch">View in Merch →</a>`;
+}
+
+export async function dispatchTelegramMerchPaid(
+  c: Context,
+  input: {
+    pickupCode: string;
+    paymentMode: 'live' | 'test';
+    subtotalMinor: number;
+    totalMinor: number;
+    occurredAt: string;
+    items: ReadonlyArray<{ item_name: string; size: string | null; quantity: number }>;
+  },
+): Promise<boolean> {
+  if (input.paymentMode !== 'live') return false;
+
+  const enabled = envValue('DEVCON26_TELEGRAM_PURCHASE_NOTIFICATIONS_ENABLED', c);
+  const token = envValue('DEVCON26_TELEGRAM_BOT_TOKEN', c)?.trim();
+  const chat = envValue('DEVCON26_TELEGRAM_CHAT_ID', c)?.trim();
+
+  if (enabled !== 'true') return false;
+
+  const credentials = credentialsSchema.safeParse({ token, chat });
+
+  if (!credentials.success) return false;
+
+  const delivery = await sendTelegram(
+    credentials.data.token,
+    credentials.data.chat,
+    telegramMerchPaidMessage(input),
+  );
+
+  return delivery.result === 'sent';
+}
+
+export async function dispatchTelegramMerchPaidInBackground(
+  c: Context,
+  input: {
+    pickupCode: string;
+    paymentMode: 'live' | 'test';
+    subtotalMinor: number;
+    totalMinor: number;
+    occurredAt: string;
+    items: ReadonlyArray<{ item_name: string; size: string | null; quantity: number }>;
+  },
+): Promise<void> {
+  const task = dispatchTelegramMerchPaid(c, input).catch(() => {
+    console.warn('Merch Telegram notification dispatch failed.');
+  });
+
+  try {
+    c.executionCtx.waitUntil(task);
+  } catch {
+    void task;
+  }
+}
+
 export async function dispatchTelegramPurchasesInBackground(c: Context): Promise<void> {
   const task = dispatchTelegramPurchases(c).catch(() => console.warn('Purchase notification dispatch failed.'));
 

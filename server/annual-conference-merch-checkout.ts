@@ -20,6 +20,7 @@ import { createAnnualConferenceWebsiteMerchRepository } from '@/server/annual-co
 import { envValue } from '@/server/env';
 import type { AppBindings } from '@/server/http/app-bindings';
 import { managedPaymentEnvironment } from '@/server/managed-conference-checkout';
+import { dispatchTelegramMerchPaidInBackground } from '@/server/telegram-purchase-notifications';
 
 const DEFAULT_PROCESSING_FEE_RATE_BASIS_POINTS = 195;
 const PICKUP_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -375,11 +376,22 @@ export async function confirmMerchOrderPayment(
   }
 
   const paidAt = new Date().toISOString();
-  const { order: paidOrder } = await repository.markOrderPaid(
+  const { order: paidOrder, newlyPaid } = await repository.markOrderPaid(
     found.order.id,
     transactionId ?? `charge:${reference}`,
     paidAt,
   );
+
+  if (newlyPaid) {
+    await dispatchTelegramMerchPaidInBackground(c, {
+      pickupCode: paidOrder.pickup_code,
+      paymentMode: paidOrder.payment_mode,
+      subtotalMinor: paidOrder.subtotal_minor,
+      totalMinor: paidOrder.total_minor,
+      occurredAt: paidOrder.paid_at ?? paidAt,
+      items: found.items,
+    });
+  }
 
   const emailSent = await sendMerchConfirmationEmailBestEffort(c, paidOrder, found.items);
   const finalOrder: StoredMerchOrder = emailSent && !paidOrder.confirmation_email_sent_at

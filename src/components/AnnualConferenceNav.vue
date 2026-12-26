@@ -14,6 +14,7 @@ import {
   canCreateConferenceBadge,
   canManageConferenceFeedback,
   canViewConferenceRegistrationPass,
+  canManageWebsiteMerch,
   canManageWebsiteResources,
   canManageWebsiteSponsors,
 } from '@/src/annual-conference';
@@ -139,6 +140,9 @@ const links = computed<AnnualConferenceNavLink[]>(() => isRestricted.value ? [
     : []),
   ...(sessionQuery.data.value?.authenticated && canManageWebsiteResources(year.value, sessionQuery.data.value.user?.role)
     ? [{ href: annualConferencePath('resources', year.value), label: 'Resources', icon: 'resources' as const }]
+    : []),
+  ...(sessionQuery.data.value?.authenticated && canManageWebsiteMerch(year.value, sessionQuery.data.value.user?.role)
+    ? [{ href: annualConferencePath('merch', year.value), label: 'Merch', icon: 'tickets' as const }]
     : []),
   ...(hasAnyAnnualConferenceCapability(capabilities.value, ['finance.view'])
     ? [{ href: annualConferencePath('finance', year.value), label: 'Finance', icon: 'finance' as const }]

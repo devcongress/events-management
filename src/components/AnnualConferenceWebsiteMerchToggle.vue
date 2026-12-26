@@ -17,9 +17,12 @@ import {
 } from '@/src/lib/api';
 import { notify } from '@/src/lib/notify';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   year: string;
-}>();
+  showOrders?: boolean;
+}>(), {
+  showOrders: true,
+});
 
 const queryClient = useQueryClient();
 const busyItemId = ref<string | null>(null);
@@ -36,6 +39,7 @@ const merchQuery = useQuery({
 const ordersQuery = useQuery({
   queryKey: computed(() => queryKeys.annualConferenceWebsiteMerchOrders(props.year)),
   queryFn: () => fetchAnnualConferenceWebsiteMerchOrders(props.year),
+  enabled: computed(() => props.showOrders),
 });
 
 const toggleMutation = useMutation({
@@ -365,7 +369,7 @@ async function onToggleFulfilled(order: AnnualConferenceMerchOrder) {
       </article>
     </div>
 
-    <div class="website-merch-orders" aria-labelledby="website-merch-orders-title">
+    <div v-if="showOrders" class="website-merch-orders" aria-labelledby="website-merch-orders-title">
       <div class="website-merch-orders__header">
         <div>
           <p class="website-merch-card__eyebrow">Orders & pickup</p>

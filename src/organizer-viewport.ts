@@ -41,6 +41,7 @@ const PHONE_ALLOWED_ADMIN_ROUTE_NAMES = new Set([
   "admin-annual-conference-programme",
   "admin-annual-conference-sponsors",
   "admin-annual-conference-resources",
+  "admin-annual-conference-merch",
   "admin-annual-conference-feedback",
   "admin-annual-conference-feedback-display",
   "admin-annual-conference-finance",

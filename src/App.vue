@@ -281,6 +281,7 @@ const phoneConferenceRoute = computed(() => phoneViewport.value && typeof route.
   'admin-annual-conference-programme',
   'admin-annual-conference-sponsors',
   'admin-annual-conference-resources',
+  'admin-annual-conference-merch',
   'admin-annual-conference-feedback',
   'admin-annual-conference-speakers',
   'admin-annual-conference-ticketing',
@@ -534,6 +535,7 @@ function routeViewKey(routeForKey: typeof route) {
     || routeForKey.name === 'admin-annual-conference-speakers'
     || routeForKey.name === 'admin-annual-conference-sponsors'
     || routeForKey.name === 'admin-annual-conference-resources'
+    || routeForKey.name === 'admin-annual-conference-merch'
     || routeForKey.name === 'admin-annual-conference-feedback'
     || routeForKey.name === ORGANIZER_PHONE_ANNUAL_CONFERENCE_ROUTE_NAME
   ) {
