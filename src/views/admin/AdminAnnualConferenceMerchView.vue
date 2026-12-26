@@ -6,11 +6,14 @@ import AnnualConferenceNav from '@/src/components/AnnualConferenceNav.vue';
 import AnnualConferenceWebsiteMerchToggle from '@/src/components/AnnualConferenceWebsiteMerchToggle.vue';
 import { ACTIVE_ANNUAL_CONFERENCE_EDITION } from '@/src/annual-conference';
 import {
+  fetchAnnualConferenceWebsiteMerch,
   fetchAnnualConferenceWebsiteMerchOrders,
   fulfillAnnualConferenceWebsiteMerchOrder,
   queryKeys,
+  updateAnnualConferenceWebsiteMerch,
   type AnnualConferenceMerchOrder,
   type AnnualConferenceMerchOrdersResponse,
+  type AnnualConferenceWebsiteMerchResponse,
 } from '@/src/lib/api';
 import { notify } from '@/src/lib/notify';
 
@@ -27,6 +30,8 @@ const statusFilter = ref<StatusFilter>('paid');
 const searchQuery = ref('');
 const fulfillingOrderId = ref<string | null>(null);
 
+const publicMerchUrl = computed(() => `https://devcongress.org/devcon/${year.value}#merch`);
+
 watch(
   () => route.query.section,
   (section) => {
@@ -42,6 +47,34 @@ function selectSection(section: MerchSection) {
       section: section === 'catalog' ? 'catalog' : undefined,
     },
   });
+}
+
+const merchQuery = useQuery({
+  queryKey: computed(() => queryKeys.annualConferenceWebsiteMerch(year.value)),
+  queryFn: () => fetchAnnualConferenceWebsiteMerch(year.value),
+});
+
+const visibilityMutation = useMutation({
+  mutationFn: (visible: boolean) => updateAnnualConferenceWebsiteMerch(year.value, visible),
+  onSuccess: (data: AnnualConferenceWebsiteMerchResponse) => {
+    queryClient.setQueryData(queryKeys.annualConferenceWebsiteMerch(year.value), data);
+    notify.success(
+      data.visible
+        ? 'Merch section is now live on the website.'
+        : 'Merch section is now hidden on the website.',
+    );
+  },
+  onError: (error: unknown) => {
+    notify.error(error instanceof Error ? error.message : 'Unable to update merch visibility.');
+  },
+});
+
+const isMerchVisible = computed(() => merchQuery.data.value?.visible === true);
+const visibilityBusy = computed(() => merchQuery.isLoading.value || visibilityMutation.isPending.value);
+
+function toggleVisibility() {
+  if (visibilityBusy.value || merchQuery.isError.value) return;
+  visibilityMutation.mutate(!isMerchVisible.value);
 }
 
 const ordersQuery = useQuery({
@@ -174,373 +207,435 @@ function refreshOrders() {
 </script>
 
 <template>
-  <div class="merch-workspace">
-    <AnnualConferenceNav
-      title="Merch"
-      description="Track DevCon26 merch orders, venue pickups, pricing, and website visibility."
-    />
+  <div class="editorial-page">
+    <div class="editorial-wrap">
+      <AnnualConferenceNav :show-page-heading="false" />
 
-    <section class="merch-stats" aria-label="Merch summary">
-      <article class="merch-stat">
-        <p class="merch-stat__label">Paid orders</p>
-        <p class="merch-stat__value">{{ livePaidOrders.length }}</p>
-        <p class="merch-stat__hint">
-          <template v-if="testPaidCount > 0">Live ({{ testPaidCount }} test paid)</template>
-          <template v-else>Live website orders</template>
-        </p>
-      </article>
+      <section class="space-y-6" aria-labelledby="conference-merch-heading">
+        <header class="flex flex-wrap items-end justify-between gap-4 border-b border-dc-border pb-5">
+          <div>
+            <p class="editorial-eyebrow">Public conference website</p>
+            <h1 id="conference-merch-heading" class="mt-1 text-2xl font-semibold text-dc-ink sm:text-3xl">
+              Merch
+            </h1>
+            <p class="mt-2 max-w-2xl text-sm leading-6 text-dc-gray">
+              Track orders, venue pickups, pricing, and images shown live at
+              <a
+                :href="publicMerchUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="font-medium text-dc-ink underline decoration-dc-border underline-offset-2 hover:decoration-dc-ink"
+              >devcongress.org/devcon/{{ year }}#merch ↗</a>.
+            </p>
+          </div>
 
-      <article class="merch-stat">
-        <p class="merch-stat__label">Merch revenue</p>
-        <p class="merch-stat__value">{{ formatGhs(liveRevenueSubtotalMinor) }}</p>
-        <p class="merch-stat__hint">Subtotal before processing fee</p>
-      </article>
+          <div class="flex flex-wrap items-center gap-3">
+            <div class="merch-visibility-control">
+              <span
+                class="merch-visibility-badge"
+                :class="{ 'merch-visibility-badge--live': isMerchVisible }"
+              >
+                {{ isMerchVisible ? 'Live on site' : 'Hidden' }}
+              </span>
+              <button
+                type="button"
+                role="switch"
+                class="merch-switch merch-press"
+                :class="{ 'merch-switch--on': isMerchVisible }"
+                :aria-checked="isMerchVisible"
+                :aria-label="isMerchVisible ? 'Hide merch on website' : 'Show merch on website'"
+                :disabled="visibilityBusy || merchQuery.isError.value"
+                @click="toggleVisibility"
+              >
+                <span class="merch-switch__thumb" aria-hidden="true" />
+              </button>
+            </div>
 
-      <article class="merch-stat">
-        <p class="merch-stat__label">Items sold</p>
-        <p class="merch-stat__value">{{ liveItemsSoldCount }}</p>
-        <p class="merch-stat__hint">Units across live paid orders</p>
-      </article>
+            <button
+              type="button"
+              class="merch-press min-h-10 rounded-md border border-dc-border bg-dc-paper px-3.5 py-2 text-xs font-semibold text-dc-ink hover:bg-dc-canvas"
+              :disabled="ordersQuery.isFetching.value"
+              @click="refreshOrders"
+            >
+              {{ ordersQuery.isFetching.value ? 'Refreshing…' : 'Refresh' }}
+            </button>
+          </div>
+        </header>
 
-      <article class="merch-stat">
-        <p class="merch-stat__label">Awaiting pickup</p>
-        <p class="merch-stat__value">{{ pendingPickupCount }}</p>
-        <p class="merch-stat__hint">Paid orders not yet handed over</p>
-      </article>
-    </section>
+        <section class="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Merch summary">
+          <article class="rounded-lg border border-dc-border bg-dc-paper p-4">
+            <p class="text-xs font-semibold text-dc-gray">Paid orders</p>
+            <p class="mt-1.5 text-2xl font-semibold text-dc-ink tabular-nums">{{ livePaidOrders.length }}</p>
+            <p class="mt-1 text-xs text-dc-gray">
+              <template v-if="testPaidCount > 0">Live ({{ testPaidCount }} test paid)</template>
+              <template v-else>Live website orders</template>
+            </p>
+          </article>
 
-    <div class="merch-tabs" role="tablist" aria-label="Merch sections">
-      <button
-        type="button"
-        role="tab"
-        class="merch-tab motion-press"
-        :class="{ 'merch-tab--active': activeSection === 'orders' }"
-        :aria-selected="activeSection === 'orders'"
-        @click="selectSection('orders')"
-      >
-        Orders
-        <span class="merch-tab__count">{{ allPaidOrders.length }}</span>
-      </button>
-      <button
-        type="button"
-        role="tab"
-        class="merch-tab motion-press"
-        :class="{ 'merch-tab--active': activeSection === 'catalog' }"
-        :aria-selected="activeSection === 'catalog'"
-        @click="selectSection('catalog')"
-      >
-        Catalog &amp; visibility
-      </button>
-    </div>
+          <article class="rounded-lg border border-dc-border bg-dc-paper p-4">
+            <p class="text-xs font-semibold text-dc-gray">Merch revenue</p>
+            <p class="mt-1.5 text-2xl font-semibold text-dc-ink tabular-nums">{{ formatGhs(liveRevenueSubtotalMinor) }}</p>
+            <p class="mt-1 text-xs text-dc-gray">Before processing fee</p>
+          </article>
 
-    <section v-if="activeSection === 'orders'" class="merch-orders-panel" aria-labelledby="merch-orders-heading">
-      <div class="merch-orders-toolbar">
-        <div class="merch-filter-group" role="group" aria-label="Filter merch orders by status">
+          <article class="rounded-lg border border-dc-border bg-dc-paper p-4">
+            <p class="text-xs font-semibold text-dc-gray">Items sold</p>
+            <p class="mt-1.5 text-2xl font-semibold text-dc-ink tabular-nums">{{ liveItemsSoldCount }}</p>
+            <p class="mt-1 text-xs text-dc-gray">Live paid units</p>
+          </article>
+
+          <article class="rounded-lg border border-dc-border bg-dc-paper p-4">
+            <p class="text-xs font-semibold text-dc-gray">Awaiting pickup</p>
+            <p class="mt-1.5 text-2xl font-semibold text-dc-ink tabular-nums">{{ pendingPickupCount }}</p>
+            <p class="mt-1 text-xs text-dc-gray">Not yet handed over</p>
+          </article>
+        </section>
+
+        <nav class="underline-section-nav flex gap-6" role="tablist" aria-label="Merch sections">
           <button
             type="button"
-            class="merch-filter-pill motion-press"
-            :class="{ 'merch-filter-pill--active': statusFilter === 'paid' }"
-            @click="statusFilter = 'paid'"
+            role="tab"
+            class="underline-section-tab"
+            :aria-selected="activeSection === 'orders'"
+            @click="selectSection('orders')"
           >
-            Paid ({{ allPaidOrders.length }})
+            <span class="underline-section-tab__content">
+              <span>Orders</span>
+              <span class="merch-tab-badge">{{ allPaidOrders.length }}</span>
+            </span>
           </button>
+
           <button
             type="button"
-            class="merch-filter-pill motion-press"
-            :class="{ 'merch-filter-pill--active': statusFilter === 'pending' }"
-            @click="statusFilter = 'pending'"
+            role="tab"
+            class="underline-section-tab"
+            :aria-selected="activeSection === 'catalog'"
+            @click="selectSection('catalog')"
           >
-            Pending ({{ pendingOrdersCount }})
+            <span class="underline-section-tab__content">
+              <span>Catalog &amp; images</span>
+            </span>
           </button>
-          <button
-            type="button"
-            class="merch-filter-pill motion-press"
-            :class="{ 'merch-filter-pill--active': statusFilter === 'failed' }"
-            @click="statusFilter = 'failed'"
+        </nav>
+
+        <section v-if="activeSection === 'orders'" class="space-y-4" aria-labelledby="merch-orders-heading">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Filter merch orders by status">
+              <button
+                type="button"
+                class="merch-filter merch-press"
+                :class="{ 'merch-filter--active': statusFilter === 'paid' }"
+                @click="statusFilter = 'paid'"
+              >
+                Paid <span class="merch-filter__count">{{ allPaidOrders.length }}</span>
+              </button>
+              <button
+                type="button"
+                class="merch-filter merch-press"
+                :class="{ 'merch-filter--active': statusFilter === 'pending' }"
+                @click="statusFilter = 'pending'"
+              >
+                Pending <span class="merch-filter__count">{{ pendingOrdersCount }}</span>
+              </button>
+              <button
+                type="button"
+                class="merch-filter merch-press"
+                :class="{ 'merch-filter--active': statusFilter === 'failed' }"
+                @click="statusFilter = 'failed'"
+              >
+                Failed <span class="merch-filter__count">{{ failedOrdersCount }}</span>
+              </button>
+              <button
+                type="button"
+                class="merch-filter merch-press"
+                :class="{ 'merch-filter--active': statusFilter === 'all' }"
+                @click="statusFilter = 'all'"
+              >
+                All <span class="merch-filter__count">{{ allOrders.length }}</span>
+              </button>
+            </div>
+
+            <div class="w-full sm:w-auto">
+              <label class="sr-only" for="merch-orders-search">Search merch orders</label>
+              <input
+                id="merch-orders-search"
+                v-model="searchQuery"
+                type="search"
+                class="app-form-control merch-search"
+                placeholder="Search buyer, pickup code, phone…"
+              />
+            </div>
+          </div>
+
+          <h2 id="merch-orders-heading" class="sr-only">Merch orders</h2>
+
+          <div
+            v-if="ordersQuery.isLoading.value && !ordersQuery.data.value"
+            class="rounded-lg border border-dc-border bg-dc-paper p-5"
+            role="status"
+            aria-busy="true"
           >
-            Failed ({{ failedOrdersCount }})
-          </button>
-          <button
-            type="button"
-            class="merch-filter-pill motion-press"
-            :class="{ 'merch-filter-pill--active': statusFilter === 'all' }"
-            @click="statusFilter = 'all'"
-          >
-            All ({{ allOrders.length }})
-          </button>
-        </div>
+            <div class="space-y-3">
+              <div v-for="row in 3" :key="row" class="flex items-center justify-between gap-4 border-b border-dc-border/60 pb-3 last:border-b-0 last:pb-0">
+                <span class="block h-5 w-24 animate-pulse rounded bg-dc-border/70" />
+                <span class="block h-5 flex-1 animate-pulse rounded bg-dc-border/50" />
+                <span class="block h-5 w-20 animate-pulse rounded bg-dc-border/70" />
+              </div>
+            </div>
+          </div>
 
-        <div class="merch-toolbar-actions">
-          <label class="sr-only" for="merch-orders-search">Search merch orders</label>
-          <input
-            id="merch-orders-search"
-            v-model="searchQuery"
-            type="search"
-            class="app-form-control merch-search-input"
-            placeholder="Search name, pickup code, phone…"
-          />
-          <button
-            type="button"
-            class="merch-refresh-btn motion-press"
-            :disabled="ordersQuery.isFetching.value"
-            @click="refreshOrders"
-          >
-            {{ ordersQuery.isFetching.value ? 'Refreshing…' : 'Refresh' }}
-          </button>
-        </div>
-      </div>
+          <div v-else-if="ordersQuery.isError.value" class="rounded-lg border border-dc-pink/40 bg-dc-paper p-6 text-center">
+            <p class="text-sm font-medium text-dc-ink">Could not load merch orders.</p>
+            <button
+              type="button"
+              class="merch-press mt-3 min-h-10 rounded-md border-2 border-dc-ink bg-dc-yellow px-4 py-1.5 text-xs font-semibold text-dc-ink"
+              @click="refreshOrders"
+            >
+              Try again
+            </button>
+          </div>
 
-      <h2 id="merch-orders-heading" class="sr-only">Merch orders list</h2>
+          <div v-else-if="filteredOrders.length === 0" class="rounded-lg border border-dashed border-dc-border bg-dc-paper px-6 py-10 text-center">
+            <p class="text-sm text-dc-gray">
+              <template v-if="searchQuery.trim()">No orders match “{{ searchQuery.trim() }}”.</template>
+              <template v-else-if="statusFilter === 'paid'">No paid merch orders yet.</template>
+              <template v-else>No {{ statusFilter === 'all' ? '' : `${statusFilter} ` }}merch orders yet.</template>
+            </p>
+          </div>
 
-      <div v-if="ordersQuery.isLoading.value" class="merch-empty">
-        Loading merch orders…
-      </div>
-      <div v-else-if="ordersQuery.isError.value" class="merch-empty">
-        Could not load merch orders. Try refreshing.
-      </div>
-      <div v-else-if="filteredOrders.length === 0" class="merch-empty">
-        <template v-if="searchQuery.trim()">No orders match “{{ searchQuery.trim() }}”.</template>
-        <template v-else-if="statusFilter === 'paid'">No paid merch orders yet.</template>
-        <template v-else>No {{ statusFilter === 'all' ? '' : `${statusFilter} ` }}merch orders yet.</template>
-      </div>
+          <template v-else>
+            <div class="hidden overflow-x-auto rounded-lg border border-dc-border bg-dc-paper md:block">
+              <table class="merch-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Pickup code</th>
+                    <th scope="col">Buyer</th>
+                    <th scope="col">Items</th>
+                    <th scope="col" class="text-right">Total</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Date</th>
+                    <th scope="col" class="text-right">Pickup</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="order in filteredOrders" :key="order.id">
+                    <td>
+                      <code class="merch-code">{{ order.pickupCode }}</code>
+                      <span v-if="order.paymentMode === 'test'" class="merch-mode-pill">Test</span>
+                    </td>
+                    <td>
+                      <p class="font-semibold text-dc-ink">{{ order.buyerName }}</p>
+                      <p class="mt-0.5 text-xs text-dc-gray">{{ order.buyerEmail }} · {{ order.buyerPhone }}</p>
+                    </td>
+                    <td>
+                      <ul class="space-y-0.5 text-sm text-dc-ink">
+                        <li v-for="(line, idx) in order.items" :key="`${order.id}-${idx}`">
+                          {{ line.quantity }}× {{ line.item_name }}<template v-if="line.size"> · {{ line.size }}</template>
+                        </li>
+                      </ul>
+                    </td>
+                    <td class="text-right font-semibold text-dc-ink tabular-nums whitespace-nowrap">
+                      {{ formatGhs(order.totalMinor) }}
+                    </td>
+                    <td>
+                      <span class="merch-status-badge" :class="`merch-status-badge--${order.status}`">
+                        {{ order.status }}
+                      </span>
+                    </td>
+                    <td class="text-xs text-dc-gray tabular-nums whitespace-nowrap">
+                      {{ formatDateTime(order.paidAt ?? order.createdAt) }}
+                    </td>
+                    <td class="text-right">
+                      <button
+                        v-if="order.status === 'paid'"
+                        type="button"
+                        class="merch-fulfill-btn merch-press"
+                        :class="{ 'merch-fulfill-btn--done': Boolean(order.fulfilledAt) }"
+                        :disabled="fulfillingOrderId !== null"
+                        @click="toggleFulfilled(order)"
+                      >
+                        {{
+                          fulfillingOrderId === order.id
+                            ? 'Saving…'
+                            : order.fulfilledAt
+                              ? 'Picked up'
+                              : 'Mark picked up'
+                        }}
+                      </button>
+                      <span v-else class="text-dc-gray">—</span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
 
-      <div v-else class="merch-table-wrap">
-        <table class="merch-table">
-          <thead>
-            <tr>
-              <th scope="col">Pickup code</th>
-              <th scope="col">Buyer</th>
-              <th scope="col">Items</th>
-              <th scope="col" class="text-right">Total</th>
-              <th scope="col">Status</th>
-              <th scope="col">Date</th>
-              <th scope="col" class="text-right">Pickup</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="order in filteredOrders" :key="order.id">
-              <td>
-                <code class="merch-code">{{ order.pickupCode }}</code>
-                <span v-if="order.paymentMode === 'test'" class="merch-mode-pill">Test</span>
-              </td>
-              <td>
-                <p class="merch-buyer-name">{{ order.buyerName }}</p>
-                <p class="merch-buyer-meta">{{ order.buyerEmail }} · {{ order.buyerPhone }}</p>
-              </td>
-              <td>
-                <ul class="merch-items-list">
-                  <li v-for="(line, idx) in order.items" :key="`${order.id}-${idx}`">
+            <ul class="space-y-3 md:hidden" aria-label="Merch orders list">
+              <li
+                v-for="order in filteredOrders"
+                :key="order.id"
+                class="rounded-lg border border-dc-border bg-dc-paper p-4 space-y-2.5"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <code class="merch-code">{{ order.pickupCode }}</code>
+                    <span v-if="order.paymentMode === 'test'" class="merch-mode-pill">Test</span>
+                    <span class="merch-status-badge" :class="`merch-status-badge--${order.status}`">
+                      {{ order.status }}
+                    </span>
+                  </div>
+                  <span class="text-sm font-semibold text-dc-ink tabular-nums">{{ formatGhs(order.totalMinor) }}</span>
+                </div>
+
+                <div>
+                  <p class="text-sm font-semibold text-dc-ink">{{ order.buyerName }}</p>
+                  <p class="text-xs text-dc-gray">{{ order.buyerEmail }} · {{ order.buyerPhone }}</p>
+                </div>
+
+                <ul class="space-y-0.5 text-xs text-dc-ink">
+                  <li v-for="(line, idx) in order.items" :key="`${order.id}-m-${idx}`">
                     {{ line.quantity }}× {{ line.item_name }}<template v-if="line.size"> · {{ line.size }}</template>
                   </li>
                 </ul>
-              </td>
-              <td class="text-right merch-amount">{{ formatGhs(order.totalMinor) }}</td>
-              <td>
-                <span class="merch-status-badge" :class="`merch-status-badge--${order.status}`">
-                  {{ order.status }}
-                </span>
-              </td>
-              <td class="merch-date">{{ formatDateTime(order.paidAt ?? order.createdAt) }}</td>
-              <td class="text-right">
-                <button
-                  v-if="order.status === 'paid'"
-                  type="button"
-                  class="merch-fulfill-btn motion-press"
-                  :class="{ 'merch-fulfill-btn--done': Boolean(order.fulfilledAt) }"
-                  :disabled="fulfillingOrderId !== null"
-                  @click="toggleFulfilled(order)"
-                >
-                  {{
-                    fulfillingOrderId === order.id
-                      ? 'Saving…'
-                      : order.fulfilledAt
-                        ? 'Picked up'
-                        : 'Mark picked up'
-                  }}
-                </button>
-                <span v-else class="merch-na">—</span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
 
-    <section v-else class="merch-catalog-panel" aria-label="Merch catalog and website visibility">
-      <AnnualConferenceWebsiteMerchToggle :year="year" :show-orders="false" />
-    </section>
+                <div class="flex items-center justify-between gap-2 border-t border-dc-border/60 pt-2.5">
+                  <span class="text-xs text-dc-gray tabular-nums">{{ formatDateTime(order.paidAt ?? order.createdAt) }}</span>
+                  <button
+                    v-if="order.status === 'paid'"
+                    type="button"
+                    class="merch-fulfill-btn merch-press"
+                    :class="{ 'merch-fulfill-btn--done': Boolean(order.fulfilledAt) }"
+                    :disabled="fulfillingOrderId !== null"
+                    @click="toggleFulfilled(order)"
+                  >
+                    {{
+                      fulfillingOrderId === order.id
+                        ? 'Saving…'
+                        : order.fulfilledAt
+                          ? 'Picked up'
+                          : 'Mark picked up'
+                    }}
+                  </button>
+                </div>
+              </li>
+            </ul>
+          </template>
+        </section>
+
+        <section v-else aria-label="Merch catalog, pricing, and images">
+          <AnnualConferenceWebsiteMerchToggle :year="year" :show-orders="false" :show-header="false" />
+        </section>
+      </section>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.merch-workspace {
-  display: flex;
-  flex-direction: column;
-  gap: 1.5rem;
+@import '../../styles/underline-section-nav.css';
+
+.merch-visibility-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
 }
 
-.merch-stats {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.9rem;
-}
-
-.merch-stat {
-  border: 1px solid var(--border-subtle, rgb(17 17 17 / 10%));
-  border-radius: 12px;
-  padding: 1rem 1.1rem;
-  background: var(--surface-card, #ffffff);
-}
-
-.merch-stat__label {
-  margin: 0;
-  font-size: 0.78rem;
+.merch-visibility-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--dc-border, #d6d2c8);
+  background: var(--dc-paper, #ffffff);
+  color: var(--dc-gray, #6f6c65);
+  font-size: 0.72rem;
   font-weight: 600;
-  color: var(--text-muted, #5c6370);
 }
 
-.merch-stat__value {
-  margin: 0.35rem 0 0;
-  font-size: 1.55rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--text-primary, #111827);
-  font-variant-numeric: tabular-nums;
+.merch-visibility-badge--live {
+  border-color: #16a34a;
+  background: #f0fdf4;
+  color: #166534;
 }
 
-.merch-stat__hint {
-  margin: 0.25rem 0 0;
-  font-size: 0.75rem;
-  color: var(--text-muted, #6b7280);
-}
-
-.merch-tabs {
-  display: flex;
-  gap: 0.35rem;
-  border-bottom: 1px solid var(--border-subtle, rgb(17 17 17 / 12%));
-}
-
-.merch-tab {
+.merch-switch {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
-  min-height: 46px;
-  padding: 0 0.9rem;
-  border: 0;
-  background: transparent;
-  color: var(--text-muted, #5c6370);
-  font-size: 0.9rem;
-  font-weight: 600;
+  width: 44px;
+  height: 26px;
+  padding: 3px;
+  border: 1px solid var(--dc-border, #d6d2c8);
+  border-radius: 999px;
+  background: #e5e2d9;
   cursor: pointer;
-  transition: color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  transition: background-color 180ms cubic-bezier(0.4, 0, 0.2, 1), border-color 180ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-.merch-tab--active {
-  color: var(--text-primary, #111827);
+.merch-switch--on {
+  border-color: var(--dc-pink, #e8117f);
+  background: var(--dc-pink, #e8117f);
 }
 
-.merch-tab--active::after {
-  content: '';
-  position: absolute;
-  inset: auto 0 0;
-  height: 2px;
-  border-radius: 2px 2px 0 0;
-  background: var(--dc-pink, #d6006d);
+.merch-switch__thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #ffffff;
+  transform: translateX(0);
+  transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-.merch-tab__count {
+.merch-switch--on .merch-switch__thumb {
+  transform: translateX(18px);
+}
+
+.merch-tab-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 1.3rem;
-  height: 1.3rem;
+  min-width: 1.25rem;
+  height: 1.25rem;
   padding: 0 0.35rem;
   border-radius: 999px;
-  background: rgb(17 17 17 / 7%);
-  font-size: 0.72rem;
+  background: rgba(17, 17, 17, 0.06);
+  font-size: 0.7rem;
   font-variant-numeric: tabular-nums;
 }
 
-.merch-orders-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.merch-orders-toolbar {
-  display: flex;
-  flex-wrap: wrap;
+.merch-filter {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-}
-
-.merch-filter-group {
-  display: flex;
-  flex-wrap: wrap;
   gap: 0.4rem;
-}
-
-.merch-filter-pill {
-  min-height: 36px;
-  padding: 0 0.8rem;
-  border: 1px solid var(--border-subtle, rgb(17 17 17 / 14%));
-  border-radius: 999px;
-  background: var(--surface-card, #ffffff);
-  color: var(--text-muted, #4b5563);
-  font-size: 0.8rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-  transition: border-color 150ms cubic-bezier(0.4, 0, 0.2, 1), background-color 150ms cubic-bezier(0.4, 0, 0.2, 1), color 150ms cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.merch-filter-pill--active {
-  border-color: var(--text-primary, #111827);
-  background: var(--text-primary, #111827);
-  color: #ffffff;
-}
-
-.merch-toolbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.merch-search-input {
-  min-width: 240px;
-  min-height: 36px;
-  font-size: 0.85rem;
-}
-
-.merch-refresh-btn {
   min-height: 36px;
   padding: 0 0.85rem;
-  border: 1px solid var(--border-subtle, rgb(17 17 17 / 14%));
-  border-radius: 8px;
-  background: var(--surface-card, #ffffff);
-  color: var(--text-primary, #111827);
-  font-size: 0.82rem;
+  border: 1px solid var(--dc-border, #d6d2c8);
+  border-radius: 999px;
+  background: var(--dc-paper, #ffffff);
+  color: var(--dc-gray, #6f6c65);
+  font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 150ms cubic-bezier(0.4, 0, 0.2, 1), border-color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  transition:
+    background-color 150ms cubic-bezier(0.4, 0, 0.2, 1),
+    border-color 150ms cubic-bezier(0.4, 0, 0.2, 1),
+    color 150ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-.merch-empty {
-  border: 1px dashed var(--border-subtle, rgb(17 17 17 / 18%));
-  border-radius: 12px;
-  padding: 2rem 1.25rem;
-  text-align: center;
-  color: var(--text-muted, #6b7280);
-  font-size: 0.9rem;
+.merch-filter--active {
+  border-color: var(--dc-ink, #111111);
+  background: var(--dc-yellow, #f9e44c);
+  color: var(--dc-ink, #111111);
 }
 
-.merch-table-wrap {
-  overflow-x: auto;
-  border: 1px solid var(--border-subtle, rgb(17 17 17 / 10%));
-  border-radius: 12px;
-  background: var(--surface-card, #ffffff);
+.merch-filter__count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+
+.merch-search {
+  min-width: 260px;
+  min-height: 38px;
+  font-size: 0.85rem;
 }
 
 .merch-table {
@@ -550,20 +645,20 @@ function refreshOrders() {
 }
 
 .merch-table th {
-  padding: 0.7rem 0.9rem;
-  border-bottom: 1px solid var(--border-subtle, rgb(17 17 17 / 10%));
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--dc-border, #d6d2c8);
   text-align: left;
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--text-muted, #6b7280);
+  color: var(--dc-gray, #6f6c65);
   white-space: nowrap;
 }
 
 .merch-table td {
-  padding: 0.8rem 0.9rem;
-  border-bottom: 1px solid var(--border-subtle, rgb(17 17 17 / 7%));
+  padding: 0.85rem 1rem;
+  border-bottom: 1px solid rgba(17, 17, 17, 0.07);
   vertical-align: top;
 }
 
@@ -579,17 +674,19 @@ function refreshOrders() {
   display: inline-block;
   padding: 0.16rem 0.45rem;
   border-radius: 6px;
-  background: rgb(17 17 17 / 6%);
+  border: 1px solid var(--dc-border, #d6d2c8);
+  background: var(--dc-canvas, #f5f2e8);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 700;
+  color: var(--dc-ink, #111111);
 }
 
 .merch-mode-pill {
   display: inline-block;
   margin-left: 0.35rem;
-  padding: 0.1rem 0.35rem;
-  border-radius: 4px;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
   background: #fef3c7;
   color: #92400e;
   font-size: 0.68rem;
@@ -597,38 +694,10 @@ function refreshOrders() {
   text-transform: uppercase;
 }
 
-.merch-buyer-name {
-  margin: 0;
-  font-weight: 600;
-  color: var(--text-primary, #111827);
-}
-
-.merch-buyer-meta {
-  margin: 0.15rem 0 0;
-  font-size: 0.78rem;
-  color: var(--text-muted, #6b7280);
-}
-
-.merch-items-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  color: var(--text-primary, #1f2937);
-}
-
-.merch-amount {
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
 .merch-status-badge {
   display: inline-flex;
   align-items: center;
-  padding: 0.18rem 0.5rem;
+  padding: 0.18rem 0.55rem;
   border-radius: 999px;
   font-size: 0.72rem;
   font-weight: 700;
@@ -650,25 +719,21 @@ function refreshOrders() {
   color: #991b1b;
 }
 
-.merch-date {
-  white-space: nowrap;
-  font-size: 0.78rem;
-  color: var(--text-muted, #6b7280);
-  font-variant-numeric: tabular-nums;
-}
-
 .merch-fulfill-btn {
-  min-height: 32px;
-  padding: 0 0.7rem;
-  border: 1px solid var(--border-subtle, rgb(17 17 17 / 16%));
+  min-height: 34px;
+  padding: 0 0.75rem;
+  border: 1px solid var(--dc-border, #d6d2c8);
   border-radius: 7px;
-  background: var(--surface-card, #ffffff);
-  color: var(--text-primary, #111827);
+  background: var(--dc-paper, #ffffff);
+  color: var(--dc-ink, #111111);
   font-size: 0.76rem;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 150ms cubic-bezier(0.4, 0, 0.2, 1), border-color 150ms cubic-bezier(0.4, 0, 0.2, 1), color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  transition:
+    background-color 150ms cubic-bezier(0.4, 0, 0.2, 1),
+    border-color 150ms cubic-bezier(0.4, 0, 0.2, 1),
+    color 150ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .merch-fulfill-btn--done {
@@ -677,41 +742,40 @@ function refreshOrders() {
   color: #166534;
 }
 
-.merch-na {
-  color: var(--text-muted, #9ca3af);
+.merch-press {
+  transition: transform 120ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.merch-press:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .merch-filter-pill:hover:not(.merch-filter-pill--active),
-  .merch-refresh-btn:hover:not(:disabled),
+  .merch-filter:hover:not(.merch-filter--active),
   .merch-fulfill-btn:hover:not(:disabled):not(.merch-fulfill-btn--done) {
-    background: rgb(17 17 17 / 4%);
-  }
-}
-
-@media (max-width: 960px) {
-  .merch-stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    background: var(--dc-canvas, #f5f2e8);
+    border-color: var(--dc-ink, #111111);
   }
 }
 
 @media (max-width: 640px) {
-  .merch-toolbar-actions {
-    width: 100%;
-  }
-
-  .merch-search-input {
+  .merch-search {
     min-width: 0;
-    flex: 1;
+    width: 100%;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .merch-tab,
-  .merch-filter-pill,
-  .merch-refresh-btn,
-  .merch-fulfill-btn {
+  .merch-switch,
+  .merch-switch__thumb,
+  .merch-filter,
+  .merch-fulfill-btn,
+  .merch-press {
     transition: none;
+  }
+
+  .merch-press:active:not(:disabled) {
+    transform: none;
   }
 }
 </style>

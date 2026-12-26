@@ -20,8 +20,10 @@ import { notify } from '@/src/lib/notify';
 const props = withDefaults(defineProps<{
   year: string;
   showOrders?: boolean;
+  showHeader?: boolean;
 }>(), {
   showOrders: true,
+  showHeader: true,
 });
 
 const queryClient = useQueryClient();
@@ -259,7 +261,7 @@ async function onToggleFulfilled(order: AnnualConferenceMerchOrder) {
 
 <template>
   <section class="website-merch-card" aria-labelledby="website-merch-title">
-    <div class="website-merch-card__header">
+    <div v-if="showHeader" class="website-merch-card__header">
       <div class="website-merch-card__copy">
         <p class="website-merch-card__eyebrow">Website visibility</p>
         <h3 id="website-merch-title">Show merch on website</h3>
@@ -648,9 +650,9 @@ async function onToggleFulfilled(order: AnnualConferenceMerchOrder) {
 }
 
 .website-merch-slot__upload {
-  border: 1px solid #1f2428;
-  background: #1f2428;
-  color: #ffffff;
+  border: 1px solid var(--dc-ink, #111111);
+  background: var(--dc-paper, #ffffff);
+  color: var(--dc-ink, #111111);
 }
 
 .website-merch-slot__upload--disabled {
@@ -715,9 +717,9 @@ async function onToggleFulfilled(order: AnnualConferenceMerchOrder) {
 
 .website-merch-pricing__save {
   align-self: flex-start;
-  border: 1px solid var(--border-subtle);
-  background: #f5f3ee;
-  color: #1f2428;
+  border: 2px solid var(--dc-ink, #111111);
+  background: var(--dc-yellow, #f9e44c);
+  color: var(--dc-ink, #111111);
 }
 
 .website-merch-orders {
@@ -856,12 +858,15 @@ async function onToggleFulfilled(order: AnnualConferenceMerchOrder) {
 
   .website-merch-slot__upload:hover:not(.website-merch-slot__upload--disabled),
   .website-merch-order__fulfill:hover:not(:disabled):not(.website-merch-order__fulfill--done) {
-    background: #353d44;
+    background: var(--dc-canvas, #f5f2e8);
   }
 
-  .website-merch-slot__remove:hover:not(:disabled),
+  .website-merch-slot__remove:hover:not(:disabled) {
+    background: var(--dc-canvas, #f5f2e8);
+  }
+
   .website-merch-pricing__save:hover:not(:disabled) {
-    background: #ece8df;
+    background: #f3d72c;
   }
 }
 
