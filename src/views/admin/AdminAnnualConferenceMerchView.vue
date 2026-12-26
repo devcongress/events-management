@@ -226,15 +226,6 @@ function refreshOrders() {
                 <span class="merch-switch__thumb" aria-hidden="true" />
               </button>
             </div>
-
-            <button
-              type="button"
-              class="merch-press min-h-10 rounded-md border border-dc-border bg-dc-paper px-3.5 py-2 text-xs font-semibold text-dc-ink hover:bg-dc-canvas"
-              :disabled="ordersQuery.isFetching.value"
-              @click="refreshOrders"
-            >
-              {{ ordersQuery.isFetching.value ? 'Refreshing…' : 'Refresh' }}
-            </button>
           </div>
         </header>
 
@@ -504,7 +495,7 @@ function refreshOrders() {
   align-items: center;
   min-height: 26px;
   padding: 0 0.6rem;
-  border-radius: 999px;
+  border-radius: 6px;
   border: 1px solid var(--dc-border, #d6d2c8);
   background: var(--dc-paper, #ffffff);
   color: var(--dc-gray, #6f6c65);
