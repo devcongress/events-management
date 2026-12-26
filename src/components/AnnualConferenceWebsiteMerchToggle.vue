@@ -291,9 +291,8 @@ async function onToggleFulfilled(order: AnnualConferenceMerchOrder) {
     </div>
 
     <div v-if="items.length" class="website-merch-grid" aria-label="Website merch items">
-      <article v-for="(item, index) in items" :key="item.id" class="website-merch-slot">
+      <article v-for="item in items" :key="item.id" class="website-merch-slot">
         <div class="website-merch-slot__preview">
-          <span class="website-merch-slot__order">0{{ index + 1 }}</span>
           <img
             v-if="item.imageUrl"
             :src="item.imageUrl"
@@ -565,8 +564,6 @@ async function onToggleFulfilled(order: AnnualConferenceMerchOrder) {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.9rem;
-  padding-top: 1rem;
-  border-top: 1px solid var(--border-subtle);
 }
 
 .website-merch-slot {
@@ -586,20 +583,6 @@ async function onToggleFulfilled(order: AnnualConferenceMerchOrder) {
   background: #f5f3ee;
   border-bottom: 1px solid var(--border-subtle);
   overflow: hidden;
-}
-
-.website-merch-slot__order {
-  position: absolute;
-  top: 0.45rem;
-  left: 0.55rem;
-  z-index: 1;
-  padding: 0.1rem 0.35rem;
-  border-radius: 4px;
-  background: rgb(255 255 255 / 86%);
-  color: #53626c;
-  font-size: 0.7rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
 }
 
 .website-merch-slot__img {
