@@ -31,6 +31,25 @@ const busyItemId = ref<string | null>(null);
 const savingPricingItemId = ref<string | null>(null);
 const fulfillingOrderId = ref<string | null>(null);
 
+const cropTarget = ref<AnnualConferenceWebsiteMerchItem | null>(null);
+const cropSrc = ref<string | null>(null);
+const cropObjectUrl = ref<string | null>(null);
+const cropNaturalWidth = ref(0);
+const cropNaturalHeight = ref(0);
+const cropZoom = ref(1);
+const cropOffsetX = ref(0);
+const cropOffsetY = ref(0);
+const cropDragging = ref(false);
+const cropStageRef = ref<HTMLElement | null>(null);
+const cropSaving = ref(false);
+let dragStartX = 0;
+let dragStartY = 0;
+let dragStartOffsetX = 0;
+let dragStartOffsetY = 0;
+
+const CROP_OUTPUT_WIDTH = 960;
+const CROP_OUTPUT_HEIGHT = 1080;
+
 const itemDrafts = reactive<Record<string, { priceText: string; availableForSale: boolean }>>({});
 
 const merchQuery = useQuery({
@@ -145,24 +164,179 @@ function toggleMerchVisibility() {
   toggleMutation.mutate(!isVisible.value);
 }
 
-async function onImageSelected(item: AnnualConferenceWebsiteMerchItem, event: Event) {
+function closeCropper() {
+  if (cropObjectUrl.value) {
+    URL.revokeObjectURL(cropObjectUrl.value);
+    cropObjectUrl.value = null;
+  }
+
+  cropTarget.value = null;
+  cropSrc.value = null;
+  cropNaturalWidth.value = 0;
+  cropNaturalHeight.value = 0;
+  cropZoom.value = 1;
+  cropOffsetX.value = 0;
+  cropOffsetY.value = 0;
+  cropDragging.value = false;
+}
+
+function openCropperWithUrl(item: AnnualConferenceWebsiteMerchItem, src: string, isObjectUrl: boolean) {
+  closeCropper();
+
+  const img = new Image();
+
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    cropNaturalWidth.value = img.naturalWidth || CROP_OUTPUT_WIDTH;
+    cropNaturalHeight.value = img.naturalHeight || CROP_OUTPUT_HEIGHT;
+    cropTarget.value = item;
+    cropSrc.value = src;
+    if (isObjectUrl) cropObjectUrl.value = src;
+  };
+  img.onerror = () => {
+    if (isObjectUrl) URL.revokeObjectURL(src);
+    notify.error('Could not open image for adjustment.');
+  };
+  img.src = src;
+}
+
+function onImageSelected(item: AnnualConferenceWebsiteMerchItem, event: Event) {
   const input = event.target as HTMLInputElement | null;
   const file = input?.files?.[0];
 
   if (input) input.value = '';
   if (!file || busyItemId.value) return;
 
+  const objectUrl = URL.createObjectURL(file);
+
+  openCropperWithUrl(item, objectUrl, true);
+}
+
+async function onAdjustExistingImage(item: AnnualConferenceWebsiteMerchItem) {
+  if (!item.imageUrl || busyItemId.value) return;
+
   busyItemId.value = item.id;
   try {
+    const response = await fetch(item.imageUrl, { mode: 'cors', cache: 'no-store' });
+
+    if (!response.ok) throw new Error('Unable to load current image.');
+    const blob = await response.blob();
+    const objectUrl = URL.createObjectURL(blob);
+
+    openCropperWithUrl(item, objectUrl, true);
+  } catch (error) {
+    notify.error(error instanceof Error ? error.message : 'Unable to open current image.');
+  } finally {
+    busyItemId.value = null;
+  }
+}
+
+function onCropPointerDown(event: PointerEvent) {
+  if (!cropStageRef.value) return;
+
+  cropDragging.value = true;
+  dragStartX = event.clientX;
+  dragStartY = event.clientY;
+  dragStartOffsetX = cropOffsetX.value;
+  dragStartOffsetY = cropOffsetY.value;
+  cropStageRef.value.setPointerCapture(event.pointerId);
+}
+
+function onCropPointerMove(event: PointerEvent) {
+  if (!cropDragging.value || !cropStageRef.value) return;
+
+  const rect = cropStageRef.value.getBoundingClientRect();
+  const dx = ((event.clientX - dragStartX) / rect.width) * 100;
+  const dy = ((event.clientY - dragStartY) / rect.height) * 100;
+
+  cropOffsetX.value = Math.max(-60, Math.min(60, dragStartOffsetX + dx));
+  cropOffsetY.value = Math.max(-60, Math.min(60, dragStartOffsetY + dy));
+}
+
+function onCropPointerUp(event: PointerEvent) {
+  cropDragging.value = false;
+  cropStageRef.value?.releasePointerCapture?.(event.pointerId);
+}
+
+function resetCrop() {
+  cropZoom.value = 1;
+  cropOffsetX.value = 0;
+  cropOffsetY.value = 0;
+}
+
+const cropImageStyle = computed(() => {
+  const nw = cropNaturalWidth.value;
+  const nh = cropNaturalHeight.value;
+
+  if (!nw || !nh) return {};
+
+  const targetRatio = CROP_OUTPUT_WIDTH / CROP_OUTPUT_HEIGHT;
+  const imgRatio = nw / nh;
+  const baseWidthPct = imgRatio > targetRatio ? (imgRatio / targetRatio) * 100 : 100;
+  const baseHeightPct = imgRatio > targetRatio ? 100 : (targetRatio / imgRatio) * 100;
+
+  return {
+    width: `${baseWidthPct}%`,
+    height: `${baseHeightPct}%`,
+    transform: `translate(-50%, -50%) translate(${cropOffsetX.value}%, ${cropOffsetY.value}%) scale(${cropZoom.value})`,
+  };
+});
+
+async function applyAndUploadCrop() {
+  const item = cropTarget.value;
+  const src = cropSrc.value;
+
+  if (!item || !src || cropSaving.value) return;
+
+  cropSaving.value = true;
+  busyItemId.value = item.id;
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+
+      el.crossOrigin = 'anonymous';
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Could not read image for upload.'));
+      el.src = src;
+    });
+
+    const canvas = document.createElement('canvas');
+
+    canvas.width = CROP_OUTPUT_WIDTH;
+    canvas.height = CROP_OUTPUT_HEIGHT;
+    const ctx = canvas.getContext('2d');
+
+    if (!ctx) throw new Error('Canvas is unavailable in this browser.');
+
+    const targetRatio = CROP_OUTPUT_WIDTH / CROP_OUTPUT_HEIGHT;
+    const imgRatio = img.naturalWidth / img.naturalHeight;
+    const drawW = (imgRatio > targetRatio ? CROP_OUTPUT_HEIGHT * imgRatio : CROP_OUTPUT_WIDTH) * cropZoom.value;
+    const drawH = (imgRatio > targetRatio ? CROP_OUTPUT_HEIGHT : CROP_OUTPUT_WIDTH / imgRatio) * cropZoom.value;
+    const centerX = (CROP_OUTPUT_WIDTH / 2) + ((cropOffsetX.value / 100) * CROP_OUTPUT_WIDTH);
+    const centerY = (CROP_OUTPUT_HEIGHT / 2) + ((cropOffsetY.value / 100) * CROP_OUTPUT_HEIGHT);
+
+    ctx.fillStyle = '#f5f2e8';
+    ctx.fillRect(0, 0, CROP_OUTPUT_WIDTH, CROP_OUTPUT_HEIGHT);
+    ctx.drawImage(img, centerX - (drawW / 2), centerY - (drawH / 2), drawW, drawH);
+
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (result) => (result ? resolve(result) : reject(new Error('Could not export adjusted image.'))),
+        'image/webp',
+        0.9,
+      );
+    });
+
+    const file = new File([blob], `${item.id}.webp`, { type: 'image/webp' });
     const response = await uploadAnnualConferenceWebsiteMerchImage(props.year, item.id, file);
 
     patchCachedItem(response.item);
     notify.success(`Updated image for ${item.name}.`);
+    closeCropper();
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unable to upload merch image.';
-
-    notify.error(message);
+    notify.error(error instanceof Error ? error.message : 'Unable to upload merch image.');
   } finally {
+    cropSaving.value = false;
     busyItemId.value = null;
   }
 }
@@ -326,6 +500,16 @@ async function onToggleFulfilled(order: AnnualConferenceMerchOrder) {
               type="button"
               class="website-merch-slot__remove motion-press"
               :disabled="busyItemId !== null"
+              @click="onAdjustExistingImage(item)"
+            >
+              Adjust
+            </button>
+
+            <button
+              v-if="item.imageUrl"
+              type="button"
+              class="website-merch-slot__remove motion-press"
+              :disabled="busyItemId !== null"
               @click="onClearImage(item)"
             >
               Remove
@@ -434,6 +618,74 @@ async function onToggleFulfilled(order: AnnualConferenceMerchOrder) {
         </li>
       </ul>
     </div>
+    <Teleport to="body">
+      <div
+        v-if="cropTarget && cropSrc"
+        class="merch-crop-backdrop"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="`Adjust photo for ${cropTarget.name}`"
+        @click.self="closeCropper"
+      >
+        <div class="merch-crop-modal">
+          <div class="merch-crop-modal__head">
+            <div>
+              <p class="website-merch-card__eyebrow">Adjust framing</p>
+              <h4>{{ cropTarget.name }}</h4>
+            </div>
+            <button
+              type="button"
+              class="website-merch-slot__remove motion-press"
+              :disabled="cropSaving"
+              @click="closeCropper"
+            >
+              Cancel
+            </button>
+          </div>
+
+          <p class="merch-crop-hint">Drag the photo to reposition. This frame matches the live website card.</p>
+
+          <div
+            ref="cropStageRef"
+            class="merch-crop-stage"
+            :class="{ 'merch-crop-stage--dragging': cropDragging }"
+            @pointerdown="onCropPointerDown"
+            @pointermove="onCropPointerMove"
+            @pointerup="onCropPointerUp"
+            @pointercancel="onCropPointerUp"
+          >
+            <img :src="cropSrc" :alt="cropTarget.name" class="merch-crop-stage__img" :style="cropImageStyle" draggable="false" />
+          </div>
+
+          <div class="merch-crop-controls">
+            <label class="merch-crop-zoom">
+              <span>Zoom</span>
+              <input v-model.number="cropZoom" type="range" min="1" max="3" step="0.02" />
+              <span class="merch-crop-zoom__val">{{ cropZoom.toFixed(1) }}×</span>
+            </label>
+          </div>
+
+          <div class="merch-crop-actions">
+            <button
+              type="button"
+              class="website-merch-slot__remove motion-press"
+              :disabled="cropSaving"
+              @click="resetCrop"
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              class="website-merch-pricing__save motion-press"
+              :disabled="cropSaving"
+              @click="applyAndUploadCrop"
+            >
+              {{ cropSaving ? 'Saving…' : 'Save photo' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </section>
 </template>
 
@@ -579,7 +831,7 @@ async function onToggleFulfilled(order: AnnualConferenceMerchOrder) {
   position: relative;
   display: grid;
   place-items: center;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 4 / 4.5;
   background: #f5f3ee;
   border-bottom: 1px solid var(--border-subtle);
   overflow: hidden;
@@ -895,6 +1147,112 @@ async function onToggleFulfilled(order: AnnualConferenceMerchOrder) {
   .website-merch-pricing__save:hover:not(:disabled) {
     background: #f3d72c;
   }
+}
+
+.merch-crop-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(17, 17, 17, 0.45);
+  backdrop-filter: blur(2px);
+}
+
+.merch-crop-modal {
+  width: min(100%, 420px);
+  border: 2px solid var(--dc-ink, #111111);
+  border-radius: 12px;
+  padding: 1rem;
+  background: var(--dc-paper, #ffffff);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.merch-crop-modal__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.merch-crop-modal__head h4 {
+  margin: 0.15rem 0 0;
+  color: var(--dc-ink, #111111);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.merch-crop-hint {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--dc-gray, #6f6c65);
+}
+
+.merch-crop-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 4.5;
+  overflow: hidden;
+  border: 1px solid var(--dc-border, #d6d2c8);
+  border-radius: 8px;
+  background: #f5f2e8;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.merch-crop-stage--dragging {
+  cursor: grabbing;
+}
+
+.merch-crop-stage__img {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  max-width: none;
+  max-height: none;
+  pointer-events: none;
+  user-select: none;
+}
+
+.merch-crop-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.merch-crop-zoom {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.65rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--dc-gray, #6f6c65);
+}
+
+.merch-crop-zoom input[type='range'] {
+  flex: 1;
+  accent-color: var(--dc-pink, #e8117f);
+}
+
+.merch-crop-zoom__val {
+  min-width: 2.5rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--dc-ink, #111111);
+}
+
+.merch-crop-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--dc-border, #d6d2c8);
 }
 
 @media (max-width: 780px) {
