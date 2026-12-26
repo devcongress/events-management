@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { Context } from 'hono';
 import {
+  DEFAULT_MERCH_PICKUP_LOCATION,
   type MerchOrderItemResponse,
   type MerchPaymentMode,
   type OrganizerMerchOrderResponse,
@@ -167,9 +168,22 @@ export function projectOrganizerMerchOrder(
   };
 }
 
-function buildMerchConfirmationEmail(order: StoredMerchOrder, items: StoredMerchOrderItem[]) {
+function buildMerchConfirmationEmail(
+  order: StoredMerchOrder,
+  items: StoredMerchOrderItem[],
+  pickupLocation = DEFAULT_MERCH_PICKUP_LOCATION,
+) {
   const modePrefix = order.payment_mode === 'test' ? '[TEST] ' : '';
   const subject = `${modePrefix}Your DevCon26 merch order (${order.pickup_code})`;
+  const isCourier = order.fulfillment_method === 'courier';
+  const fulfillmentLabel = isCourier ? 'Courier / rider delivery (buyer-arranged)' : 'Self pickup';
+  const safeLocation = escapeHtml(pickupLocation);
+  const introHtml = isCourier
+    ? `Hi ${escapeHtml(order.buyer_name)}, thank you for ordering DevCon26 merch. Once we confirm your order is ready, you can arrange your own rider (Bolt, Yango, Uber, etc.) to pick it up from <strong>${safeLocation}</strong> using your name and pickup code below. We’ll reach out on your phone number to coordinate handoff.`
+    : `Hi ${escapeHtml(order.buyer_name)}, thank you for ordering DevCon26 merch. Bring your pickup code below to <strong>${safeLocation}</strong> to collect your items. We’ll reach out on your phone number if needed.`;
+  const introText = isCourier
+    ? `Thank you for ordering DevCon26 merch. Once we confirm your order is ready, you can arrange your own rider (Bolt, Yango, Uber, etc.) to pick it up from ${pickupLocation} using your name and pickup code below. We’ll reach out on your phone number to coordinate handoff.`
+    : `Thank you for ordering DevCon26 merch. Bring your pickup code below to ${pickupLocation} to collect your items. We’ll reach out on your phone number if needed.`;
   const itemLinesHtml = items
     .map((item) => {
       const sizeLabel = item.size ? ` · Size ${escapeHtml(item.size)}` : '';
@@ -200,12 +214,13 @@ function buildMerchConfirmationEmail(order: StoredMerchOrder, items: StoredMerch
       <p style="margin:0 0 8px;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#667782;">DevCon26 Accra · Merch Order</p>
       <h1 style="margin:0 0 12px;font-size:22px;line-height:1.25;color:#1f2428;">Payment confirmed</h1>
       <p style="margin:0 0 20px;font-size:15px;line-height:1.5;color:#3d4850;">
-        Hi ${escapeHtml(order.buyer_name)}, thank you for ordering DevCon26 merch. Bring your pickup code below to the merch desk at DevCon26 Accra to collect your items.
+        ${introHtml}
       </p>
 
       <div style="margin:0 0 22px;padding:16px;background:#f5f3ee;border:1px solid #dfd9cc;border-radius:8px;text-align:center;">
         <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#667782;margin-bottom:6px;">Pickup Code</div>
         <div style="font-size:24px;font-weight:800;letter-spacing:0.08em;color:#1f2428;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">${escapeHtml(order.pickup_code)}</div>
+        <div style="margin-top:8px;font-size:12px;color:#53626c;">${escapeHtml(fulfillmentLabel)} · ${safeLocation}</div>
       </div>
 
       <table style="width:100%;border-collapse:collapse;margin-bottom:16px;">
@@ -227,6 +242,8 @@ function buildMerchConfirmationEmail(order: StoredMerchOrder, items: StoredMerch
       </table>
 
       <p style="margin:18px 0 0;font-size:12px;line-height:1.5;color:#667782;">
+        Fulfillment: ${escapeHtml(fulfillmentLabel)}<br />
+        Pickup location: ${safeLocation}<br />
         Reference: ${escapeHtml(order.reference)}<br />
         Phone on order: ${escapeHtml(order.buyer_phone)}
       </p>
@@ -238,9 +255,11 @@ function buildMerchConfirmationEmail(order: StoredMerchOrder, items: StoredMerch
     `DevCon26 Accra — Merch Order Confirmed`,
     ``,
     `Hi ${order.buyer_name},`,
-    `Thank you for ordering DevCon26 merch. Show your pickup code at the DevCon26 merch desk to collect your items.`,
+    introText,
     ``,
     `Pickup Code: ${order.pickup_code}`,
+    `Fulfillment: ${fulfillmentLabel}`,
+    `Pickup Location: ${pickupLocation}`,
     ``,
     `Items:`,
     itemLinesText,
@@ -268,7 +287,10 @@ async function sendMerchConfirmationEmailBestEffort(
   if (!apiKey) return false;
 
   try {
-    const content = buildMerchConfirmationEmail(order, items);
+    const repository = createAnnualConferenceWebsiteMerchRepository(c);
+    const settings = await repository.get(order.edition_id, 2026).catch(() => null);
+    const pickupLocation = settings?.pickupLocation?.trim() || DEFAULT_MERCH_PICKUP_LOCATION;
+    const content = buildMerchConfirmationEmail(order, items, pickupLocation);
 
     await sendResendAttachedEmail({
       apiKey,
@@ -283,7 +305,6 @@ async function sendMerchConfirmationEmailBestEffort(
     });
 
     const sentAt = new Date().toISOString();
-    const repository = createAnnualConferenceWebsiteMerchRepository(c);
 
     await repository.markConfirmationEmailSent(order.id, sentAt);
 
