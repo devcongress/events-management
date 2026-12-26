@@ -230,6 +230,13 @@ export function registerAnnualConferenceWebsiteMerchRoutes(app: Hono<AppBindings
       const quote = managedCheckoutProcessingFeeQuote(subtotalMinor, paymentSettings.processingFeeRateBasisPoints);
       const reference = generateMerchPaymentReference(paymentSettings.paymentMode);
       const pickupCode = generateMerchPickupCode();
+      const whatsappDifferent = Boolean(
+        parsed.data.buyer_whatsapp
+        && parsed.data.buyer_whatsapp.replace(/\s+/g, '') !== parsed.data.buyer_phone.replace(/\s+/g, ''),
+      );
+      const formattedBuyerPhone = whatsappDifferent
+        ? `${parsed.data.buyer_phone} (WhatsApp: ${parsed.data.buyer_whatsapp})`
+        : parsed.data.buyer_phone;
       const pendingOrder: StoredMerchOrder = {
         id: orderId,
         edition_id: edition.id,
@@ -241,7 +248,7 @@ export function registerAnnualConferenceWebsiteMerchRoutes(app: Hono<AppBindings
         fulfillment_method: parsed.data.fulfillment_method,
         buyer_name: parsed.data.buyer_name,
         buyer_email: parsed.data.buyer_email,
-        buyer_phone: parsed.data.buyer_phone,
+        buyer_phone: formattedBuyerPhone,
         subtotal_minor: subtotalMinor,
         processing_fee_minor: quote.processing_fee_minor,
         total_minor: quote.amount_minor,
@@ -272,6 +279,7 @@ export function registerAnnualConferenceWebsiteMerchRoutes(app: Hono<AppBindings
           buyer_name: parsed.data.buyer_name,
           buyer_email: parsed.data.buyer_email,
           buyer_phone: parsed.data.buyer_phone,
+          buyer_whatsapp: parsed.data.buyer_whatsapp ?? parsed.data.buyer_phone,
           items: orderItems.map((item) => ({
             item_id: item.item_id,
             item_name: item.item_name,

@@ -248,6 +248,7 @@ export const merchCheckoutInitializeSchema = z.object({
   buyer_name: z.string().trim().min(1).max(120).regex(/^[^\u0000-\u001f\u007f]+$/),
   buyer_email: z.string().trim().toLowerCase().email().max(254),
   buyer_phone: z.string().trim().min(6).max(32).regex(/^[^\u0000-\u001f\u007f]+$/),
+  buyer_whatsapp: z.string().trim().min(6).max(32).regex(/^[^\u0000-\u001f\u007f]+$/).optional(),
   fulfillment_method: z.enum(['pickup', 'courier']).optional().default('pickup'),
   items: z.array(merchCheckoutItemSchema).min(1).max(20),
 }).strict();
