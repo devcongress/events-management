@@ -126,6 +126,7 @@ export function projectPublicMerchReceipt(
     reference: order.reference,
     pickup_code: order.pickup_code,
     payment_mode: order.payment_mode,
+    fulfillment_method: order.fulfillment_method === 'courier' ? 'courier' : 'pickup',
     buyer_name: order.buyer_name,
     buyer_email: order.buyer_email,
     buyer_phone: order.buyer_phone,
@@ -149,6 +150,7 @@ export function projectOrganizerMerchOrder(
     pickupCode: order.pickup_code,
     paymentMode: order.payment_mode,
     status: order.status,
+    fulfillmentMethod: order.fulfillment_method === 'courier' ? 'courier' : 'pickup',
     buyerName: order.buyer_name,
     buyerEmail: order.buyer_email,
     buyerPhone: order.buyer_phone,
@@ -386,6 +388,7 @@ export async function confirmMerchOrderPayment(
     await dispatchTelegramMerchPaidInBackground(c, {
       pickupCode: paidOrder.pickup_code,
       paymentMode: paidOrder.payment_mode,
+      fulfillmentMethod: paidOrder.fulfillment_method === 'courier' ? 'courier' : 'pickup',
       subtotalMinor: paidOrder.subtotal_minor,
       totalMinor: paidOrder.total_minor,
       occurredAt: paidOrder.paid_at ?? paidAt,

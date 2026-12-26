@@ -51,6 +51,8 @@ const CROP_OUTPUT_WIDTH = 960;
 const CROP_OUTPUT_HEIGHT = 1080;
 
 const itemDrafts = reactive<Record<string, { priceText: string; availableForSale: boolean }>>({});
+const pickupLocationDraft = ref('Accra Digital Center');
+const savingPickupLocation = ref(false);
 
 const merchQuery = useQuery({
   queryKey: computed(() => queryKeys.annualConferenceWebsiteMerch(props.year)),
@@ -83,6 +85,39 @@ const toggleMutation = useMutation({
 const isVisible = computed(() => merchQuery.data.value?.visible === true);
 const isBusy = computed(() => merchQuery.isLoading.value || toggleMutation.isPending.value);
 const items = computed<AnnualConferenceWebsiteMerchItem[]>(() => merchQuery.data.value?.items ?? []);
+
+watch(
+  () => merchQuery.data.value?.pickupLocation,
+  (nextLocation) => {
+    if (typeof nextLocation === 'string' && nextLocation.trim()) {
+      pickupLocationDraft.value = nextLocation.trim();
+    }
+  },
+  { immediate: true },
+);
+
+async function onSavePickupLocation() {
+  const trimmed = pickupLocationDraft.value.trim();
+
+  if (trimmed.length < 2 || savingPickupLocation.value) {
+    notify.error('Enter a pickup location (at least 2 characters).');
+
+    return;
+  }
+
+  savingPickupLocation.value = true;
+  try {
+    const response = await updateAnnualConferenceWebsiteMerch(props.year, { pickupLocation: trimmed });
+
+    queryClient.setQueryData(queryKeys.annualConferenceWebsiteMerch(props.year), response);
+    pickupLocationDraft.value = response.pickupLocation;
+    notify.success('Pickup location updated.');
+  } catch (error) {
+    notify.error(error instanceof Error ? error.message : 'Unable to save pickup location.');
+  } finally {
+    savingPickupLocation.value = false;
+  }
+}
 const paidOrders = computed<AnnualConferenceMerchOrder[]>(() => (
   (ordersQuery.data.value?.orders ?? []).filter((order) => order.status === 'paid')
 ));
@@ -464,6 +499,30 @@ async function onToggleFulfilled(order: AnnualConferenceMerchOrder) {
       </div>
     </div>
 
+    <form class="website-merch-location" @submit.prevent="onSavePickupLocation">
+      <label class="website-merch-location__field">
+        <span class="website-merch-pricing__label">Pickup location</span>
+        <span class="website-merch-location__hint">Shown to buyers choosing self pickup or arranging their own rider (Bolt, Yango, Uber).</span>
+        <div class="website-merch-location__row">
+          <input
+            v-model="pickupLocationDraft"
+            type="text"
+            maxlength="160"
+            placeholder="Accra Digital Center"
+            class="app-form-control website-merch-location__input"
+            :disabled="savingPickupLocation"
+          />
+          <button
+            type="submit"
+            class="website-merch-pricing__save motion-press"
+            :disabled="savingPickupLocation"
+          >
+            {{ savingPickupLocation ? 'Saving…' : 'Save location' }}
+          </button>
+        </div>
+      </label>
+    </form>
+
     <div v-if="items.length" class="website-merch-grid" aria-label="Website merch items">
       <article v-for="item in items" :key="item.id" class="website-merch-slot">
         <div class="website-merch-slot__preview">
@@ -810,6 +869,38 @@ async function onToggleFulfilled(order: AnnualConferenceMerchOrder) {
 
 .website-merch-switch--on .website-merch-switch__thumb {
   transform: translateX(22px);
+}
+
+.website-merch-location {
+  padding: 0.9rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--dc-paper, #ffffff);
+}
+
+.website-merch-location__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.website-merch-location__hint {
+  font-size: 0.78rem;
+  color: var(--dc-gray, #6f6c65);
+}
+
+.website-merch-location__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.2rem;
+}
+
+.website-merch-location__input {
+  flex: 1;
+  min-width: 220px;
+  min-height: 36px;
 }
 
 .website-merch-grid {
@@ -1256,7 +1347,39 @@ async function onToggleFulfilled(order: AnnualConferenceMerchOrder) {
 }
 
 @media (max-width: 780px) {
-  .website-merch-grid {
+  .website-merch-location {
+  padding: 0.9rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--dc-paper, #ffffff);
+}
+
+.website-merch-location__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.website-merch-location__hint {
+  font-size: 0.78rem;
+  color: var(--dc-gray, #6f6c65);
+}
+
+.website-merch-location__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.2rem;
+}
+
+.website-merch-location__input {
+  flex: 1;
+  min-width: 220px;
+  min-height: 36px;
+}
+
+.website-merch-grid {
     grid-template-columns: 1fr;
   }
 }

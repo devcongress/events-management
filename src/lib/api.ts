@@ -1404,6 +1404,7 @@ export interface AnnualConferenceWebsiteMerchItem {
 export interface AnnualConferenceWebsiteMerchResponse {
   year: number;
   visible: boolean;
+  pickupLocation: string;
   updatedAt: string | null;
   updatedBy: string | null;
   items: AnnualConferenceWebsiteMerchItem[];
@@ -1425,6 +1426,7 @@ export interface AnnualConferenceMerchOrder {
   pickupCode: string;
   paymentMode: 'live' | 'test';
   status: 'pending' | 'paid' | 'failed';
+  fulfillmentMethod?: 'pickup' | 'courier';
   buyerName: string;
   buyerEmail: string;
   buyerPhone: string;
@@ -1452,14 +1454,19 @@ export function fetchAnnualConferenceWebsiteMerch(year: string) {
   );
 }
 
-export function updateAnnualConferenceWebsiteMerch(year: string, visible: boolean) {
+export function updateAnnualConferenceWebsiteMerch(
+  year: string,
+  payload: boolean | { visible?: boolean; pickupLocation?: string },
+) {
+  const body = typeof payload === 'boolean' ? { visible: payload } : payload;
+
   return fetchJson<AnnualConferenceWebsiteMerchResponse>(
     `/api/annual-conference/${encodeURIComponent(year)}/website-merch`,
     {
       method: 'PUT',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ visible }),
+      body: JSON.stringify(body),
     },
   );
 }

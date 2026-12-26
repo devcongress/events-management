@@ -374,6 +374,9 @@ function refreshOrders() {
                     <td>
                       <code class="merch-code">{{ order.pickupCode }}</code>
                       <span v-if="order.paymentMode === 'test'" class="merch-mode-pill">Test</span>
+                      <p class="mt-1 text-[11px] font-medium text-dc-gray">
+                        {{ order.fulfillmentMethod === 'courier' ? 'Courier (buyer-arranged)' : 'Self pickup' }}
+                      </p>
                     </td>
                     <td>
                       <p class="font-semibold text-dc-ink">{{ order.buyerName }}</p>
@@ -441,6 +444,9 @@ function refreshOrders() {
                 <div>
                   <p class="text-sm font-semibold text-dc-ink">{{ order.buyerName }}</p>
                   <p class="text-xs text-dc-gray">{{ order.buyerEmail }} · {{ order.buyerPhone }}</p>
+                  <p class="mt-1 text-[11px] font-medium text-dc-gray">
+                    {{ order.fulfillmentMethod === 'courier' ? 'Courier (buyer-arranged)' : 'Self pickup' }}
+                  </p>
                 </div>
 
                 <ul class="space-y-0.5 text-xs text-dc-ink">

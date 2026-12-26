@@ -102,6 +102,7 @@ export function registerAnnualConferenceWebsiteMerchRoutes(app: Hono<AppBindings
       const payload: PublicWebsiteMerchResponse = {
         year,
         visible: state.visible,
+        pickupLocation: state.pickupLocation,
         updatedAt: state.updatedAt,
         paymentMode: paymentSettings.paymentMode,
         processingFeeRateBasisPoints: paymentSettings.processingFeeRateBasisPoints,
@@ -237,6 +238,7 @@ export function registerAnnualConferenceWebsiteMerchRoutes(app: Hono<AppBindings
         pickup_code: pickupCode,
         payment_mode: paymentSettings.paymentMode,
         status: 'pending',
+        fulfillment_method: parsed.data.fulfillment_method,
         buyer_name: parsed.data.buyer_name,
         buyer_email: parsed.data.buyer_email,
         buyer_phone: parsed.data.buyer_phone,
@@ -266,6 +268,7 @@ export function registerAnnualConferenceWebsiteMerchRoutes(app: Hono<AppBindings
         metadata: {
           kind: 'devcon26_merch',
           pickup_code: pickupCode,
+          fulfillment_method: parsed.data.fulfillment_method,
           buyer_name: parsed.data.buyer_name,
           buyer_email: parsed.data.buyer_email,
           buyer_phone: parsed.data.buyer_phone,
@@ -411,6 +414,7 @@ export function registerAnnualConferenceWebsiteMerchRoutes(app: Hono<AppBindings
       const payload: OrganizerWebsiteMerchResponse = {
         year,
         visible: state.visible,
+        pickupLocation: state.pickupLocation,
         updatedAt: state.updatedAt,
         updatedBy: state.updatedBy,
         items,
@@ -442,7 +446,7 @@ export function registerAnnualConferenceWebsiteMerchRoutes(app: Hono<AppBindings
     const parsed = websiteMerchVisibilitySchema.safeParse(rawBody);
 
     if (!parsed.success) {
-      return c.json({ error: parsed.error.issues[0]?.message ?? 'Provide a boolean visible field.' }, 400);
+      return c.json({ error: parsed.error.issues[0]?.message ?? 'Provide visible or pickupLocation.' }, 400);
     }
 
     try {
@@ -452,7 +456,16 @@ export function registerAnnualConferenceWebsiteMerchRoutes(app: Hono<AppBindings
 
       const actor = await sessionActorEmail(c);
       const repository = createAnnualConferenceWebsiteMerchRepository(c);
-      const state = await repository.setVisibility(edition.id, year, parsed.data.visible, actor);
+      const existingState = await repository.get(edition.id, year);
+      const nextVisible = parsed.data.visible ?? existingState.visible;
+      const nextPickupLocation = parsed.data.pickupLocation ?? existingState.pickupLocation;
+      const state = await repository.setVisibility(
+        edition.id,
+        year,
+        nextVisible,
+        actor,
+        nextPickupLocation,
+      );
       const rawItems = await repository.listItems(edition.id);
       const origin = publicApiOriginFor(c);
       const items = rawItems.map((row) => projectPublicWebsiteMerchItem(row, origin));
@@ -464,12 +477,14 @@ export function registerAnnualConferenceWebsiteMerchRoutes(app: Hono<AppBindings
         metadata: {
           edition_year: year,
           visible: state.visible,
+          pickup_location: state.pickupLocation,
         },
       }).catch(() => undefined);
 
       const payload: OrganizerWebsiteMerchResponse = {
         year,
         visible: state.visible,
+        pickupLocation: state.pickupLocation,
         updatedAt: state.updatedAt,
         updatedBy: state.updatedBy,
         items,

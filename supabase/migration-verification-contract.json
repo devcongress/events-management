@@ -9264,6 +9264,30 @@
           ]
         }
       ]
+    },
+    {
+      "file": "20261226070000_annual_conference_merch_fulfillment.sql",
+      "sha256": "f24b2eb6dcbc13b8af3f64468860216831f94a7834002790d59b9b32e8f7c647",
+      "checks": [
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_editions",
+          "name": "website_merch_pickup_location",
+          "type": "text",
+          "notNull": true,
+          "defaultExpression": "'Accra Digital Center'::text"
+        },
+        {
+          "kind": "column",
+          "schema": "public",
+          "table": "annual_conference_merch_orders",
+          "name": "fulfillment_method",
+          "type": "text",
+          "notNull": true,
+          "defaultExpression": "'pickup'::text"
+        }
+      ]
     }
   ]
 }

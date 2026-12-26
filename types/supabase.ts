@@ -511,6 +511,7 @@ export interface Database {
           keynote_note: string | null;
           task_creator_email: string;
           website_merch_visible: boolean;
+          website_merch_pickup_location: string;
           website_merch_updated_at: string | null;
           website_merch_updated_by: string | null;
           check_in_override_open: boolean;
@@ -530,6 +531,7 @@ export interface Database {
           keynote_note?: string | null;
           task_creator_email: string;
           website_merch_visible?: boolean;
+          website_merch_pickup_location?: string;
           website_merch_updated_at?: string | null;
           website_merch_updated_by?: string | null;
           check_in_override_open?: boolean;
@@ -549,6 +551,7 @@ export interface Database {
           keynote_note?: string | null;
           task_creator_email?: string;
           website_merch_visible?: boolean;
+          website_merch_pickup_location?: string;
           website_merch_updated_at?: string | null;
           website_merch_updated_by?: string | null;
           check_in_override_open?: boolean;
@@ -620,6 +623,7 @@ export interface Database {
           pickup_code: string;
           payment_mode: 'test' | 'live';
           status: 'pending' | 'paid' | 'failed';
+          fulfillment_method: 'pickup' | 'courier';
           buyer_name: string;
           buyer_email: string;
           buyer_phone: string;
@@ -644,6 +648,7 @@ export interface Database {
           pickup_code: string;
           payment_mode: 'test' | 'live';
           status?: 'pending' | 'paid' | 'failed';
+          fulfillment_method?: 'pickup' | 'courier';
           buyer_name: string;
           buyer_email: string;
           buyer_phone: string;
@@ -668,6 +673,7 @@ export interface Database {
           pickup_code?: string;
           payment_mode?: 'test' | 'live';
           status?: 'pending' | 'paid' | 'failed';
+          fulfillment_method?: 'pickup' | 'courier';
           buyer_name?: string;
           buyer_email?: string;
           buyer_phone?: string;

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Context } from 'hono';
 import { DEVCON26_SOCIAL_CARD_BUCKET } from '@/lib/annual-conference-social-cards';
 import {
+  DEFAULT_MERCH_PICKUP_LOCATION,
   DEVCON26_DEFAULT_WEBSITE_MERCH_ITEMS,
   PUBLIC_WEBSITE_MERCH_PATH,
   WEBSITE_MERCH_SHIRT_SIZES,
@@ -28,6 +29,7 @@ interface MockWebsiteMerchRecord {
   edition_id: string;
   year: number;
   visible: boolean;
+  pickup_location?: string | null;
   updated_at: string | null;
   updated_by: string | null;
 }
@@ -40,6 +42,7 @@ interface MockMerchImageBlob {
 
 interface EditionMerchRow {
   website_merch_visible?: boolean | null;
+  website_merch_pickup_location?: string | null;
   website_merch_updated_at?: string | null;
   website_merch_updated_by?: string | null;
 }
@@ -250,6 +253,7 @@ export function createAnnualConferenceWebsiteMerchRepository(c?: Context<AppBind
 
         return {
           visible: found?.visible === true,
+          pickupLocation: found?.pickup_location?.trim() || DEFAULT_MERCH_PICKUP_LOCATION,
           updatedAt: found?.updated_at ?? null,
           updatedBy: found?.updated_by ?? null,
         };
@@ -258,12 +262,34 @@ export function createAnnualConferenceWebsiteMerchRepository(c?: Context<AppBind
       const supabase = getSupabaseAdminClient(c);
       const { data, error } = await supabase
         .from('annual_conference_editions')
-        .select('website_merch_visible, website_merch_updated_at, website_merch_updated_by')
+        .select('website_merch_visible, website_merch_pickup_location, website_merch_updated_at, website_merch_updated_by')
         .eq('id', editionId)
         .eq('year', year)
         .maybeSingle();
 
       if (error) {
+        if (error.message.includes('website_merch_pickup_location')) {
+          const fallback = await supabase
+            .from('annual_conference_editions')
+            .select('website_merch_visible, website_merch_updated_at, website_merch_updated_by')
+            .eq('id', editionId)
+            .eq('year', year)
+            .maybeSingle();
+
+          if (fallback.error) {
+            throw new Error(`Unable to load website merch visibility: ${fallback.error.message}`);
+          }
+
+          const row = fallback.data as EditionMerchRow | null;
+
+          return {
+            visible: row?.website_merch_visible === true,
+            pickupLocation: DEFAULT_MERCH_PICKUP_LOCATION,
+            updatedAt: row?.website_merch_updated_at ?? null,
+            updatedBy: row?.website_merch_updated_by ?? null,
+          };
+        }
+
         throw new Error(`Unable to load website merch visibility: ${error.message}`);
       }
 
@@ -271,6 +297,7 @@ export function createAnnualConferenceWebsiteMerchRepository(c?: Context<AppBind
 
       return {
         visible: row?.website_merch_visible === true,
+        pickupLocation: row?.website_merch_pickup_location?.trim() || DEFAULT_MERCH_PICKUP_LOCATION,
         updatedAt: row?.website_merch_updated_at ?? null,
         updatedBy: row?.website_merch_updated_by ?? null,
       };
@@ -281,21 +308,26 @@ export function createAnnualConferenceWebsiteMerchRepository(c?: Context<AppBind
       year: number,
       visible: boolean,
       actorEmail: string,
+      pickupLocation?: string,
     ): Promise<WebsiteMerchVisibilityState> {
       const updatedAt = new Date().toISOString();
+      const nextLocation = pickupLocation?.trim() || undefined;
 
       if (!useSupabase) {
         return updateData<MockWebsiteMerchRecord, WebsiteMerchVisibilityState>(
           MOCK_MERCH_SETTINGS_FILE,
           (records) => {
+            const index = records.findIndex((record) => record.edition_id === editionId && record.year === year);
+            const currentLocation = index >= 0 ? (records[index]?.pickup_location?.trim() || DEFAULT_MERCH_PICKUP_LOCATION) : DEFAULT_MERCH_PICKUP_LOCATION;
+            const resolvedLocation = nextLocation ?? currentLocation;
             const nextRecord: MockWebsiteMerchRecord = {
               edition_id: editionId,
               year,
               visible,
+              pickup_location: resolvedLocation,
               updated_at: updatedAt,
               updated_by: actorEmail,
             };
-            const index = records.findIndex((record) => record.edition_id === editionId && record.year === year);
             const data = [...records];
 
             if (index >= 0) data[index] = nextRecord;
@@ -305,6 +337,7 @@ export function createAnnualConferenceWebsiteMerchRepository(c?: Context<AppBind
               data,
               result: {
                 visible,
+                pickupLocation: resolvedLocation,
                 updatedAt,
                 updatedBy: actorEmail,
               },
@@ -314,16 +347,27 @@ export function createAnnualConferenceWebsiteMerchRepository(c?: Context<AppBind
       }
 
       const supabase = getSupabaseAdminClient(c);
+      const updatePayload: {
+        website_merch_visible: boolean;
+        website_merch_updated_at: string;
+        website_merch_updated_by: string;
+        website_merch_pickup_location?: string;
+      } = {
+        website_merch_visible: visible,
+        website_merch_updated_at: updatedAt,
+        website_merch_updated_by: actorEmail,
+      };
+
+      if (nextLocation !== undefined) {
+        updatePayload.website_merch_pickup_location = nextLocation;
+      }
+
       const { data, error } = await supabase
         .from('annual_conference_editions')
-        .update({
-          website_merch_visible: visible,
-          website_merch_updated_at: updatedAt,
-          website_merch_updated_by: actorEmail,
-        })
+        .update(updatePayload)
         .eq('id', editionId)
         .eq('year', year)
-        .select('website_merch_visible, website_merch_updated_at, website_merch_updated_by')
+        .select('website_merch_visible, website_merch_pickup_location, website_merch_updated_at, website_merch_updated_by')
         .single();
 
       if (error) {
@@ -334,6 +378,7 @@ export function createAnnualConferenceWebsiteMerchRepository(c?: Context<AppBind
 
       return {
         visible: row.website_merch_visible === true,
+        pickupLocation: row.website_merch_pickup_location?.trim() || DEFAULT_MERCH_PICKUP_LOCATION,
         updatedAt: row.website_merch_updated_at ?? updatedAt,
         updatedBy: row.website_merch_updated_by ?? actorEmail,
       };

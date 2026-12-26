@@ -101,6 +101,7 @@ export async function dispatchTelegramPurchases(c: Context): Promise<void> {
 
 export function telegramMerchPaidMessage(input: {
   pickupCode: string;
+  fulfillmentMethod?: 'pickup' | 'courier';
   subtotalMinor: number;
   totalMinor: number;
   occurredAt: string;
@@ -108,6 +109,7 @@ export function telegramMerchPaidMessage(input: {
 }): string {
   const money = (value: number) => `GH₵${(value / 100).toFixed(2)}`;
   const unitCount = input.items.reduce((sum, item) => sum + item.quantity, 0);
+  const fulfillmentLabel = input.fulfillmentMethod === 'courier' ? 'Courier (buyer-arranged)' : 'Self pickup';
   const itemSummary = input.items
     .map((item) => {
       const size = item.size ? ` (${item.size})` : '';
@@ -125,7 +127,7 @@ export function telegramMerchPaidMessage(input: {
     timeZone: 'GMT',
   }).format(new Date(input.occurredAt)).replace(',', ' ·');
 
-  return `🛍 <b>Merch order paid</b>\nDevCon26 · ${unitCount} ${unitCount === 1 ? 'item' : 'items'} · <code>${input.pickupCode}</code>\n\n${itemSummary}\n\n<b>${money(input.totalMinor)} paid</b>\nSubtotal · ${money(input.subtotalMinor)}\n\n<i>${date} GMT</i>\n<a href="https://em.devcongress.org/organizer-console/annual-conference/2026/merch">View in Merch →</a>`;
+  return `🛍 <b>Merch order paid</b>\nDevCon26 · ${unitCount} ${unitCount === 1 ? 'item' : 'items'} · <code>${input.pickupCode}</code>\n${fulfillmentLabel}\n\n${itemSummary}\n\n<b>${money(input.totalMinor)} paid</b>\nSubtotal · ${money(input.subtotalMinor)}\n\n<i>${date} GMT</i>\n<a href="https://em.devcongress.org/organizer-console/annual-conference/2026/merch">View in Merch →</a>`;
 }
 
 export async function dispatchTelegramMerchPaid(
@@ -133,6 +135,7 @@ export async function dispatchTelegramMerchPaid(
   input: {
     pickupCode: string;
     paymentMode: 'live' | 'test';
+    fulfillmentMethod?: 'pickup' | 'courier';
     subtotalMinor: number;
     totalMinor: number;
     occurredAt: string;
@@ -165,6 +168,7 @@ export async function dispatchTelegramMerchPaidInBackground(
   input: {
     pickupCode: string;
     paymentMode: 'live' | 'test';
+    fulfillmentMethod?: 'pickup' | 'courier';
     subtotalMinor: number;
     totalMinor: number;
     occurredAt: string;

@@ -15,10 +15,12 @@ export const WEBSITE_MERCH_ITEM_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 export const MERCH_PAYMENT_REFERENCE_PATTERN = /^devcon26-merch-(?:test|live)-[a-f0-9]{32}$/;
 export const WEBSITE_MERCH_SHIRT_SIZES = ['S', 'M', 'L', 'XL', '2XL'] as const;
 
+export const DEFAULT_MERCH_PICKUP_LOCATION = 'Accra Digital Center';
 export type WebsiteMerchItemKind = 'shirt' | 'tote';
 export type WebsiteMerchShirtSize = typeof WEBSITE_MERCH_SHIRT_SIZES[number];
 export type MerchPaymentMode = 'live' | 'test';
 export type MerchOrderStatus = 'pending' | 'paid' | 'failed';
+export type MerchFulfillmentMethod = 'pickup' | 'courier';
 
 export function isMerchCheckoutRequest(path: string, method: string): boolean {
   return method === 'POST' && (
@@ -101,6 +103,7 @@ export interface PublicWebsiteMerchItem {
 
 export interface WebsiteMerchVisibilityState {
   visible: boolean;
+  pickupLocation: string;
   updatedAt: string | null;
   updatedBy: string | null;
 }
@@ -108,6 +111,7 @@ export interface WebsiteMerchVisibilityState {
 export interface PublicWebsiteMerchResponse {
   year: number;
   visible: boolean;
+  pickupLocation: string;
   updatedAt: string | null;
   paymentMode: MerchPaymentMode;
   processingFeeRateBasisPoints: number;
@@ -118,6 +122,7 @@ export interface PublicWebsiteMerchResponse {
 export interface OrganizerWebsiteMerchResponse {
   year: number;
   visible: boolean;
+  pickupLocation: string;
   updatedAt: string | null;
   updatedBy: string | null;
   items: PublicWebsiteMerchItem[];
@@ -131,6 +136,7 @@ export interface StoredMerchOrder {
   pickup_code: string;
   payment_mode: MerchPaymentMode;
   status: MerchOrderStatus;
+  fulfillment_method?: MerchFulfillmentMethod;
   buyer_name: string;
   buyer_email: string;
   buyer_phone: string;
@@ -176,6 +182,7 @@ export interface PublicMerchOrderReceiptResponse {
   reference: string;
   pickup_code: string;
   payment_mode: MerchPaymentMode;
+  fulfillment_method: MerchFulfillmentMethod;
   buyer_name: string;
   buyer_email: string;
   buyer_phone: string;
@@ -194,6 +201,7 @@ export interface OrganizerMerchOrderResponse {
   pickupCode: string;
   paymentMode: MerchPaymentMode;
   status: MerchOrderStatus;
+  fulfillmentMethod: MerchFulfillmentMethod;
   buyerName: string;
   buyerEmail: string;
   buyerPhone: string;
@@ -210,8 +218,12 @@ export interface OrganizerMerchOrderResponse {
 }
 
 export const websiteMerchVisibilitySchema = z.object({
-  visible: z.boolean(),
-}).strict();
+  visible: z.boolean().optional(),
+  pickupLocation: z.string().trim().min(2).max(160).optional(),
+}).strict().refine(
+  (value) => value.visible !== undefined || value.pickupLocation !== undefined,
+  { message: 'Provide visible or pickupLocation.' },
+);
 
 export const websiteMerchItemUpdateSchema = z.object({
   priceMinor: z.number().int().min(0).max(100_000_000).nullable(),
@@ -236,6 +248,7 @@ export const merchCheckoutInitializeSchema = z.object({
   buyer_name: z.string().trim().min(1).max(120).regex(/^[^\u0000-\u001f\u007f]+$/),
   buyer_email: z.string().trim().toLowerCase().email().max(254),
   buyer_phone: z.string().trim().min(6).max(32).regex(/^[^\u0000-\u001f\u007f]+$/),
+  fulfillment_method: z.enum(['pickup', 'courier']).optional().default('pickup'),
   items: z.array(merchCheckoutItemSchema).min(1).max(20),
 }).strict();
 
