@@ -27,7 +27,6 @@ const queryClient = useQueryClient();
 const year = computed(() => String(route.params.year ?? ACTIVE_ANNUAL_CONFERENCE_EDITION.year));
 const activeSection = ref<MerchSection>(route.query.section === 'catalog' ? 'catalog' : 'orders');
 const statusFilter = ref<StatusFilter>('paid');
-const searchQuery = ref('');
 const fulfillingOrderId = ref<string | null>(null);
 
 const publicMerchUrl = computed(() => `https://devcongress.org/devcon/${year.value}#merch`);
@@ -86,8 +85,6 @@ const ordersQuery = useQuery({
 const allOrders = computed<AnnualConferenceMerchOrder[]>(() => ordersQuery.data.value?.orders ?? []);
 const livePaidOrders = computed(() => allOrders.value.filter((order) => order.status === 'paid' && order.paymentMode === 'live'));
 const allPaidOrders = computed(() => allOrders.value.filter((order) => order.status === 'paid'));
-const pendingOrdersCount = computed(() => allOrders.value.filter((order) => order.status === 'pending').length);
-const failedOrdersCount = computed(() => allOrders.value.filter((order) => order.status === 'failed').length);
 const testPaidCount = computed(() => allOrders.value.filter((order) => order.status === 'paid' && order.paymentMode === 'test').length);
 
 const liveRevenueSubtotalMinor = computed(() => (
@@ -105,30 +102,9 @@ const pendingPickupCount = computed(() => (
   allPaidOrders.value.filter((order) => !order.fulfilledAt).length
 ));
 
-const filteredOrders = computed(() => {
-  const query = searchQuery.value.trim().toLowerCase();
-
-  return allOrders.value.filter((order) => {
-    if (statusFilter.value !== 'all' && order.status !== statusFilter.value) {
-      return false;
-    }
-
-    if (!query) return true;
-
-    const haystack = [
-      order.pickupCode,
-      order.reference,
-      order.buyerName,
-      order.buyerEmail,
-      order.buyerPhone,
-      ...order.items.map((item) => `${item.item_name} ${item.size ?? ''}`),
-    ]
-      .join(' ')
-      .toLowerCase();
-
-    return haystack.includes(query);
-  });
-});
+const filteredOrders = computed(() => allOrders.value.filter((order) => (
+  statusFilter.value === 'all' || order.status === statusFilter.value
+)));
 
 function formatGhs(minor: number): string {
   return `GH₵${(minor / 100).toLocaleString('en-GH', {
@@ -301,7 +277,6 @@ function refreshOrders() {
           >
             <span class="underline-section-tab__content">
               <span>Orders</span>
-              <span class="merch-tab-badge">{{ allPaidOrders.length }}</span>
             </span>
           </button>
 
@@ -319,52 +294,39 @@ function refreshOrders() {
         </nav>
 
         <section v-if="activeSection === 'orders'" class="space-y-4" aria-labelledby="merch-orders-heading">
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Filter merch orders by status">
-              <button
-                type="button"
-                class="merch-filter merch-press"
-                :class="{ 'merch-filter--active': statusFilter === 'paid' }"
-                @click="statusFilter = 'paid'"
-              >
-                Paid <span class="merch-filter__count">{{ allPaidOrders.length }}</span>
-              </button>
-              <button
-                type="button"
-                class="merch-filter merch-press"
-                :class="{ 'merch-filter--active': statusFilter === 'pending' }"
-                @click="statusFilter = 'pending'"
-              >
-                Pending <span class="merch-filter__count">{{ pendingOrdersCount }}</span>
-              </button>
-              <button
-                type="button"
-                class="merch-filter merch-press"
-                :class="{ 'merch-filter--active': statusFilter === 'failed' }"
-                @click="statusFilter = 'failed'"
-              >
-                Failed <span class="merch-filter__count">{{ failedOrdersCount }}</span>
-              </button>
-              <button
-                type="button"
-                class="merch-filter merch-press"
-                :class="{ 'merch-filter--active': statusFilter === 'all' }"
-                @click="statusFilter = 'all'"
-              >
-                All <span class="merch-filter__count">{{ allOrders.length }}</span>
-              </button>
-            </div>
-
-            <div class="w-full sm:w-auto">
-              <label class="sr-only" for="merch-orders-search">Search merch orders</label>
-              <input
-                id="merch-orders-search"
-                v-model="searchQuery"
-                type="search"
-                class="app-form-control merch-search"
-                placeholder="Search buyer, pickup code, phone…"
-              />
-            </div>
+          <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Filter merch orders by status">
+            <button
+              type="button"
+              class="merch-filter merch-press"
+              :class="{ 'merch-filter--active': statusFilter === 'paid' }"
+              @click="statusFilter = 'paid'"
+            >
+              Paid
+            </button>
+            <button
+              type="button"
+              class="merch-filter merch-press"
+              :class="{ 'merch-filter--active': statusFilter === 'pending' }"
+              @click="statusFilter = 'pending'"
+            >
+              Pending
+            </button>
+            <button
+              type="button"
+              class="merch-filter merch-press"
+              :class="{ 'merch-filter--active': statusFilter === 'failed' }"
+              @click="statusFilter = 'failed'"
+            >
+              Failed
+            </button>
+            <button
+              type="button"
+              class="merch-filter merch-press"
+              :class="{ 'merch-filter--active': statusFilter === 'all' }"
+              @click="statusFilter = 'all'"
+            >
+              All
+            </button>
           </div>
 
           <h2 id="merch-orders-heading" class="sr-only">Merch orders</h2>
@@ -397,8 +359,7 @@ function refreshOrders() {
 
           <div v-else-if="filteredOrders.length === 0" class="rounded-lg border border-dashed border-dc-border bg-dc-paper px-6 py-10 text-center">
             <p class="text-sm text-dc-gray">
-              <template v-if="searchQuery.trim()">No orders match “{{ searchQuery.trim() }}”.</template>
-              <template v-else-if="statusFilter === 'paid'">No paid merch orders yet.</template>
+              <template v-if="statusFilter === 'paid'">No paid merch orders yet.</template>
               <template v-else>No {{ statusFilter === 'all' ? '' : `${statusFilter} ` }}merch orders yet.</template>
             </p>
           </div>
@@ -589,19 +550,6 @@ function refreshOrders() {
   transform: translateX(18px);
 }
 
-.merch-tab-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 1.25rem;
-  height: 1.25rem;
-  padding: 0 0.35rem;
-  border-radius: 999px;
-  background: rgba(17, 17, 17, 0.06);
-  font-size: 0.7rem;
-  font-variant-numeric: tabular-nums;
-}
-
 .merch-filter {
   display: inline-flex;
   align-items: center;
@@ -609,7 +557,7 @@ function refreshOrders() {
   min-height: 36px;
   padding: 0 0.85rem;
   border: 1px solid var(--dc-border, #d6d2c8);
-  border-radius: 999px;
+  border-radius: 6px;
   background: var(--dc-paper, #ffffff);
   color: var(--dc-gray, #6f6c65);
   font-size: 0.8rem;
@@ -625,17 +573,6 @@ function refreshOrders() {
   border-color: var(--dc-ink, #111111);
   background: var(--dc-yellow, #f9e44c);
   color: var(--dc-ink, #111111);
-}
-
-.merch-filter__count {
-  font-variant-numeric: tabular-nums;
-  opacity: 0.75;
-}
-
-.merch-search {
-  min-width: 260px;
-  min-height: 38px;
-  font-size: 0.85rem;
 }
 
 .merch-table {
@@ -755,13 +692,6 @@ function refreshOrders() {
   .merch-fulfill-btn:hover:not(:disabled):not(.merch-fulfill-btn--done) {
     background: var(--dc-canvas, #f5f2e8);
     border-color: var(--dc-ink, #111111);
-  }
-}
-
-@media (max-width: 640px) {
-  .merch-search {
-    min-width: 0;
-    width: 100%;
   }
 }
 
